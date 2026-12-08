@@ -846,7 +846,7 @@ public sealed partial class WorkspaceView : UserControl
         }
         catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
         {
-            ShowNotice(L.T("Could not update Elio: {0}", ex.Message), L.T("Open the download page"), () => _ = AppServices.OpenUrlAsync(this, release.Page));
+            ShowNotice(L.T("Could not update Elio: {0}", ErrorText.Of(ex)), L.T("Open the download page"), () => _ = AppServices.OpenUrlAsync(this, release.Page));
             return;
         }
 
@@ -1076,6 +1076,9 @@ public sealed partial class WorkspaceView : UserControl
         active.View.Focus();
     }
 
+    /// <summary>Gives the keyboard to what the current tab shows.</summary>
+    public void FocusActive() => _current?.Active.FocusContent();
+
     /// <summary>Brings back the tab that was closed last, connecting again to what it showed.</summary>
     public void ReopenClosedTab()
     {
@@ -1200,7 +1203,7 @@ public sealed partial class WorkspaceView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _ = _dialogs.ShowMessageAsync(L.T("Could not save output"), ex.Message);
+            _ = _dialogs.ShowMessageAsync(L.T("Could not save output"), ErrorText.Of(ex));
         }
     }
 
@@ -1240,7 +1243,7 @@ public sealed partial class WorkspaceView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _ = _dialogs.ShowMessageAsync(L.T("Could not record the terminal"), ex.Message);
+            _ = _dialogs.ShowMessageAsync(L.T("Could not record the terminal"), ErrorText.Of(ex));
         }
     }
 
@@ -1262,7 +1265,7 @@ public sealed partial class WorkspaceView : UserControl
         }
         catch (InvalidOperationException ex)
         {
-            await _dialogs.ShowMessageAsync(L.T("Connection diagnostics"), ex.Message);
+            await _dialogs.ShowMessageAsync(L.T("Connection diagnostics"), ErrorText.Of(ex));
             return;
         }
 
@@ -1296,7 +1299,7 @@ public sealed partial class WorkspaceView : UserControl
         }
         catch (InvalidOperationException ex)
         {
-            return Task.FromResult(new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, ex.Message));
+            return Task.FromResult(new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, ErrorText.Of(ex)));
         }
     }
 
@@ -1471,6 +1474,10 @@ public sealed partial class WorkspaceView : UserControl
         }
         else
         {
+            // The last pane takes its tab with it, which can be brought back like one closed by its own button.
+            CaptureRatios(tab.Root);
+            _closedTabs.Add(tab.Describe(Export(tab.Root)));
+            if (_closedTabs.Count > MaxClosedTabs) _closedTabs.RemoveAt(0);
             RemoveTab(tab);
         }
 
@@ -1710,7 +1717,7 @@ public sealed partial class WorkspaceView : UserControl
                 }
                 catch (PasswordManagerException ex)
                 {
-                    await _dialogs.ShowMessageAsync(step.Name, ex.Message);
+                    await _dialogs.ShowMessageAsync(step.Name, ErrorText.Of(ex));
                     return false;
                 }
             }
@@ -1770,7 +1777,7 @@ public sealed partial class WorkspaceView : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, ex.Message);
+            return new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, ErrorText.Of(ex));
         }
     }
 
@@ -1962,6 +1969,7 @@ public sealed partial class WorkspaceView : UserControl
             MenuItemFor(L.T("Split right"), () => pane.Owner.SplitActive(Orientation.Horizontal)),
             MenuItemFor(L.T("Split down"), () => pane.Owner.SplitActive(Orientation.Vertical)),
         };
+        if (AppServices.MobileLayout) menu.Insert(0, MenuItemFor(L.T("Select text"), pane.View.SelectWithNextTouch));
         menu.Add(MenuItemFor(L.T("Find in output"), pane.ShowFind));
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Open files beside"), () => _ = pane.Owner.OpenFilesBesideAsync()));
         if (host.Kind == HostKind.Serial) menu.Add(MenuItemFor(L.T("Send hex"), () => _ = pane.Owner.SendHexAsync(pane)));
@@ -2282,6 +2290,9 @@ public sealed partial class WorkspaceView : UserControl
         pane.RetryWait?.Cancel();
         pane.RetryAttempt = 0;
         await pane.View.CloseAsync();
+
+        // The button that asked for this goes away, and typing is meant for the terminal. A phone's keyboard waits for a tap.
+        if (!AppServices.MobileLayout) pane.View.Focus();
         await pane.Owner.ConnectAsync(pane, interactive: true);
     }
 
@@ -2699,6 +2710,9 @@ public sealed partial class WorkspaceView : UserControl
             BoxShadow = selected ? ElioStyle.TabShadow : ElioStyle.NoShadow,
             Padding = new Thickness(10, 0, 4, 0),
             Height = TabHeight,
+
+            // A very long name is cut short rather than pushing the other tabs away.
+            MaxWidth = 260,
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = new Grid
             {

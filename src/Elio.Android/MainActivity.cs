@@ -46,6 +46,7 @@ public class MainActivity : AvaloniaMainActivity
         base.OnCreate(savedInstanceState);
         Current = this;
         AppServices.ScanQrCode = ScanAsync;
+        AppServices.LeaveApp = () => MoveTaskToBack(true);
         AppServices.SettingsChanged += KeepOutOfPictures;
         KeepOutOfPictures();
         TakeLink(Intent);

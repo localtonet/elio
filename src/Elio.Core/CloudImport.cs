@@ -57,7 +57,7 @@ internal static class CloudHttp
         }
         catch (HttpRequestException ex)
         {
-            throw new CloudImportException(ex.Message);
+            throw new CloudImportException(ErrorText.Of(ex));
         }
     }
 

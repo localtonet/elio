@@ -90,7 +90,7 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
         // A link is how the operating system hands one over: the only argument, as it was clicked.
         if (words.Count == 1 && first.Contains("://", StringComparison.Ordinal)) return FromLinkText(first);
 
-        return Invalid(string.Format(CultureInfo.InvariantCulture, "Unknown command \"{0}\". Run elio --help to see what Elio understands.", first));
+        return Invalid(L.T("Unknown command \"{0}\". Run elio --help to see what Elio understands.", first));
     }
 
     /// <summary>Reads a link opened from outside: ssh://, elio://connect/…, elio://workspace/…, or another elio:// link.</summary>
@@ -102,7 +102,7 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
         {
             return ParseSshUri(uri) is { } target
                 ? new(LaunchKind.Ssh, Target: target, FromLink: true)
-                : Invalid("The ssh:// link does not name a server Elio can connect to.");
+                : Invalid(L.T("The ssh:// link does not name a server Elio can connect to."));
         }
 
         if (!uri.Scheme.Equals(ElioScheme, StringComparison.OrdinalIgnoreCase)) return Invalid("That is not a link Elio can open.");
@@ -153,8 +153,8 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
     {
         // A name with spaces may come as one quoted argument or as several; either way it is the same name.
         string name = string.Join(' ', words).Trim();
-        if (name.Length == 0) return Invalid(string.Format(CultureInfo.InvariantCulture, "{0} needs a name.", command));
-        if (name.Length > LongestName || name.Any(char.IsControl)) return Invalid("That name cannot be a name in Elio.");
+        if (name.Length == 0) return Invalid(L.T("{0} needs a name.", command));
+        if (name.Length > LongestName || name.Any(char.IsControl)) return Invalid(L.T("That name cannot be a name in Elio."));
         return new(kind, Name: name, FromLink: fromLink);
     }
 
@@ -170,7 +170,7 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
             string word = words[i];
             if (word is "-p" or "-l" or "-i")
             {
-                if (i + 1 >= words.Count) return Invalid(string.Format(CultureInfo.InvariantCulture, "{0} needs a value.", word));
+                if (i + 1 >= words.Count) return Invalid(L.T("{0} needs a value.", word));
                 string value = words[++i];
                 switch (word)
                 {

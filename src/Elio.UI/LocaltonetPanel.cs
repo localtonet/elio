@@ -25,6 +25,22 @@ public sealed class LocaltonetPanel : UserControl
     /// <summary>The user wants this device's files beside those of another server, yet to be picked.</summary>
     public event Action<HostEntry>? FilesWithAnotherRequested;
 
+    private string _filter = string.Empty;
+
+    /// <summary>What is typed in the search box above the servers: only the devices matching it are listed.</summary>
+    public string Filter
+    {
+        set
+        {
+            if (_filter == value) return;
+            _filter = value;
+            Show();
+        }
+    }
+
+    private List<HostEntry> Wanted(IEnumerable<HostEntry> devices) =>
+        devices.Where(d => _filter.Length == 0 || HostListView.Matches(d, _filter)).ToList();
+
     public LocaltonetPanel(DialogHost dialogs)
     {
         _dialogs = dialogs;
@@ -135,13 +151,16 @@ public sealed class LocaltonetPanel : UserControl
         {
             foreach (LocaltonetLogin each in accounts)
             {
+                List<HostEntry> wanted = Wanted(account.DevicesOf(each));
+                if (_filter.Length > 0 && wanted.Count == 0) continue;
+
                 _rows.Children.Add(AccountLine(each));
-                foreach (HostEntry device in account.DevicesOf(each)) _rows.Children.Add(Row(device));
+                foreach (HostEntry device in wanted) _rows.Children.Add(Row(device));
             }
         }
         else
         {
-            foreach (HostEntry device in account.Devices) _rows.Children.Add(Row(device));
+            foreach (HostEntry device in Wanted(account.Devices)) _rows.Children.Add(Row(device));
         }
 
         if (account.Devices.Count == 0 && account.Problem is null)

@@ -31,7 +31,7 @@ public partial class MainView
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await Dialogs.ShowMessageAsync(L.T("Export servers to a file"), ex.Message);
+            await Dialogs.ShowMessageAsync(L.T("Export servers to a file"), ErrorText.Of(ex));
         }
     }
 
@@ -63,7 +63,7 @@ public partial class MainView
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await Dialogs.ShowMessageAsync(title, ex.Message);
+            await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
         }
     }
 
@@ -107,7 +107,7 @@ public partial class MainView
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await Dialogs.ShowMessageAsync(L.T("Import servers from a file"), ex.Message);
+            await Dialogs.ShowMessageAsync(L.T("Import servers from a file"), ErrorText.Of(ex));
         }
     }
 }

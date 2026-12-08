@@ -206,7 +206,7 @@ public sealed class PluginHost : IDisposable
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
             {
                 // One plugin that cannot be read is listed as broken; it never keeps the others from loading.
-                found.Add(new PluginInfo(fallback, folder, string.Empty, string.Empty, L.T("plugin.json could not be read: {0}", ex.Message)));
+                found.Add(new PluginInfo(fallback, folder, string.Empty, string.Empty, L.T("plugin.json could not be read: {0}", ErrorText.Of(ex))));
             }
         }
 
@@ -286,7 +286,7 @@ public sealed class PluginHost : IDisposable
             }
             catch (PluginException ex)
             {
-                return ex.Message;
+                return ErrorText.Of(ex);
             }
         }).ToArray();
 
@@ -610,7 +610,7 @@ internal sealed class PluginProcess : IDisposable
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException or PlatformNotSupportedException)
         {
-            throw new PluginException(L.T("The plugin {0} could not be started: {1}", manifest.Name, ex.Message));
+            throw new PluginException(L.T("The plugin {0} could not be started: {1}", manifest.Name, ErrorText.Of(ex)));
         }
     }
 

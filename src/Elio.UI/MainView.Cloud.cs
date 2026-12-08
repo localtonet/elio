@@ -67,7 +67,7 @@ public partial class MainView
         }
         catch (CloudImportException ex)
         {
-            await Dialogs.ShowMessageAsync(Title, ex.Message);
+            await Dialogs.ShowMessageAsync(Title, ErrorText.Of(ex));
             return;
         }
 
@@ -99,7 +99,7 @@ public partial class MainView
             }
             catch (Exception ex) when (ex is CloudImportException or UntrustedCertificateException)
             {
-                await Dialogs.ShowMessageAsync(Title, ex.Message);
+                await Dialogs.ShowMessageAsync(Title, ErrorText.Of(ex));
                 return;
             }
         }

@@ -10,7 +10,7 @@ public interface IVersionedFile
 }
 
 /// <summary>The file was written by a newer version of the app, so saving over it would lose data.</summary>
-public sealed class NewerFileException(string path) : Exception($"{path} was saved by a newer version of Elio.");
+public sealed class NewerFileException(string path) : Exception(L.T("{0} was saved by a newer version of Elio.", path));
 
 internal static class AtomicFile
 {

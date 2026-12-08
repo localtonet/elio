@@ -1,3 +1,4 @@
+using Elio.Core;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -59,6 +60,10 @@ public sealed class TerminalView : Control
     private int _animationScheduled;
     private bool _touching;
     private bool _touchMoved;
+
+    // Asked for from the menu: the next finger selects instead of scrolling, and what it selects is copied.
+    private bool _selectNextTouch;
+    private bool _copyOnRelease;
     private double _touchY;
     private double _pinchScale = 1;
     private Point _dragPoint;
@@ -633,7 +638,7 @@ public sealed class TerminalView : Control
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            ConnectFailed?.Invoke(ex.Message);
+            ConnectFailed?.Invoke(ErrorText.Of(ex));
         }
     }
 
@@ -877,6 +882,9 @@ public sealed class TerminalView : Control
         _keyboard.Show();
     }
 
+    /// <summary>For a phone, where a finger otherwise only scrolls.</summary>
+    public void SelectWithNextTouch() => _selectNextTouch = true;
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -884,6 +892,16 @@ public sealed class TerminalView : Control
         if (_session is null || _renderer is null) return;
 
         PointerPoint point = e.GetCurrentPoint(this);
+
+        if (e.Pointer.Type == PointerType.Touch && _selectNextTouch)
+        {
+            _selectNextTouch = false;
+            _selecting = _copyOnRelease = true;
+            e.Pointer.Capture(this);
+            UpdateSelection(SelectionPhase.Press, point.Position);
+            e.Handled = true;
+            return;
+        }
 
         // A finger scrolls rather than selects, as it does everywhere else on a phone.
         if (e.Pointer.Type == PointerType.Touch && !_session.MouseTracking)
@@ -1007,6 +1025,9 @@ public sealed class TerminalView : Control
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
+        // A right click that pasted, or that went to the program, is used up and must not also open the menu. The base
+        // class is what opens it, so it has to be told first.
+        if (e.InitialPressMouseButton == Avalonia.Input.MouseButton.Right && (_appearance.RightClickPaste || _mouseCaptured)) e.Handled = true;
         base.OnPointerReleased(e);
         if (_session is null || _renderer is null) return;
 
@@ -1030,7 +1051,8 @@ public sealed class TerminalView : Control
             _dragScrollTimer.Stop();
             e.Pointer.Capture(null);
             UpdateSelection(SelectionPhase.Release, position);
-            if (_appearance.CopyOnSelect) _ = CopyAsync();
+            if (_appearance.CopyOnSelect || _copyOnRelease) _ = CopyAsync();
+            _copyOnRelease = false;
         }
         else if (_mouseCaptured)
         {

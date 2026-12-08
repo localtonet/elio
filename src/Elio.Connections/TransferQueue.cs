@@ -632,6 +632,9 @@ public sealed class TransferQueue : IAsyncDisposable
     private async Task RunUntilStoppedAsync()
     {
         int failures = 0;
+
+        // Why the last attempt failed, which says more than that the connection dropped: it may never have been made.
+        string? reason = null;
         while (!_stop.IsCancellationRequested)
         {
             try
@@ -647,12 +650,13 @@ public sealed class TransferQueue : IAsyncDisposable
                 if (failures > 0)
                 {
                     int seconds = Math.Min(1 << Math.Min(failures - 1, 16), MaxRetrySeconds);
-                    SetWaiting(L.T("The connection dropped. Trying again in {0} s.", seconds));
+                    SetWaiting(reason is null ? L.T("The connection dropped. Trying again in {0} s.", seconds) : $"{reason} ↻ {seconds} s");
                     await Task.Delay(TimeSpan.FromSeconds(seconds), _stop.Token).ConfigureAwait(false);
                 }
 
                 using Session session = await OpenSessionAsync().ConfigureAwait(false);
                 failures = 0;
+                reason = null;
                 SetWaiting(null);
 
                 using var finished = new CancellationTokenSource();
@@ -677,14 +681,15 @@ public sealed class TransferQueue : IAsyncDisposable
             }
             catch (Exception ex) when (IsLoginProblem(ex))
             {
-                FailAll(ex.Message);
+                FailAll(ErrorText.Of(ex));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 failures++;
+                reason = ErrorText.Of(ex);
                 lock (_gate)
                 {
-                    foreach (TransferJob job in _jobs.Where(j => !j.IsFinished && j.State != TransferState.Paused)) job.Note = ex.Message;
+                    foreach (TransferJob job in _jobs.Where(j => !j.IsFinished && j.State != TransferState.Paused)) job.Note = reason;
                 }
             }
         }
@@ -862,7 +867,7 @@ public sealed class TransferQueue : IAsyncDisposable
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             file.Forget();
-            job.AddError($"{file.Source}: {ex.Message}");
+            job.AddError($"{file.Source}: {ErrorText.Of(ex)}");
             Done(file);
         }
 
@@ -933,7 +938,7 @@ public sealed class TransferQueue : IAsyncDisposable
             lock (_gate)
             {
                 job.Pending.Clear();
-                job.AddError(ex.Message);
+                job.AddError(ErrorText.Of(ex));
                 job.State = TransferState.Failed;
             }
         }

@@ -281,6 +281,8 @@ public sealed partial class DialogHost
         // Enter in any of the boxes is the same as the button, so one blank is filled and typed without the mouse.
         foreach ((_, TextBox box) in boxes)
         {
+            // The value filled in beforehand is chosen when the box is reached, so typing replaces it.
+            box.GotFocus += (_, _) => box.SelectAll();
             box.KeyDown += (_, e) =>
             {
                 if (e.Key != Avalonia.Input.Key.Enter) return;

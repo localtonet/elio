@@ -26,9 +26,11 @@ public sealed class FilePanel : UserControl
     // Typing makes a burst of changes, and the list is only made again when it has paused.
     private static readonly TimeSpan TypingDelay = TimeSpan.FromMilliseconds(120);
     private const string FullColumns = "20,*,86,130,84";
+    private const string CompactColumns = "20,*,60,108,0";
     private const string MediumColumns = "20,*,76,0,0";
     private const string NarrowColumns = "20,*,0,0,0";
     private const double FullWidth = 560;
+    private const double CompactWidth = 340;
     private const double MediumWidth = 300;
 
     // Below this the path box has too little room between the buttons, as on a phone held upright, and goes on a line of its own.
@@ -125,7 +127,9 @@ public sealed class FilePanel : UserControl
             else if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                _ = NavigateAsync(_path.Text?.Trim() ?? string.Empty);
+                string typed = _path.Text?.Trim() ?? string.Empty;
+                if (typed.Length == 0) _path.Text = CurrentPath;
+                else _ = NavigateAsync(FullPath(typed));
             }
         };
 
@@ -196,6 +200,12 @@ public sealed class FilePanel : UserControl
         DragDrop.AddDropHandler(_list, OnDrop);
         DragDrop.AddDragLeaveHandler(_list, (_, _) => _dropHint.IsVisible = false);
         _list.ContextMenu = BuildMenu();
+
+        // A held finger asks for the menu before the row under it is chosen, and the menu goes by what is chosen.
+        _list.AddHandler(ContextRequestedEvent, (_, e) =>
+        {
+            if (RowUnder(e.Source) is FileRow row && !SelectedRows.Contains(row)) _list.SelectedItem = row;
+        }, RoutingStrategies.Tunnel);
 
         _header = new Grid { ColumnDefinitions = new ColumnDefinitions(_columns), Margin = new Thickness(12, 0), Height = 22 };
         AddHeader(_header, 1, L.T("Name"), "name");
@@ -383,7 +393,7 @@ public sealed class FilePanel : UserControl
     {
         if ((width < ToolsWidth) != _toolsNarrow) ArrangeTools(width < ToolsWidth);
 
-        string columns = width >= FullWidth ? FullColumns : width >= MediumWidth ? MediumColumns : NarrowColumns;
+        string columns = width >= FullWidth ? FullColumns : width >= CompactWidth ? CompactColumns : width >= MediumWidth ? MediumColumns : NarrowColumns;
         if (columns == _columns) return;
 
         _columns = columns;
@@ -419,7 +429,7 @@ public sealed class FilePanel : UserControl
 
         grid.Children.Add(NameCell(row));
         Add(2, row.IsDirectory ? string.Empty : FileText.Size(row.Size), ElioColors.TextMuted);
-        Add(3, row.ModifiedUtc == DateTime.MinValue ? string.Empty : row.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), ElioColors.TextMuted);
+        Add(3, row.ModifiedUtc == DateTime.MinValue ? string.Empty : row.ModifiedUtc.ToLocalTime().ToString(_columns == CompactColumns ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm"), ElioColors.TextMuted);
         Add(4, row.Permissions, ElioColors.TextMuted);
         return grid;
     }
@@ -608,7 +618,7 @@ public sealed class FilePanel : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            ShowError(ex.Message);
+            ShowError(ErrorText.Of(ex));
         }
     }
 
@@ -672,12 +682,52 @@ public sealed class FilePanel : UserControl
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _path.Text = CurrentPath;
-            ShowError($"{path}: {ex.Message}");
+            ShowError($"{path}: {ErrorText.Of(ex)}");
         }
         finally
         {
             if (ReferenceEquals(_listingInFlight, listing)) _listingInFlight = null;
         }
+    }
+
+    // What was typed in the path box as a whole path: a name is looked for in the folder shown, and . and .. are worked out,
+    // so that going up from there leads where it should.
+    private string FullPath(string typed)
+    {
+        if (typed.StartsWith('~')) return typed;
+
+        if (!Source.IsRemote)
+        {
+            try
+            {
+                return Path.IsPathFullyQualified(CurrentPath) ? Path.GetFullPath(typed, CurrentPath) : typed;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+            {
+                return typed; // listing it says what is wrong with it
+            }
+        }
+
+        var parts = new List<string>();
+        foreach (string part in (typed.StartsWith('/') ? typed : RemotePath.Combine(CurrentPath, typed)).Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); }
+            else if (part != ".") parts.Add(part);
+        }
+
+        return "/" + string.Join('/', parts);
+    }
+
+    // A name for something new here: one name and not a path, and not one that is taken. Says why when it is neither.
+    private bool CanBeNew(string name, FileRow? renamed = null)
+    {
+        // Windows and a Mac take D and d for the same name on this computer.
+        StringComparison same = !Source.IsRemote && (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!FileNaming.IsPlainName(name)) ShowError(L.T("A name cannot contain / or \\."));
+        else if (_rows.Any(r => r != renamed && string.Equals(r.Name, name, same))) ShowError(L.T("A file or folder with that name already exists."));
+        else return true;
+
+        return false;
     }
 
     private void SortBy(string key)
@@ -694,6 +744,21 @@ public sealed class FilePanel : UserControl
         };
         ShowSortOrder();
         _ = RebuildAsync();
+    }
+
+    /// <summary>Folders stand above the files, except by date: what changed last is wanted at the top, whichever it is.</summary>
+    internal static Comparer<FileRow> RowOrder(string key, bool descending, Comparison<FileRow> sort)
+    {
+        bool foldersFirst = key != "date";
+        int direction = descending ? -1 : 1;
+        return Comparer<FileRow>.Create((a, b) =>
+        {
+            if (foldersFirst && a.IsDirectory != b.IsDirectory) return a.IsDirectory ? -1 : 1;
+
+            // Rows the column cannot tell apart, such as folders by size, are read by name.
+            int order = direction * sort(a, b);
+            return order != 0 ? order : StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name);
+        });
     }
 
     /// <summary>
@@ -719,8 +784,7 @@ public sealed class FilePanel : UserControl
         if (inSubfolders) pool = [.. _rows, .. _deep.Rows];
         bool showHidden = !_hideHidden;
         Comparison<FileRow> sort = _sort;
-        int direction = _sortDescending ? -1 : 1;
-        var order = Comparer<FileRow>.Create((a, b) => a.IsDirectory != b.IsDirectory ? (a.IsDirectory ? -1 : 1) : direction * sort(a, b));
+        Comparer<FileRow> order = RowOrder(_sortKey, _sortDescending, sort);
 
         try
         {
@@ -880,7 +944,12 @@ public sealed class FilePanel : UserControl
         if (e.KeyModifiers == PrimaryModifier && e.Key == Key.F) ShowFind();
         else if (e.KeyModifiers == PrimaryModifier && e.Key == Key.L) FocusPath();
         else if (IsHiddenKey(e)) ToggleHidden();
-        else return;
+        else
+        {
+            // With no row to take the keyboard the panel has it, and the list's keys still have to work.
+            if (ReferenceEquals(e.Source, this)) OnKeyDown(sender, e);
+            return;
+        }
 
         e.Handled = true;
     }
@@ -1244,7 +1313,7 @@ public sealed class FilePanel : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            problem = ex.Message;
+            problem = ErrorText.Of(ex);
         }
         finally
         {
@@ -1267,14 +1336,10 @@ public sealed class FilePanel : UserControl
     private async Task NewFileAsync()
     {
         if (await _dialogs.AskTextAsync(L.T("New file"), L.T("File name"), null, L.T("Create")) is not string name) return;
-        if (!FileNaming.IsPlainName(name))
-        {
-            ShowError(L.T("A name cannot contain / or \\."));
-            return;
-        }
+        if (!CanBeNew(name)) return;
 
-        await RunAsync(() => Source.CreateFileAsync(Source.Combine(CurrentPath, name), CancellationToken.None));
-        SelectNames([name]);
+        // Choosing the new file would write over the reason it could not be made.
+        if (await RunAsync(() => Source.CreateFileAsync(Source.Combine(CurrentPath, name), CancellationToken.None))) SelectNames([name]);
     }
 
     private async Task RenameSeveralAsync()
@@ -1287,7 +1352,7 @@ public sealed class FilePanel : UserControl
         Dictionary<string, FileRow> current = rows.ToDictionary(r => r.Name, StringComparer.Ordinal);
         List<string> renamed = plan.Entries.Where(e => e.Problem is null && e.New != e.Old).Select(e => e.New).ToList();
 
-        await RunAsync(async () =>
+        bool done = await RunAsync(async () =>
         {
             foreach ((string from, string to) in plan.Steps)
             {
@@ -1298,7 +1363,7 @@ public sealed class FilePanel : UserControl
             }
         });
 
-        SelectNames(renamed);
+        if (done) SelectNames(renamed);
     }
 
     private async Task ExtractAsync(bool here)
@@ -1385,13 +1450,14 @@ public sealed class FilePanel : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (!search.IsCancellationRequested) _find.ShowCount(ex.Message, problem: true);
+            if (!search.IsCancellationRequested) _find.ShowCount(ErrorText.Of(ex), problem: true);
         }
     }
 
     private async Task NewFolderAsync()
     {
         if (await _dialogs.AskTextAsync(L.T("New folder"), L.T("Folder name"), null, L.T("Create")) is not string name) return;
+        if (!CanBeNew(name)) return;
         await RunAsync(() => Source.CreateFolderAsync(Source.Combine(CurrentPath, name), CancellationToken.None));
     }
 
@@ -1406,6 +1472,7 @@ public sealed class FilePanel : UserControl
         if (Chosen().Count != 1) return;
         FileRow row = Chosen()[0];
         if (await _dialogs.AskTextAsync(L.T("Rename"), L.T("New name"), row.Name, L.T("Change")) is not string name || name == row.Name) return;
+        if (!CanBeNew(name, row)) return;
         await RunAsync(() => Source.RenameAsync(row, name, CancellationToken.None));
     }
 
@@ -1456,12 +1523,13 @@ public sealed class FilePanel : UserControl
         });
     }
 
-    private async Task RunAsync(Func<Task> action)
+    private async Task<bool> RunAsync(Func<Task> action)
     {
         try
         {
             await action();
             await RefreshAsync();
+            return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -1475,13 +1543,17 @@ public sealed class FilePanel : UserControl
                 // The connection is likely what failed, and the reason below says so.
             }
 
-            ShowError(ex.Message);
+            ShowError(ErrorText.Of(ex));
+            return false;
         }
     }
 
     private void OnPointerPressedTunnel(object? sender, PointerPressedEventArgs e)
     {
         _pressed = null;
+
+        // On a phone a finger that moves is scrolling, and a drag started here would take it away from the list.
+        if (AppServices.MobileLayout) return;
         if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || RowUnder(e.Source) is not FileRow row) return;
 
         _pressed = e;

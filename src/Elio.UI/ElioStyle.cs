@@ -214,7 +214,8 @@ internal static class ElioStyle
     /// <summary>The title over a part of the sidebar: small capitals that label without competing with the rows.</summary>
     public static TextBlock SectionTitle(string text) => new()
     {
-        Text = text.ToUpper(System.Globalization.CultureInfo.CurrentUICulture),
+        // By the rules of the language on screen, which may not be the system's: Turkish capitals "i" with its dot.
+        Text = text.ToUpper(System.Globalization.CultureInfo.GetCultureInfo(Elio.Core.L.Current.Code)),
         FontSize = SmallFontSize,
         FontWeight = FontWeight.SemiBold,
         LetterSpacing = 0.6,

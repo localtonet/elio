@@ -156,7 +156,7 @@ public static class UpdateInstaller
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            throw new UpdateException(L.T("The new version could not be put in place: {0}", ex.Message), ex);
+            throw new UpdateException(L.T("The new version could not be put in place: {0}", ErrorText.Of(ex)), ex);
         }
     }
 
@@ -302,7 +302,7 @@ public static class UpdateInstaller
 
         using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is long announced && announced > limit) throw new IOException("The file is larger than it should be.");
+        if (response.Content.Headers.ContentLength is long announced && announced > limit) throw new IOException(L.T("The file is larger than it should be."));
 
         await using Stream body = await response.Content.ReadAsStreamAsync(cancellation);
         var buffer = new byte[81920];
@@ -311,7 +311,7 @@ public static class UpdateInstaller
         while ((read = await body.ReadAsync(buffer, cancellation)) > 0)
         {
             total += read;
-            if (total > limit) throw new IOException("The file is larger than it should be.");
+            if (total > limit) throw new IOException(L.T("The file is larger than it should be."));
             await destination.WriteAsync(buffer.AsMemory(0, read), cancellation);
             progress?.Report(total);
         }

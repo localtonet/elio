@@ -350,7 +350,7 @@ public sealed class CloudImportProxmoxTests
 
         var error = await Assert.ThrowsAsync<CloudImportException>(() => ProxmoxImport.ListAsync(Credentials(), null, server));
 
-        Assert.Contains("Connection refused", error.Message);
+        Assert.Equal("The server could not be reached.", error.Message);
         Assert.DoesNotContain(Secret, error.Message);
     }
 

@@ -273,7 +273,7 @@ public sealed class TelnetTransport : ITerminalTransport
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
         {
             _lost = !cancellationToken.IsCancellationRequested;
-            throw new IOException(ex.Message, ex);
+            throw new IOException(ErrorText.Of(ex), ex);
         }
     }
 
@@ -288,7 +288,7 @@ public sealed class TelnetTransport : ITerminalTransport
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
         {
             _lost = !cancellation.IsCancellationRequested;
-            throw new IOException(ex.Message, ex);
+            throw new IOException(ErrorText.Of(ex), ex);
         }
         finally
         {

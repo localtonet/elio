@@ -1,3 +1,4 @@
+using Elio.Core;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,6 +9,9 @@ using Renci.SshNet.Common;
 using Renci.SshNet.Security;
 
 namespace Elio.Connections;
+
+/// <summary>Still an SSH failure to whoever catches those, but in Elio's words and not the library's.</summary>
+public sealed class NoPublicKeyException() : SshException(L.T("The key has no public half."));
 
 /// <summary>The kinds of key Elio can make.</summary>
 public enum SshKeyType
@@ -130,7 +134,7 @@ public static partial class SshKeys
     public static string PublicLine(string privateKey, string? passphrase, string comment)
     {
         using PrivateKeyFile file = Load(privateKey, passphrase);
-        if (file.HostKeyAlgorithms.FirstOrDefault() is not HostAlgorithm algorithm) throw new SshException("The key has no public half.");
+        if (file.HostKeyAlgorithms.FirstOrDefault() is not HostAlgorithm algorithm) throw new NoPublicKeyException();
 
         // The key's type is the first thing in its encoded public half, which is safer to read back than to guess
         // from the algorithm's name: an RSA key signs under several names and has one type.

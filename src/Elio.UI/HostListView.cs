@@ -29,6 +29,10 @@ public sealed class HostListView : UserControl
     /// </summary>
     internal static void EnableDrag(Control row, HostEntry host)
     {
+        // On a phone a finger that moves is scrolling the list, and the list lies over the panes, so there is
+        // nowhere to drop a row anyway. A drag started here would take the finger away from the scrolling.
+        if (AppServices.MobileLayout) return;
+
         PointerPressedEventArgs? pressed = null;
         Point pressedAt = default;
 
@@ -49,6 +53,22 @@ public sealed class HostListView : UserControl
             var data = new DataTransfer();
             data.Add(DataTransferItem.Create(HostsFormat, new[] { host }));
             _ = DragDrop.DoDragDropAsync(start, data, DragDropEffects.Copy);
+        };
+    }
+
+    // A row that acts at once on a computer. On a phone it waits for a tap, so that a finger that scrolls the list or is
+    // held for the menu does not set it off.
+    private static void PressOrTap(Control row, Action act)
+    {
+        if (AppServices.MobileLayout)
+        {
+            ConnectOnActivate(row, act);
+            return;
+        }
+
+        row.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) act();
         };
     }
 
@@ -149,7 +169,12 @@ public sealed class HostListView : UserControl
 
         _filter = ElioStyle.SearchBox(L.T("Search servers"));
         _filter.Margin = new Thickness(0, 0, 0, 10);
-        _filter.TextChanged += (_, _) => Rebuild();
+        _filter.TextChanged += (_, _) =>
+        {
+            // The devices first, since what the saved servers say about no match depends on theirs.
+            Localtonet!.Filter = _filter.Text?.Trim() ?? string.Empty;
+            Rebuild();
+        };
 
         Button add = HeaderButton(ElioStyle.IconPlus, L.T("Add server"));
         add.Click += async (_, _) => await AddAsync();
@@ -218,6 +243,9 @@ public sealed class HostListView : UserControl
         {
             Button button = HeaderButton(icon, tip);
             button.Tag = "footer-" + action;
+
+            // The keyboard stays with the terminal, and goes back to it when what was opened here closes.
+            button.Focusable = false;
             button.Click += (_, _) => ActionRequested?.Invoke(action);
             return button;
         }
@@ -561,11 +589,18 @@ public sealed class HostListView : UserControl
         if (_localShells is not null) _localShells.IsVisible = _library.Hosts.Count == 0 && AppServices.Localtonet.Devices.Count == 0;
     }
 
+    private void ShowDevicesChanged()
+    {
+        // While a search is on, whether it found anything depends on the devices too.
+        if (!string.IsNullOrWhiteSpace(_filter.Text)) Rebuild();
+        ShowLocalShells();
+    }
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         AppServices.LibraryChanged += ShowLibrary;
-        AppServices.Localtonet.Changed += ShowLocalShells;
+        AppServices.Localtonet.Changed += ShowDevicesChanged;
         ShowLibrary();
     }
 
@@ -573,13 +608,18 @@ public sealed class HostListView : UserControl
     {
         base.OnDetachedFromVisualTree(e);
         AppServices.LibraryChanged -= ShowLibrary;
-        AppServices.Localtonet.Changed -= ShowLocalShells;
+        AppServices.Localtonet.Changed -= ShowDevicesChanged;
     }
 
-    private static bool Matches(HostEntry host, string filter) =>
-        host.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
-        || host.Address.Contains(filter, StringComparison.OrdinalIgnoreCase)
-        || host.Tags.Any(t => t.Contains(filter, StringComparison.CurrentCultureIgnoreCase));
+    internal static bool Matches(HostEntry host, string filter) =>
+        Mentions(host.Name, filter) || Mentions(host.Address, filter) || host.Tags.Any(t => Mentions(t, filter));
+
+    /// <summary>
+    /// Whether text holds what was typed, in either case. Both ways of telling are asked: the user's own language, and
+    /// letter for letter, since in Turkish "I" is not the capital of "i" and server names are mostly not Turkish.
+    /// </summary>
+    internal static bool Mentions(string text, string typed) =>
+        text.Contains(typed, StringComparison.CurrentCultureIgnoreCase) || text.Contains(typed, StringComparison.OrdinalIgnoreCase);
 
     private IEnumerable<HostEntry> Sorted(IEnumerable<HostEntry> hosts) => hosts.OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase);
 
@@ -592,7 +632,7 @@ public sealed class HostListView : UserControl
         {
             // A search shows matches from every group, ignoring what is collapsed.
             foreach (HostEntry host in Sorted(_library.Hosts.Where(h => Matches(h, filter)))) _rows.Children.Add(Row(host, 0));
-            if (_rows.Children.Count == 0) _rows.Children.Add(Hint(L.T("No matching servers.")));
+            if (_rows.Children.Count == 0 && !AppServices.Localtonet.Devices.Any(d => Matches(d, filter))) _rows.Children.Add(Hint(L.T("No matching servers.")));
             return;
         }
 
@@ -651,10 +691,7 @@ public sealed class HostListView : UserControl
         List<string> scope = SnippetScope.Names(snippet, _library);
         ToolTip.SetTip(row, scope.Count == 0 ? snippet.Command : snippet.Command + "\n\n" + L.T("For: {0}", string.Join(", ", scope)));
         Highlight(row);
-        row.PointerPressed += (_, e) =>
-        {
-            if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) SnippetRequested?.Invoke(snippet);
-        };
+        PressOrTap(row, () => SnippetRequested?.Invoke(snippet));
         row.ContextMenu = new ContextMenu
         {
             ItemsSource = new[]
@@ -712,10 +749,7 @@ public sealed class HostListView : UserControl
         };
 
         Highlight(row);
-        row.PointerPressed += (_, e) =>
-        {
-            if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) Toggle(group);
-        };
+        PressOrTap(row, () => Toggle(group));
         row.ContextMenu = new ContextMenu
         {
             ItemsSource = new[]

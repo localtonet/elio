@@ -30,7 +30,7 @@ public static class ConnectionDiagnostics
         }
         catch (Exception ex) when (ex is SocketException or OperationCanceledException)
         {
-            steps.Add(new DiagnosticStep(L.T("Name lookup"), false, ex.Message));
+            steps.Add(new DiagnosticStep(L.T("Name lookup"), false, ErrorText.Of(ex)));
             return steps;
         }
 
@@ -50,7 +50,7 @@ public static class ConnectionDiagnostics
         }
         catch (SocketException ex)
         {
-            steps.Add(new DiagnosticStep(L.T("TCP connection"), false, L.T("Port {0}: {1}", port, ex.Message)));
+            steps.Add(new DiagnosticStep(L.T("TCP connection"), false, L.T("Port {0}: {1}", port, ErrorText.Of(ex))));
             return steps;
         }
 
@@ -75,7 +75,7 @@ public static class ConnectionDiagnostics
         }
         catch (Exception ex) when (ex is IOException or SocketException)
         {
-            steps.Add(new DiagnosticStep(L.T("SSH banner"), false, ex.Message));
+            steps.Add(new DiagnosticStep(L.T("SSH banner"), false, ErrorText.Of(ex)));
         }
 
         return steps;

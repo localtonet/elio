@@ -720,7 +720,7 @@ public sealed class FileEditorView : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            problem = ex.Message;
+            problem = ErrorText.Of(ex);
         }
 
         if (problem is not null)

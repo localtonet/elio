@@ -25,6 +25,9 @@ public static class AppServices
     /// </summary>
     public static Func<Task<string?>>? ScanQrCode { get; set; }
 
+    /// <summary>Puts the app away without ending it, where the system has a back button that would otherwise end it.</summary>
+    public static Action? LeaveApp { get; set; }
+
     /// <summary>
     /// Whether ssh:// and elio:// links open in Elio, as the operating system has it. Set by a desktop head that can
     /// change it; null where it cannot, as on a phone or a Mac, whose app bundle says so itself.
@@ -69,10 +72,22 @@ public static class AppServices
     }
 
     /// <summary>Elio went out of sight. Every platform's own way of saying so ends up here.</summary>
-    public static void AppWentToBackground() => Lock.WentToBackground();
+    public static void AppWentToBackground()
+    {
+        Lock.WentToBackground();
+        WentToBackground?.Invoke();
+    }
+
+    public static event Action? WentToBackground;
 
     /// <summary>Elio is in front of the user again. Every platform's own way of saying so ends up here.</summary>
-    public static void AppCameToForeground() => Lock.CameToForeground();
+    public static void AppCameToForeground()
+    {
+        Lock.CameToForeground();
+        CameToForeground?.Invoke();
+    }
+
+    public static event Action? CameToForeground;
 
     /// <summary>Takes a link from the system. One that arrives before the window is up, or while Elio is locked, waits.</summary>
     public static void OpenLink(string link) => Launch(LaunchRequest.FromLinkText(link));

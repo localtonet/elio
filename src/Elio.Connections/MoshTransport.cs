@@ -201,7 +201,7 @@ public sealed partial class MoshTransport : ITerminalTransport
             }
             catch (SocketException ex)
             {
-                throw new IOException(L.T("The address of {0} could not be found: {1}", host, ex.Message), ex);
+                throw new IOException(L.T("The address of {0} could not be found: {1}", host, ErrorText.Of(ex)), ex);
             }
 
             // IPv4 first: it is what the SSH connection that started the server most likely used.

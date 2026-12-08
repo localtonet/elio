@@ -78,7 +78,7 @@ public sealed class LocaltonetAccount
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
         {
-            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ex.Message);
+            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ErrorText.Of(ex));
             return false;
         }
 
@@ -107,7 +107,7 @@ public sealed class LocaltonetAccount
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException)
         {
-            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ex.Message);
+            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ErrorText.Of(ex));
             return false;
         }
 
@@ -179,12 +179,12 @@ public sealed class LocaltonetAccount
         }
         catch (LocaltonetSignedOutException ex)
         {
-            await dialogs.ShowMessageAsync(L.T("Access keys"), ex.Message);
+            await dialogs.ShowMessageAsync(L.T("Access keys"), ErrorText.Of(ex));
             return null;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
         {
-            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ex.Message);
+            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ErrorText.Of(ex));
             return null;
         }
 
@@ -213,7 +213,7 @@ public sealed class LocaltonetAccount
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException)
         {
-            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ex.Message);
+            await dialogs.ShowMessageAsync(L.T("Could not reach Localtonet"), ErrorText.Of(ex));
             return null;
         }
 
@@ -317,7 +317,7 @@ public sealed class LocaltonetAccount
                 AppServices.Settings.LocaltonetAccounts.Remove(account);
                 AppServices.Settings.LocaltonetAccount = Account;
                 AppServices.SaveSettings();
-                problem = ex.Message;
+                problem = ErrorText.Of(ex);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or InvalidOperationException)
             {
@@ -328,7 +328,7 @@ public sealed class LocaltonetAccount
                     if (_details.TryGetValue(known.Id, out LocaltonetDevice? old)) details[known.Id] = old;
                 }
 
-                problem = L.T("Could not get the list: {0}", ex.Message);
+                problem = L.T("Could not get the list: {0}", ErrorText.Of(ex));
             }
         }
 

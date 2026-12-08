@@ -159,7 +159,7 @@ public static class PermissionChanger
                 // A folder that cannot be read may be one the new permissions open, so it is changed first and read again.
                 if (!Folders)
                 {
-                    Fail($"{folder.Path}: {ex.Message}");
+                    Fail($"{folder.Path}: {ErrorText.Of(ex)}");
                     return;
                 }
 
@@ -174,7 +174,7 @@ public static class PermissionChanger
                 }
                 catch (Exception again) when (!cancellation.IsCancellationRequested && again is not OutOfMemoryException)
                 {
-                    Fail($"{folder.Path}: {again.Message}");
+                    Fail($"{folder.Path}: {ErrorText.Of(again)}");
                     return;
                 }
             }
@@ -221,7 +221,7 @@ public static class PermissionChanger
             }
             catch (Exception ex) when (!cancellation.IsCancellationRequested && ex is not OutOfMemoryException)
             {
-                return ex.Message;
+                return ErrorText.Of(ex);
             }
         }
 

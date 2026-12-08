@@ -65,7 +65,7 @@ public sealed partial class WorkspaceView
         catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or HttpRequestException or System.Net.WebSockets.WebSocketException or TaskCanceledException or LocaltonetSignedOutException or ArgumentException)
         {
             await StopSharingAsync(pane);
-            string question = L.T("The sync server could not be reached: {0}\n\nShare on your own network instead? Anyone on the same network who has the link and the password can then connect to this computer directly.", ex.Message);
+            string question = L.T("The sync server could not be reached: {0}\n\nShare on your own network instead? Anyone on the same network who has the link and the password can then connect to this computer directly.", ErrorText.Of(ex));
             if (!await _dialogs.ConfirmAsync(L.T("Share this terminal"), question, L.T("Share on my network"))) return;
 
             // Only the one address the link names is listened on, not every network this computer happens to be in.
@@ -81,7 +81,7 @@ public sealed partial class WorkspaceView
             }
             catch (Exception local) when (local is SocketException or InvalidOperationException or ArgumentException)
             {
-                await _dialogs.ConfirmAsync(L.T("Share this terminal"), local.Message, L.T("Close"));
+                await _dialogs.ConfirmAsync(L.T("Share this terminal"), ErrorText.Of(local), L.T("Close"));
                 return;
             }
 
@@ -158,7 +158,7 @@ public sealed partial class WorkspaceView
             }
             catch (Exception ex) when (ex is IOException or SocketException or System.Net.WebSockets.WebSocketException or TaskCanceledException)
             {
-                await _dialogs.ConfirmAsync(L.T("Watch a shared terminal"), ex.Message, L.T("Close"));
+                await _dialogs.ConfirmAsync(L.T("Watch a shared terminal"), ErrorText.Of(ex), L.T("Close"));
                 return;
             }
 
@@ -189,7 +189,7 @@ public sealed partial class WorkspaceView
             }
             catch (WrongSharePasswordException ex)
             {
-                question = ex.Message;
+                question = ErrorText.Of(ex);
 
                 // The relay carries one connection for each time it is opened, so another try needs another.
                 if (relay is not null)
@@ -202,7 +202,7 @@ public sealed partial class WorkspaceView
                     }
                     catch (Exception again) when (again is IOException or SocketException or System.Net.WebSockets.WebSocketException or TaskCanceledException)
                     {
-                        await _dialogs.ConfirmAsync(L.T("Watch a shared terminal"), again.Message, L.T("Close"));
+                        await _dialogs.ConfirmAsync(L.T("Watch a shared terminal"), ErrorText.Of(again), L.T("Close"));
                         return;
                     }
                 }
@@ -210,7 +210,7 @@ public sealed partial class WorkspaceView
             catch (Exception ex) when (ex is IOException or SocketException or TimeoutException or FormatException)
             {
                 if (relay is not null) await relay.DisposeAsync();
-                await _dialogs.ConfirmAsync(L.T("Watch a shared terminal"), ex.Message, L.T("Close"));
+                await _dialogs.ConfirmAsync(L.T("Watch a shared terminal"), ErrorText.Of(ex), L.T("Close"));
                 return;
             }
         }
@@ -284,7 +284,7 @@ public sealed partial class WorkspaceView
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            pane.Note = ex.Message;
+            pane.Note = ErrorText.Of(ex);
             UpdateBar(pane);
             return;
         }

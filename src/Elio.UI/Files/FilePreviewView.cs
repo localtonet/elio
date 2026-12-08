@@ -145,7 +145,7 @@ public sealed class FilePreviewView : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            if (!loading.IsCancellationRequested) _body.Child = Message(ex.Message, problem: true);
+            if (!loading.IsCancellationRequested) _body.Child = Message(ErrorText.Of(ex), problem: true);
         }
     }
 

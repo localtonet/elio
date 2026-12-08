@@ -74,7 +74,7 @@ public partial class MainView
         catch (Exception ex) when (ex is ImportFormatException or IOException or UnauthorizedAccessException)
         {
             // A file that is not understood adds nothing at all, and the message says which line stopped it.
-            note = ex.Message;
+            note = ErrorText.Of(ex);
         }
 
         await Dialogs.ShowMessageAsync(title, note);
@@ -161,7 +161,7 @@ public partial class MainView
         }
         catch (CloudImportException ex)
         {
-            await Dialogs.ShowMessageAsync(title, ex.Message);
+            await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
             return;
         }
 

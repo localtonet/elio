@@ -802,7 +802,7 @@ public sealed class CloudImportProvidersTests
         foreach (var list in lists)
         {
             var error = await Assert.ThrowsAsync<CloudImportException>(() => list(new CannedHandler((_, _) => throw new HttpRequestException("No such host is known."))));
-            Assert.Equal("No such host is known.", error.Message);
+            Assert.Equal("The server could not be reached.", error.Message);
         }
     }
 

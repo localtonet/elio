@@ -595,7 +595,7 @@ public sealed class ShellHost
                 }
                 catch (IOException ex)
                 {
-                    failure = ex.Message;
+                    failure = ErrorText.Of(ex);
                 }
             }
         }

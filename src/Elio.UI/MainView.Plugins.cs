@@ -64,7 +64,7 @@ public partial class MainView : IPluginActions
         }
         catch (PluginException ex)
         {
-            await Dialogs.ConfirmAsync(command.Plugin, ex.Message, L.T("Close"));
+            await Dialogs.ConfirmAsync(command.Plugin, ErrorText.Of(ex), L.T("Close"));
         }
     }
 

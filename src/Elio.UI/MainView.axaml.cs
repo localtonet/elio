@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.VisualTree;
+using Avalonia.Threading;
 using Elio.Core;
 
 namespace Elio.UI;
@@ -28,6 +31,9 @@ public partial class MainView : UserControl
         StartPlugins();
         HostList = new HostListView(Dialogs);
         Workspace.FindHost = HostList.Find;
+
+        // Not on a phone, where giving the terminal the keyboard brings the on-screen one up.
+        if (!AppServices.MobileLayout) Dialogs.KeyboardHome = Workspace.FocusActive;
         HostList.ConnectRequested += host => _ = Workspace.OpenAsync(host);
         HostList.ActionRequested += Run;
         HostList.FilesRequested += host => _ = Workspace.OpenFilesAsync(host);
@@ -90,6 +96,24 @@ public partial class MainView : UserControl
         return layout;
     }
 
+    // Closes the server list if it is open, and says whether it was. Only a phone has one that closes.
+    private Func<bool>? _closeDrawer;
+
+    // Android's back closes what lies on top, and with nothing open it puts the app away. Left to the system it would
+    // end the app, and with it every open connection.
+    private void OnBackRequested(object? sender, RoutedEventArgs e)
+    {
+        if (Dialogs.Cancel() || _closeDrawer?.Invoke() == true)
+        {
+            e.Handled = true;
+        }
+        else if (AppServices.LeaveApp is { } leave)
+        {
+            e.Handled = true;
+            leave();
+        }
+    }
+
     // One thing at a time: the terminal fills the screen and the server list slides over it from a button.
     private Grid PhoneLayout()
     {
@@ -111,6 +135,13 @@ public partial class MainView : UserControl
 
         void Show(bool open) => HostList.IsVisible = scrim.IsVisible = open;
 
+        _closeDrawer = () =>
+        {
+            if (!HostList.IsVisible) return false;
+            Show(false);
+            return true;
+        };
+
         toggle.Click += (_, _) => Show(!HostList.IsVisible);
         scrim.PointerPressed += (_, _) => Show(false);
         HostList.ConnectRequested += _ => Show(false);
@@ -129,7 +160,36 @@ public partial class MainView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (!AppServices.MobileLayout || TopLevel.GetTopLevel(this)?.InputPane is not { } keyboard) return;
+        if (!AppServices.MobileLayout || TopLevel.GetTopLevel(this) is not { } top) return;
+
+        // The window can be up before the platform has said how the app is put away, so that is asked for on the press.
+        top.BackRequested -= OnBackRequested;
+        top.BackRequested += OnBackRequested;
+        if (top.InputPane is not { } keyboard) return;
+
+        // Android takes the keyboard away from an app that is left and does not say so on the way back, which left its
+        // room empty. So the keyboard is let go of on the way out, and a tap brings it back.
+        Action putAway = () =>
+        {
+            top.FocusManager?.Focus(null);
+            Root.Margin = default;
+        };
+        AppServices.WentToBackground += putAway;
+        DetachedFromVisualTree += (_, _) => AppServices.WentToBackground -= putAway;
+
+        // What changes while Android has the app out of sight, such as the account's devices arriving while the browser is
+        // in front, comes back drawn wrong. Everything is measured and drawn again on the way back.
+        Action drawAgain = () => Dispatcher.UIThread.Post(() =>
+        {
+            foreach (Layoutable part in this.GetVisualDescendants().OfType<Layoutable>().ToList())
+            {
+                part.InvalidateMeasure();
+                part.InvalidateArrange();
+                part.InvalidateVisual();
+            }
+        }, DispatcherPriority.Background);
+        AppServices.CameToForeground += drawAgain;
+        DetachedFromVisualTree += (_, _) => AppServices.CameToForeground -= drawAgain;
 
         // The room is given back by what the keyboard says it has become, not by the rectangle it last
         // covered: an iPhone goes on reporting that rectangle after the keyboard has gone, and the app stayed
@@ -232,7 +292,7 @@ public partial class MainView : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            note = ex.Message;
+            note = ErrorText.Of(ex);
         }
 
         _ = Dialogs.ShowMessageAsync(title, note);
@@ -293,7 +353,7 @@ public partial class MainView : UserControl
         }
         catch (IOException ex)
         {
-            await Dialogs.ShowMessageAsync("Docker", ex.Message);
+            await Dialogs.ShowMessageAsync("Docker", ErrorText.Of(ex));
             return;
         }
 
@@ -317,7 +377,7 @@ public partial class MainView : UserControl
         }
         catch (IOException ex)
         {
-            await Dialogs.ShowMessageAsync("Kubernetes", ex.Message);
+            await Dialogs.ShowMessageAsync("Kubernetes", ErrorText.Of(ex));
             return;
         }
 

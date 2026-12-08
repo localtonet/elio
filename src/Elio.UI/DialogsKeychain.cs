@@ -178,7 +178,7 @@ public sealed partial class DialogHost
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Fail(ex.Message);
+                Fail(ErrorText.Of(ex));
             }
         };
 

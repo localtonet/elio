@@ -387,7 +387,7 @@ public static partial class ProxmoxImport
         catch (HttpRequestException ex)
         {
             // The certificate's own reason comes first: the connection stopped because of it, before anything was sent.
-            throw check.Problem() ?? new CloudImportException(Scrub(ex.Message, credentials));
+            throw check.Problem() ?? new CloudImportException(Scrub(ErrorText.Of(ex), credentials));
         }
     }
 

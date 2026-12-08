@@ -433,7 +433,7 @@ public sealed class CloudImportTests
 
         var error = await Assert.ThrowsAsync<CloudImportException>(() => DigitalOceanImport.ListAsync("token", handler));
 
-        Assert.Equal("No such host is known.", error.Message);
+        Assert.Equal("The server could not be reached.", error.Message);
     }
 
     [Fact]

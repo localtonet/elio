@@ -167,7 +167,7 @@ internal sealed class ZmodemTransfer
         catch (Exception ex) when (ex is Aborted or OperationCanceledException or ChannelClosedException or IOException or UnauthorizedAccessException)
         {
             // Stopping it on purpose needs no explanation. Going quiet does.
-            if (!_cancel.IsCancellationRequested) problem = ex is OperationCanceledException ? L.T("The server stopped answering.") : ex.Message;
+            if (!_cancel.IsCancellationRequested) problem = ex is OperationCanceledException ? L.T("The server stopped answering.") : ErrorText.Of(ex);
             await TrySendCancelAsync().ConfigureAwait(false);
         }
 

@@ -104,20 +104,27 @@ public static class Archives
         string target = PosixQuote.Path(targetFolder);
         string make = $"mkdir -p {target}";
 
+        // A file already there is not the archive's to replace. tar would stop in the middle at the first one, so the names are
+        // looked through before anything is unpacked, and -k guards against one that appears meanwhile.
+        string Untar(string packing) =>
+            $"{make} && tar -t{packing}f {archive} | while IFS= read -r f; do p={target}/\"$f\"; if [ -e \"$p\" ] && [ ! -d \"$p\" ]; then " +
+            $"echo {PosixQuote.Single(L.T("Nothing was unpacked, because some of these files are already here. Extract to a new folder instead."))} >&2; exit 3; fi; done && " +
+            $"tar -x{packing}kf {archive} -C {target}";
+
         switch (kind)
         {
             case ArchiveKind.Zip:
                 return $"{make} && unzip -n -q {archive} -d {target}";
             case ArchiveKind.Tar:
-                return $"{make} && tar -xf {archive} -C {target}";
+                return Untar(string.Empty);
 
             // The kind is said out loud and not left to tar to find out: a smaller tar, such as BusyBox's, may not.
             case ArchiveKind.TarGz:
-                return $"{make} && tar -xzf {archive} -C {target}";
+                return Untar("z");
             case ArchiveKind.TarBz2:
-                return $"{make} && tar -xjf {archive} -C {target}";
+                return Untar("j");
             case ArchiveKind.TarXz:
-                return $"{make} && tar -xJf {archive} -C {target}";
+                return Untar("J");
 
             case ArchiveKind.Gz:
             {

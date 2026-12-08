@@ -556,6 +556,10 @@ public sealed class RemoteFileSource(Func<CancellationToken, Task<SftpConnection
         // sending it back. Only a server that cannot be given commands has the copy go through this computer.
         if (run is not null && !row.IsLink)
         {
+            // cp refuses this only after making the first folder of it, and in English.
+            if (row.IsDirectory && targetPath.StartsWith(row.Path.TrimEnd('/') + "/", StringComparison.Ordinal))
+                throw new IOException(L.T("A folder cannot be copied into itself."));
+
             CommandResult result = await run(CopyCommand.Build(row.Path, targetPath), cancellation).ConfigureAwait(false);
             if (result.Succeeded) return 0;
             if (result.Failure is null && result.ExitCode is not (126 or 127)) throw new IOException(Complaint(result));
@@ -617,7 +621,9 @@ public sealed class RemoteFileSource(Func<CancellationToken, Task<SftpConnection
         IReadOnlyList<ContentMatch> matches = ContentSearchCommand.Parse(result.Output);
 
         // A search that found nothing and said something is more likely to have failed than to have found nothing.
-        string? note = matches.Count == 0 && result.Error.Trim().Length > 0 ? Complaint(result) : null;
+        // A folder that may not be read, or a link that leads nowhere, is passed over and is no failure.
+        string errors = string.Join('\n', result.Error.Split('\n').Where(l => !l.Contains("Permission denied", StringComparison.Ordinal) && !l.Contains("No such file or directory", StringComparison.Ordinal)));
+        string? note = matches.Count == 0 && errors.Trim().Length > 0 ? Complaint(result with { Error = errors }) : null;
 
         string prefix = folder.TrimEnd('/') + "/";
         var rows = new List<FileRow>(matches.Count);

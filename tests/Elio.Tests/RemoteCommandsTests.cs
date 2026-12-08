@@ -128,14 +128,22 @@ public sealed class RemoteCommandsTests : IDisposable
     public void FolderNameFor_LeavesOutTheSuffix(string archive, string expected) =>
         Assert.Equal(expected, Archives.FolderNameFor(archive));
 
+    [Fact]
+    public void ExtractCommand_ForAZip_UnpacksIntoTheFolder() =>
+        Assert.Equal("mkdir -p '/srv/out dir' && unzip -n -q '/srv/my a.zip' -d '/srv/out dir'", Archives.ExtractCommand("/srv/my a.zip", "/srv/out dir", ArchiveKind.Zip));
+
     [Theory]
-    [InlineData(ArchiveKind.Zip, "mkdir -p '/srv/out dir' && unzip -n -q '/srv/my a.zip' -d '/srv/out dir'")]
-    [InlineData(ArchiveKind.Tar, "mkdir -p '/srv/out dir' && tar -xf '/srv/my a.zip' -C '/srv/out dir'")]
-    [InlineData(ArchiveKind.TarGz, "mkdir -p '/srv/out dir' && tar -xzf '/srv/my a.zip' -C '/srv/out dir'")]
-    [InlineData(ArchiveKind.TarBz2, "mkdir -p '/srv/out dir' && tar -xjf '/srv/my a.zip' -C '/srv/out dir'")]
-    [InlineData(ArchiveKind.TarXz, "mkdir -p '/srv/out dir' && tar -xJf '/srv/my a.zip' -C '/srv/out dir'")]
-    public void ExtractCommand_UnpacksIntoTheFolder(ArchiveKind kind, string expected) =>
-        Assert.Equal(expected, Archives.ExtractCommand("/srv/my a.zip", "/srv/out dir", kind));
+    [InlineData(ArchiveKind.Tar, "")]
+    [InlineData(ArchiveKind.TarGz, "z")]
+    [InlineData(ArchiveKind.TarBz2, "j")]
+    [InlineData(ArchiveKind.TarXz, "J")]
+    public void ExtractCommand_ForATar_LooksThroughTheNamesBeforeItUnpacks(ArchiveKind kind, string packing)
+    {
+        string command = Archives.ExtractCommand("/srv/my a.tar", "/srv/out dir", kind);
+
+        Assert.StartsWith($"mkdir -p '/srv/out dir' && tar -t{packing}f '/srv/my a.tar' | while ", command);
+        Assert.EndsWith($"done && tar -x{packing}kf '/srv/my a.tar' -C '/srv/out dir'", command);
+    }
 
     [Fact]
     public void ExtractCommand_ForAFilePackedOnItsOwn_NamesTheResultAfterTheFile()

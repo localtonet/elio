@@ -31,9 +31,17 @@ public sealed partial class DialogHost : Panel
 
     public Control? CurrentDialog { get; private set; }
 
+    /// <summary>
+    /// Takes the keyboard after a dialog when what had it before is gone, as a menu's entry is once the menu closes.
+    /// </summary>
+    public Action? KeyboardHome { get; set; }
+
     public DialogHost()
     {
         IsVisible = false;
+
+        // Takes the keyboard for a dialog that has no box to give it to.
+        Focusable = true;
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Escape || _cancelCurrent is null) return;
@@ -41,6 +49,14 @@ public sealed partial class DialogHost : Panel
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         SizeChanged += (_, _) => Fit();
+    }
+
+    /// <summary>Closes the dialog on screen the way Escape does. False if there was none.</summary>
+    public bool Cancel()
+    {
+        if (_cancelCurrent is null) return false;
+        _cancelCurrent();
+        return true;
     }
 
     private const double EdgeGap = 8;
@@ -65,11 +81,16 @@ public sealed partial class DialogHost : Panel
             Control dialog = build(result);
             CurrentDialog = dialog;
             _cancelCurrent = () => result.TrySetResult(cancelled);
+
+            // Shown before anything goes into it: nothing in a hidden panel can take the keyboard, and what was typed
+            // for the dialog then went to the terminal behind it.
+            IInputElement? before = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            IsVisible = true;
             Children.Add(new Border { Background = ElioColors.Scrim });
             _ownMaxWidth = dialog.MaxWidth;
             _ownMaxHeight = dialog.MaxHeight;
             Children.Add(WithCloseButton(dialog, () => result.TrySetResult(cancelled)));
-            IsVisible = true;
+            if (!IsKeyboardFocusWithin) Focus();
             Fit();
 
             // Whatever way the dialog ends, it comes down. One whose work failed used to stay up for good, over
@@ -79,6 +100,14 @@ public sealed partial class DialogHost : Panel
             CurrentDialog = null;
             _cancelCurrent = null;
             IsVisible = false;
+
+            // The keyboard goes back where it was, unless whoever asked has already put it somewhere.
+            IInputElement? now = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (now is null || ReferenceEquals(now, this) || now is Visual gone && TopLevel.GetTopLevel(gone) is null)
+            {
+                if (before is Control { IsEffectivelyVisible: true } back and not MenuItem && TopLevel.GetTopLevel(back) == TopLevel.GetTopLevel(this)) back.Focus();
+                else KeyboardHome?.Invoke();
+            }
         });
         _ = Pump();
         return result.Task;
@@ -154,17 +183,20 @@ public sealed partial class DialogHost : Panel
 
     private static Control Frame(string title, Control body, params Button[] buttons)
     {
-        return Card(new StackPanel
-        {
-            Spacing = 16,
-            Children =
-            {
-                Title(title),
-                body,
-                Actions(buttons),
-            },
-        });
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 16 };
+        Control middle = body as ScrollViewer ?? Scrolling(body); // one that scrolls itself shrinks to the row without a second bar
+        WrapPanel actions = Actions(buttons);
+        Grid.SetRow(middle, 1);
+        Grid.SetRow(actions, 2);
+        layout.Children.Add(Title(title));
+        layout.Children.Add(middle);
+        layout.Children.Add(actions);
+        return Card(layout);
     }
+
+    // In a window too short for the whole dialog this part scrolls, so that the buttons under it stay in reach. The
+    // room around it is for the focus rings, which a scroller would otherwise cut.
+    private static ScrollViewer Scrolling(Control content) => new() { Margin = new Thickness(-4), Content = new Border { Padding = new Thickness(4), Child = content } };
 
     // The buttons at the foot of a dialog, against its right edge. On a screen too narrow for them in one
     // row they go on to a second one rather than off the side.
@@ -281,6 +313,9 @@ public sealed partial class DialogHost : Panel
         cancel.Click += (_, _) => result.TrySetResult(null);
         SubmitOnEnter(input, Submit);
         FocusWhenShown(input);
+
+        // What is there already is chosen, so typing replaces it.
+        input.AttachedToVisualTree += (_, _) => input.SelectAll();
         return Frame(title, Field(label, input), cancel, ok);
     });
 
@@ -488,6 +523,9 @@ public sealed partial class DialogHost : Panel
         {
             error.Text = message;
             error.IsVisible = true;
+
+            // It is at the foot of a form that scrolls, so it is brought into view once it has been laid out.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => error.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
             if (inAdvanced) advanced.IsVisible = true;
         }
 
@@ -830,7 +868,8 @@ public sealed partial class DialogHost : Panel
         {
             settings.Theme = themes[Math.Max(0, theme.SelectedIndex)];
             settings.Language = language.SelectedIndex <= 0 ? null : L.Languages[language.SelectedIndex - 1].Code;
-            if (double.TryParse(size.Text, System.Globalization.CultureInfo.InvariantCulture, out double parsed)) settings.FontSize = Math.Clamp(parsed, 8, 32);
+            // A comma is how many languages write 14.5, and read as it stands it would make that 145.
+            if (double.TryParse(size.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed)) settings.FontSize = Math.Clamp(parsed, 8, 32);
             settings.Ligatures = ligatures.IsChecked == true;
             settings.RestoreSessions = restore.IsChecked == true;
             settings.CopyOnSelect = copy.IsChecked == true;
@@ -879,7 +918,7 @@ public sealed partial class DialogHost : Panel
         }
         catch (VaultLockedException ex)
         {
-            await ConfirmAsync("Windows Hello", ex.Message, L.T("Close"));
+            await ConfirmAsync("Windows Hello", ErrorText.Of(ex), L.T("Close"));
         }
     }
 
@@ -892,7 +931,7 @@ public sealed partial class DialogHost : Panel
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
-            await ConfirmAsync(L.T("Settings"), ex.Message, L.T("Close"));
+            await ConfirmAsync(L.T("Settings"), ErrorText.Of(ex), L.T("Close"));
         }
     }
 
@@ -1018,7 +1057,7 @@ public sealed partial class DialogHost : Panel
                     {
                         Children =
                         {
-                            DockRight(new TextBlock { Text = item.Detail, Foreground = ElioColors.TextMuted, FontSize = ElioStyle.SmallFontSize, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }),
+                            DockRight(new TextBlock { Text = item.Detail, Foreground = ElioColors.TextMuted, FontSize = ElioStyle.SmallFontSize, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis }),
                             new TextBlock { Text = item.Title, Foreground = ElioColors.Text, FontSize = ElioStyle.BaseFontSize, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
                         },
                     },
@@ -1031,7 +1070,7 @@ public sealed partial class DialogHost : Panel
         void Filter()
         {
             string text = search.Text?.Trim() ?? string.Empty;
-            shown = items.Where(i => text.Length == 0 || i.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase) || (i.Detail?.Contains(text, StringComparison.CurrentCultureIgnoreCase) ?? false)).Take(MaxVisible).ToList();
+            shown = items.Where(i => text.Length == 0 || HostListView.Mentions(i.Title, text) || (i.Detail is not null && HostListView.Mentions(i.Detail, text))).Take(MaxVisible).ToList();
             selected = 0;
             Render();
         }

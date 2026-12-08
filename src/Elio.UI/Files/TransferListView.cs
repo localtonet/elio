@@ -228,7 +228,8 @@ public sealed class TransferListView : UserControl
 
         return job.State switch
         {
-            TransferState.Queued => L.T("Queued"),
+            // A job that waits because the server cannot be reached says that, and when it tries again.
+            TransferState.Queued => job.Note ?? L.T("Queued"),
             TransferState.Preparing => L.T("Preparing... {0} files found", job.TotalFiles),
             TransferState.Running when job.TotalBytes > job.DoneBytes && speed > 0 => L.T("{0} · {1}/s · {2} left", files + amounts, FileText.Size((long)speed), FileText.Duration((job.TotalBytes - job.DoneBytes) / speed)),
             TransferState.Running => $"{files}{amounts}",

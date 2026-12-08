@@ -118,7 +118,10 @@ public sealed class FilesView : UserControl
             Remote.TransferRequested += rows => Copy(rows, TransferServer.First);
             Local.RowsDropped += rows => Receive(rows, TransferServer.Second);
             Remote.RowsDropped += rows => Receive(rows, TransferServer.First);
-            Local.PathsDropped += paths => Queue.Upload(paths, Local.CurrentPath, TransferServer.Second);
+            Local.PathsDropped += paths =>
+            {
+                if (Local.CurrentPath.Length > 0) Queue.Upload(paths, Local.CurrentPath, TransferServer.Second);
+            };
             Remote.PathsDropped += Upload;
             Local.EditRequested += row => _ = EditAsync(row, _browseOther);
             Remote.EditRequested += row => _ = EditAsync(row, _browse);
@@ -261,17 +264,28 @@ public sealed class FilesView : UserControl
         return Task.WhenAll(Begin(Local, connectOther || !BetweenServers, null), Begin(Remote, connect, path));
     }
 
-    public void Upload(IReadOnlyList<string> localPaths) => Queue.Upload(localPaths, Remote.CurrentPath);
+    // A panel that never listed a folder has no path, and an empty one would be taken for the top of the disk.
+    public void Upload(IReadOnlyList<string> localPaths)
+    {
+        if (Remote.CurrentPath.Length > 0) Queue.Upload(localPaths, Remote.CurrentPath);
+    }
 
-    public void Download(IReadOnlyList<FileRow> rows) => Queue.Download(rows.Select(r => r.Remote!).ToList(), Local.CurrentPath);
+    public void Download(IReadOnlyList<FileRow> rows)
+    {
+        if (Local.CurrentPath.Length > 0) Queue.Download(rows.Select(r => r.Remote!).ToList(), Local.CurrentPath);
+    }
 
     /// <summary>Copies rows of one server's panel into the folder the other server's panel shows.</summary>
-    public void Copy(IReadOnlyList<FileRow> rows, TransferServer from) =>
-        Queue.Copy(rows.Select(r => r.Remote!).ToList(), (from == TransferServer.First ? Local : Remote).CurrentPath, from);
+    public void Copy(IReadOnlyList<FileRow> rows, TransferServer from)
+    {
+        string target = (from == TransferServer.First ? Local : Remote).CurrentPath;
+        if (target.Length > 0) Queue.Copy(rows.Select(r => r.Remote!).ToList(), target, from);
+    }
 
     // What lands on a server's panel comes from the server opposite, or from this computer's side of another file pane.
     private void Receive(IReadOnlyList<FileRow> rows, TransferServer on)
     {
+        if (rows[0].Remote is null && PanelOf(on).CurrentPath.Length == 0) return;
         if (rows[0].Remote is null) Queue.Upload(rows.Select(r => r.Path).ToList(), PanelOf(on).CurrentPath, on);
         else Copy(rows, on == TransferServer.First ? TransferServer.Second : TransferServer.First);
     }
@@ -382,7 +396,7 @@ public sealed class FilesView : UserControl
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
                 // The other side's walk has nothing left to be compared with.
-                failure ??= $"{path}: {ex.Message}";
+                failure ??= $"{path}: {ErrorText.Of(ex)}";
                 await comparing.CancelAsync();
                 throw;
             }
@@ -587,7 +601,7 @@ public sealed class FilesView : UserControl
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
-                        return ex.Message;
+                        return ErrorText.Of(ex);
                     }
                 },
             };
@@ -599,7 +613,7 @@ public sealed class FilesView : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            await _dialogs.ShowMessageAsync(L.T("Could not open the file"), ex.Message);
+            await _dialogs.ShowMessageAsync(L.T("Could not open the file"), ErrorText.Of(ex));
         }
     }
 
@@ -619,7 +633,7 @@ public sealed class FilesView : UserControl
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            await _dialogs.ShowMessageAsync(L.T("Could not start editing"), ex.Message);
+            await _dialogs.ShowMessageAsync(L.T("Could not start editing"), ErrorText.Of(ex));
         }
     }
 

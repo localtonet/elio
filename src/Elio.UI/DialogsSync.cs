@@ -24,7 +24,7 @@ public sealed partial class DialogHost
         var stage = new Border();
         var flow = new SyncFlow(this, sync, signIn, result, stage);
         stage.Child = sync.IsOn ? flow.Status() : link is null ? flow.Welcome() : flow.Join(link);
-        return Card(stage, 460);
+        return Card(Scrolling(stage), 460);
     });
 
     private async Task ChangeSyncPassphraseAsync(SyncCoordinator sync)
@@ -46,7 +46,7 @@ public sealed partial class DialogHost
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            await ShowMessageAsync(L.T("Password not changed"), ex.Message);
+            await ShowMessageAsync(L.T("Password not changed"), ErrorText.Of(ex));
         }
     }
 
@@ -170,7 +170,7 @@ public sealed partial class DialogHost
             copy.Click += async (_, _) =>
             {
                 if (TopLevel.GetTopLevel(host)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(text);
-                copy.Content = "âœ“";
+                copy.Content = "✓";
                 await Task.Delay(1200);
                 copy.Content = L.T("Copy");
             };
@@ -214,16 +214,16 @@ public sealed partial class DialogHost
             }
             catch (Exception ex) when (ex is WrongPassphraseException or PairingCodeException or SyncStepException)
             {
-                Fail(ex.Message);
+                Fail(ErrorText.Of(ex));
             }
             catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
             {
                 // The server answered, but with a keyring that cannot or must not be used. The message says which.
-                Fail(ex.Message);
+                Fail(ErrorText.Of(ex));
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or Elio.Localtonet.LocaltonetSignedOutException)
             {
-                Fail(L.T("Could not reach the sync server: {0}", ex.Message));
+                Fail(L.T("Could not reach the sync server: {0}", ErrorText.Of(ex)));
             }
             catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or ArgumentException or System.Security.Cryptography.CryptographicException)
             {
@@ -234,6 +234,9 @@ public sealed partial class DialogHost
             finally
             {
                 button.IsEnabled = true;
+
+                // Holding the button took the keyboard from it, and without it Escape does not close the window.
+                if (error.IsVisible) button.Focus();
             }
         }
 

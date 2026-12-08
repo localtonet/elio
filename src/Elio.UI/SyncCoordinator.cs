@@ -150,7 +150,7 @@ public sealed class SyncCoordinator
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or InvalidOperationException or LocaltonetSignedOutException or SyncConflictException)
         {
-            Report(L.T("Sync failed: {0}", ex.Message));
+            Report(L.T("Sync failed: {0}", ErrorText.Of(ex)));
         }
         finally
         {

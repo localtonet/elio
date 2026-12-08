@@ -376,7 +376,7 @@ public sealed class RemoteEdit : IDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            SetStatus(L.T("Upload failed: {0}", ex.Message));
+            SetStatus(L.T("Upload failed: {0}", ErrorText.Of(ex)));
         }
         finally
         {

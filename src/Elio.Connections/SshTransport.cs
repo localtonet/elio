@@ -192,11 +192,11 @@ internal sealed class SshChain : IDisposable
         }
         catch (SshAuthenticationException ex)
         {
-            throw new LoginRefusedException(endpoint, ex.Message);
+            throw new LoginRefusedException(endpoint, ErrorText.Of(ex));
         }
         catch (ProxyException ex) when (proxy is not null)
         {
-            throw new ProxyFailedException(L.T("The proxy {0} did not make the connection: {1}", $"{proxy.Host}:{proxy.Port}", ex.Message), ex);
+            throw new ProxyFailedException(L.T("The proxy {0} did not make the connection: {1}", $"{proxy.Host}:{proxy.Port}", ErrorText.Of(ex)), ex);
         }
         catch (SshOperationTimeoutException ex) when (proxy is not null && !reachedServer)
         {
@@ -426,7 +426,7 @@ public sealed class SshTransport : ITerminalTransport
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {
-            _forwardProblems.Add($"{forward}: {ex.Message}");
+            _forwardProblems.Add($"{forward}: {ErrorText.Of(ex)}");
         }
     }
 
@@ -480,7 +480,7 @@ public static class SshCommandRunner
         }
         catch (Exception ex) when (ex is LoginRefusedException or KeyPassphraseNeededException or SshException or SocketException or TimeoutException or IOException or OperationCanceledException or InvalidOperationException)
         {
-            return new CommandResult(null, string.Empty, string.Empty, clock.Elapsed, ex.Message);
+            return new CommandResult(null, string.Empty, string.Empty, clock.Elapsed, ErrorText.Of(ex));
         }
     }
 }

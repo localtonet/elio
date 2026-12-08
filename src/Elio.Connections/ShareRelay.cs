@@ -179,7 +179,7 @@ internal static class ShareRelayWire
         HttpStatusCode.TooManyRequests when hosting => new ShareRelayException(ShareRelayFailure.Limited, L.T("Too many terminals are being shared through the sync server from this account. Stop sharing one and try again."), ex),
         HttpStatusCode.TooManyRequests => new ShareRelayException(ShareRelayFailure.Limited, L.T("Too many tries to join from this network. Wait a minute and try again."), ex),
         0 when ex is OperationCanceledException => new ShareRelayException(ShareRelayFailure.Unreachable, L.T("{0} did not answer in {1:0} seconds.", url.Authority, ConnectTimeout.TotalSeconds), ex),
-        0 => new ShareRelayException(ShareRelayFailure.Unreachable, L.T("Could not reach {0} to share the terminal: {1}", url.Authority, (ex.InnerException ?? ex).Message), ex),
+        0 => new ShareRelayException(ShareRelayFailure.Unreachable, L.T("Could not reach {0} to share the terminal: {1}", url.Authority, ErrorText.Of(ex.InnerException ?? ex)), ex),
         _ => new ShareRelayException(ShareRelayFailure.Protocol, L.T("{0} gave an answer that is not a sync server's ({1}).", url.Authority, (int)status), ex),
     };
 
@@ -304,7 +304,7 @@ public sealed class ShareRelayHost : IAsyncDisposable
         }
         catch (Exception ex) when (ex is WebSocketException or IOException)
         {
-            throw new ShareRelayException(ShareRelayFailure.Unreachable, L.T("Could not reach {0} to share the terminal: {1}", url.Authority, ex.Message), ex);
+            throw new ShareRelayException(ShareRelayFailure.Unreachable, L.T("Could not reach {0} to share the terminal: {1}", url.Authority, ErrorText.Of(ex)), ex);
         }
         catch (JsonException)
         {
@@ -365,11 +365,11 @@ public sealed class ShareRelayHost : IAsyncDisposable
         catch (InvalidDataException ex)
         {
             // The server broke the rules of the wire. That ends the sharing like any other loss, and is said so.
-            reason = ex.Message;
+            reason = ErrorText.Of(ex);
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {
-            reason = L.T("The connection to the sync server was lost: {0}", ex.Message);
+            reason = L.T("The connection to the sync server was lost: {0}", ErrorText.Of(ex));
         }
 
         List<Viewer> left;

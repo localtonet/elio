@@ -75,7 +75,7 @@ public static class UpdateFiles
         while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
         {
             total += read;
-            if (total > LargestProgram) throw new InvalidDataException("The file in the archive is larger than any Elio program.");
+            if (total > LargestProgram) throw new InvalidDataException(L.T("The file in the archive is larger than any Elio program."));
             target.Write(buffer, 0, read);
         }
     }

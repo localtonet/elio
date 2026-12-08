@@ -1,3 +1,4 @@
+using Elio.Core;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
@@ -250,7 +251,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            EndReason = ex.Message;
+            EndReason = ErrorText.Of(ex);
         }
 
         _zmodem?.ConnectionEnded();
@@ -314,7 +315,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            EndReason ??= ex.Message;
+            EndReason ??= ErrorText.Of(ex);
         }
     }
 
@@ -481,7 +482,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            EndReason ??= ex.Message;
+            EndReason ??= ErrorText.Of(ex);
         }
     }
 
