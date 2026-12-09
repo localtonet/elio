@@ -5,9 +5,9 @@ using Elio.Core;
 
 namespace Elio.UI;
 
-/// <summary>What the user decided about a Localtonet device: the name to show it under, and whether AI tools may run commands on it.</summary>
+/// <summary>What the user decided about a Localtonet device: the name to show it under, and whether AI tools may run commands on it and move files to and from it.</summary>
 /// <param name="Name">Empty means the name Localtonet gives the device.</param>
-public sealed record DeviceEdit(string Name, bool AllowMcpCommands);
+public sealed record DeviceEdit(string Name, bool AllowMcpCommands, bool AllowMcpFiles);
 
 public sealed partial class DialogHost
 {
@@ -24,6 +24,8 @@ public sealed partial class DialogHost
 
         CheckBox mcpCommands = Check(L.T("AI tools may run commands on this server"), device.AllowMcpCommands, "mcp-commands");
         (Control mcpNote, CheckBox mcpEverywhere) = McpSettingsNote(mcpCommands);
+        CheckBox mcpFiles = Check(L.T("AI tools may send and receive files on this server"), device.AllowMcpFiles, "mcp-files");
+        (Control mcpFilesNote, CheckBox mcpFilesEverywhere) = McpFilesSettingsNote(mcpFiles);
 
         // Nobody is there to approve a connection in the browser when an AI tool asks, so without a key it could never get in.
         var keyNote = new TextBlock
@@ -35,8 +37,9 @@ public sealed partial class DialogHost
             Margin = new Thickness(26, 0, 0, 0),
             Tag = "mcp-key-note",
         };
-        void ShowKeyNote() => keyNote.IsVisible = mcpCommands.IsChecked == true && !hasAccessKey;
+        void ShowKeyNote() => keyNote.IsVisible = (mcpCommands.IsChecked == true || mcpFiles.IsChecked == true) && !hasAccessKey;
         mcpCommands.IsCheckedChanged += (_, _) => ShowKeyNote();
+        mcpFiles.IsCheckedChanged += (_, _) => ShowKeyNote();
         ShowKeyNote();
 
         Button save = MakeButton(L.T("Save"), primary: true);
@@ -44,7 +47,8 @@ public sealed partial class DialogHost
         void Submit()
         {
             SwitchOnMcpInSettings(mcpCommands, mcpEverywhere);
-            result.TrySetResult(new DeviceEdit((name.Text ?? string.Empty).Trim(), mcpCommands.IsChecked == true));
+            SwitchOnMcpFilesInSettings(mcpFiles, mcpFilesEverywhere);
+            result.TrySetResult(new DeviceEdit((name.Text ?? string.Empty).Trim(), mcpCommands.IsChecked == true, mcpFiles.IsChecked == true));
         }
 
         save.Click += (_, _) => Submit();
@@ -62,6 +66,8 @@ public sealed partial class DialogHost
                     Paragraph(L.T("This name is only kept on this computer. Localtonet still calls the device {0}.", device.Address)),
                     mcpCommands,
                     mcpNote,
+                    mcpFiles,
+                    mcpFilesNote,
                     keyNote,
                 },
             },

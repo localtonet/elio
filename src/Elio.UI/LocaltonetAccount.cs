@@ -275,13 +275,13 @@ public sealed class LocaltonetAccount
     public IEnumerable<HostEntry> DevicesOf(LocaltonetLogin account) => _cache.Devices.Where(d => (d.LocaltonetAccountId ?? string.Empty) == account.Id);
 
     /// <summary>
-    /// Gives a device the name it is shown under here and says whether AI tools may run commands on it. Both stay
-    /// on this computer: Localtonet is not told, and the device keeps its own name there.
+    /// Gives a device the name it is shown under here and says whether AI tools may run commands on it and move files
+    /// to and from it. All of it stays on this computer: Localtonet is not told, and the device keeps its own name there.
     /// </summary>
-    public void Customize(HostEntry device, string? name, bool allowMcpCommands)
+    public void Customize(HostEntry device, string? name, bool allowMcpCommands, bool allowMcpFiles)
     {
         // The list may have been refreshed while the dialog was open, which leaves the entry it was opened for behind.
-        DeviceEntries.Customize(_cache.Devices.FirstOrDefault(d => d.Id == device.Id) ?? device, name, allowMcpCommands);
+        DeviceEntries.Customize(_cache.Devices.FirstOrDefault(d => d.Id == device.Id) ?? device, name, allowMcpCommands, allowMcpFiles);
 
         // A new name can change where the device belongs in its account's list.
         List<HostEntry> sorted = [.. _cache.Devices.GroupBy(d => d.LocaltonetAccountId ?? string.Empty).SelectMany(g => g.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase))];

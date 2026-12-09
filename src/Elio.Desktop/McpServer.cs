@@ -23,9 +23,9 @@ namespace Elio.Desktop;
 /// to be approved in the browser, which nobody here can do. Their key is the one Localtonet recorded when the
 /// computer was paired, so there is no host key to have trusted before.
 ///
-/// Sending a file to a server and fetching one from it need all of that, and a switch of their own in Settings: they are
-/// the one thing here that reaches this computer's files. They go over SFTP, never replace a file unless asked to, take
-/// only complete paths on this computer, and are written to the same log as the commands.
+/// Sending a file to a server and fetching one from it are allowed apart from commands, the same two ways: a switch of their
+/// own in Settings, and again for each server. One does not allow the other. They go over SFTP, never replace a file unless
+/// asked to, take only complete paths on this computer, and are written to the same log as the commands.
 /// </remarks>
 internal static class McpServer
 {
@@ -210,19 +210,19 @@ internal static class McpServer
         WriteAnnotations(writer, readOnly: false);
         writer.WriteEndObject();
 
-        // Files are moved over SFTP, between this computer and the server. They are the one thing here that reaches this
-        // computer's own files, so they have a switch of their own in Settings on top of the one for commands.
+        // Files are moved over SFTP, between this computer and the server. They are allowed apart from commands: by a switch
+        // of their own in Settings and by a box of their own on each server.
         WriteTransferTool(
             writer,
             UploadTool,
-            "Sends one file from this computer to a saved server or a Localtonet device, over SFTP, and says how many bytes arrived. Needs everything run_command needs, and the user must also have allowed moving files in Elio's settings. A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
+            "Sends one file from this computer to a saved server or a Localtonet device, over SFTP, and says how many bytes arrived. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
             "The file to send, on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A relative path or a network path is refused.",
             "Where to put it on the server. A folder, or a path ending in /, gets the file inside it under its own name. ~ stands for the home folder.",
             "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
         WriteTransferTool(
             writer,
             DownloadTool,
-            "Saves one file from a saved server or a Localtonet device on this computer, over SFTP, and says where it was saved and how big it is. Needs everything run_command needs, and the user must also have allowed moving files in Elio's settings. A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
+            "Saves one file from a saved server or a Localtonet device on this computer, over SFTP, and says where it was saved and how big it is. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
             "Where to save it on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A folder, or a path ending in a separator, gets the file inside it under its own name; folders that are missing are made. A relative path or a network path is refused.",
             "The file to fetch, on the server. ~ stands for the home folder.",
             "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
@@ -397,7 +397,7 @@ internal static class McpServer
             return ("Running commands is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || command.Length == 0) return ("Both a server and a command are needed.", true);
 
-        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, "run commands on").ConfigureAwait(false);
+        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: false).ConfigureAwait(false);
         if (route is null) return (problem!, true);
 
         // Nothing is run that cannot be written down afterwards.
@@ -421,18 +421,17 @@ internal static class McpServer
     }
 
     /// <summary>
-    /// Sends a file to a server or fetches one from it. Everything that has to be allowed for a command has to be allowed
-    /// here, and more: the switch for files in Settings, because this reaches the files on this computer too.
+    /// Sends a file to a server or fetches one from it. It is allowed the way a command is, in Settings and again for the
+    /// server, but by switches of its own: what lets a tool run commands does not let it move files, and the other way round.
     /// </summary>
     private static async Task<(string Text, bool Failed)?> MoveFileAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool upload, string serverName, string localPath, string remotePath, bool overwrite)
     {
-        AppSettings settings = Stores.Settings().Load();
-        if (!settings.McpRunCommands || !settings.McpTransferFiles)
-            return ("Moving files is turned off. The user can allow it in Elio under Settings, where it needs the setting for running commands as well.", true);
+        if (!Stores.Settings().Load().McpTransferFiles)
+            return ("Moving files is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || localPath.Length == 0 || remotePath.Length == 0)
             return ("A server, a path on this computer (local_path) and a path on the server (remote_path) are all needed.", true);
 
-        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, "move files to or from").ConfigureAwait(false);
+        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: true).ConfigureAwait(false);
         if (route is null) return (problem!, true);
 
         // Nothing is moved that cannot be written down afterwards.
@@ -470,19 +469,21 @@ internal static class McpServer
     /// Finds the one server that was named and checks that AI tools may use it, then gathers what it takes to log in to it,
     /// without connecting. Returns what is missing if something is.
     /// </summary>
-    /// <param name="action">What the call would do there, for the message when the server is not allowed: "run commands on".</param>
-    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, string action)
+    /// <param name="forFiles">Whether the call moves a file, which a server allows apart from commands, and not runs one.</param>
+    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, bool forFiles)
     {
         List<HostEntry> named = library.Hosts.Concat(devices).Where(h => h.Name.Equals(serverName, StringComparison.OrdinalIgnoreCase)).ToList();
         if (named.Count != 1) return (null, named.Count == 0 ? $"There is no server named \"{serverName}\"." : $"More than one server is named \"{serverName}\".");
 
         // The setting lets AI tools in at all; which servers they may touch is chosen one by one.
         HostEntry target = named[0];
-        if (!target.AllowMcpCommands)
+        if (!(forFiles ? target.AllowMcpFiles : target.AllowMcpCommands))
         {
+            string action = forFiles ? "move files to or from" : "run commands on";
+            string box = forFiles ? "AI tools may send and receive files on this server" : "AI tools may run commands on this server";
             return (null, target.Localtonet
-                ? $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"AI tools may run commands on this server\"."
-                : $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"AI tools may run commands on this server\".");
+                ? $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"{box}\"."
+                : $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"{box}\".");
         }
 
         var vault = new Vault();

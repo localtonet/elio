@@ -246,21 +246,34 @@ public sealed partial class DialogHost : Panel
     /// other on from here.
     /// </summary>
     /// <returns>The note to put under the box, and the box that asks for Settings to be switched on too.</returns>
-    private static (Control Note, CheckBox Everywhere) McpSettingsNote(CheckBox mcpCommands)
+    private static (Control Note, CheckBox Everywhere) McpSettingsNote(CheckBox mcpCommands) => SettingsNote(
+        mcpCommands,
+        L.T("This does nothing yet: running commands is switched off for all AI tools in Settings."),
+        "mcp-everywhere",
+        () => AppServices.Settings.McpRunCommands);
+
+    /// <summary>The same for the box that lets AI tools send files to one server and save files from it.</summary>
+    private static (Control Note, CheckBox Everywhere) McpFilesSettingsNote(CheckBox mcpFiles) => SettingsNote(
+        mcpFiles,
+        L.T("This does nothing yet: sending and receiving files is switched off for all AI tools in Settings."),
+        "mcp-files-everywhere",
+        () => AppServices.Settings.McpTransferFiles);
+
+    private static (Control Note, CheckBox Everywhere) SettingsNote(CheckBox box, string message, string tag, Func<bool> switchedOn)
     {
-        CheckBox everywhere = Check(L.T("Switch it on in Settings too"), false, "mcp-everywhere");
+        CheckBox everywhere = Check(L.T("Switch it on in Settings too"), false, tag);
         var note = new StackPanel
         {
             Spacing = 4,
             Margin = new Thickness(26, 0, 0, 0),
             Children =
             {
-                new TextBlock { Text = L.T("This does nothing yet: running commands is switched off for all AI tools in Settings."), Foreground = ElioColors.Accent, TextWrapping = TextWrapping.Wrap, FontSize = 12 },
+                new TextBlock { Text = message, Foreground = ElioColors.Accent, TextWrapping = TextWrapping.Wrap, FontSize = 12 },
                 everywhere,
             },
         };
-        void Show() => note.IsVisible = mcpCommands.IsChecked == true && !AppServices.Settings.McpRunCommands;
-        mcpCommands.IsCheckedChanged += (_, _) => Show();
+        void Show() => note.IsVisible = box.IsChecked == true && !switchedOn();
+        box.IsCheckedChanged += (_, _) => Show();
         Show();
         return (note, everywhere);
     }
@@ -271,6 +284,14 @@ public sealed partial class DialogHost : Panel
         if (mcpCommands.IsChecked != true || everywhere.IsChecked != true || AppServices.Settings.McpRunCommands) return;
 
         AppServices.Settings.McpRunCommands = true;
+        AppServices.SaveSettings();
+    }
+
+    private static void SwitchOnMcpFilesInSettings(CheckBox mcpFiles, CheckBox everywhere)
+    {
+        if (mcpFiles.IsChecked != true || everywhere.IsChecked != true || AppServices.Settings.McpTransferFiles) return;
+
+        AppServices.Settings.McpTransferFiles = true;
         AppServices.SaveSettings();
     }
 
@@ -471,6 +492,8 @@ public sealed partial class DialogHost : Panel
         CheckBox mcpCommands = Check(L.T("AI tools may run commands on this server"), existing?.AllowMcpCommands == true, "mcp-commands");
 
         (Control mcpNote, CheckBox mcpEverywhere) = McpSettingsNote(mcpCommands);
+        CheckBox mcpFiles = Check(L.T("AI tools may send and receive files on this server"), existing?.AllowMcpFiles == true, "mcp-files");
+        (Control mcpFilesNote, CheckBox mcpFilesEverywhere) = McpFilesSettingsNote(mcpFiles);
         CheckBox forwardX11 = Check(L.T("Show the server's graphical programs here (X11 forwarding)"), existing?.ForwardX11 == true, "forward-x11");
         var mosh = new InheritableCheck(L.T("Use Mosh, which survives sleep and changing networks (the server needs mosh-server)"), existing?.UseMosh == true, "mosh");
         CheckBox reconnect = Check(L.T("Reconnect automatically if the connection drops"),existing?.AutoReconnect ?? true, "reconnect");
@@ -494,7 +517,7 @@ public sealed partial class DialogHost : Panel
         var advanced = new StackPanel
         {
             Spacing = 12,
-            IsVisible = existing is not null && (existing.UseAgent || existing.ForwardAgent || existing.AllowMcpCommands || existing.ForwardX11 || existing.UseMosh || !existing.AutoReconnect || existing.JumpHosts.Count > 0 || existing.Forwards.Count > 0 || existing.LoginScript is not null || existing.RemoteCommand is not null || existing.Proxy is not null || (existing.Kind == HostKind.Ssh && existing.Environment.Count > 0) || existing.LogOutput || existing.RecordSessions || existing.KeepAliveSeconds > 0 || existing.ShareConnection),
+            IsVisible = existing is not null && (existing.UseAgent || existing.ForwardAgent || existing.AllowMcpCommands || existing.AllowMcpFiles || existing.ForwardX11 || existing.UseMosh || !existing.AutoReconnect || existing.JumpHosts.Count > 0 || existing.Forwards.Count > 0 || existing.LoginScript is not null || existing.RemoteCommand is not null || existing.Proxy is not null || (existing.Kind == HostKind.Ssh && existing.Environment.Count > 0) || existing.LogOutput || existing.RecordSessions || existing.KeepAliveSeconds > 0 || existing.ShareConnection),
             Children =
             {
                 agent.Box,
@@ -508,6 +531,8 @@ public sealed partial class DialogHost : Panel
                 Field(L.T("Seconds between keep-alives on a quiet connection (empty for 20)"), keepAlive),
                 mcpCommands,
                 mcpNote,
+                mcpFiles,
+                mcpFilesNote,
                 jumpsField,
                 proxy.View,
                 forwardsField,
@@ -631,6 +656,7 @@ public sealed partial class DialogHost : Panel
             }
 
             if (ssh) SwitchOnMcpInSettings(mcpCommands, mcpEverywhere);
+            if (ssh) SwitchOnMcpFilesInSettings(mcpFiles, mcpFilesEverywhere);
 
             var entry = new HostEntry
             {
@@ -647,6 +673,7 @@ public sealed partial class DialogHost : Panel
                 UseAgent = ssh && agent.Own,
                 ForwardAgent = ssh && forwardAgent.IsChecked == true,
                 AllowMcpCommands = ssh && mcpCommands.IsChecked == true,
+                AllowMcpFiles = ssh && mcpFiles.IsChecked == true,
                 ForwardX11 = ssh && forwardX11.IsChecked == true,
                 UseMosh = ssh && mosh.Own,
                 Proxy = through,
@@ -762,7 +789,7 @@ public sealed partial class DialogHost : Panel
             identityField.IsVisible = ssh;
             serial.IsVisible = chosen == HostKind.Serial;
             local.IsVisible = chosen == HostKind.Local;
-            agent.Box.IsVisible = forwardAgent.IsVisible = mcpCommands.IsVisible = forwardX11.IsVisible = mosh.Box.IsVisible = jumpsField.IsVisible = forwardsField.IsVisible = remoteField.IsVisible = proxy.View.IsVisible = ssh;
+            agent.Box.IsVisible = forwardAgent.IsVisible = mcpCommands.IsVisible = mcpFiles.IsVisible = forwardX11.IsVisible = mosh.Box.IsVisible = jumpsField.IsVisible = forwardsField.IsVisible = remoteField.IsVisible = proxy.View.IsVisible = ssh;
             reconnect.IsVisible = chosen != HostKind.Local;
 
             // Follows the kind only while the port is still the other kind's usual one.
@@ -851,7 +878,7 @@ public sealed partial class DialogHost : Panel
         CheckBox lockApp = Check(L.T("Lock Elio with this device's fingerprint, face or passcode"), settings.LockApp, "lock-app");
         lockApp.IsVisible = AppServices.Authenticate is not null;
         CheckBox mcp = Check(L.T("Let AI tools connected with \"elio --mcp\" run commands on your servers"), settings.McpRunCommands, "mcp");
-        CheckBox mcpFiles = Check(L.T("Let AI tools connected with \"elio --mcp\" also send files from this computer to your servers and save files from them here"), settings.McpTransferFiles, "mcp-files");
+        CheckBox mcpFiles = Check(L.T("Let AI tools connected with \"elio --mcp\" send files from this computer to your servers and save files from them here"), settings.McpTransferFiles, "mcp-files");
 
         // Asked of the operating system each time, since another program may have taken the links over since.
         ILinkRegistration? links = AppServices.Links;

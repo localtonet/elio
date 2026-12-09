@@ -84,6 +84,12 @@ public sealed class HostEntry
     /// <summary>Whether AI tools connected through `elio --mcp` may run commands on this server. The setting for all of them has to be on as well.</summary>
     public bool AllowMcpCommands { get; set; }
 
+    /// <summary>
+    /// Whether AI tools connected through `elio --mcp` may send files to this server and save files from it. Apart from
+    /// <see cref="AllowMcpCommands"/>: one does not allow the other. The setting for all of them has to be on as well.
+    /// </summary>
+    public bool AllowMcpFiles { get; set; }
+
     /// <summary>Graphical programs on the server open their windows on this computer.</summary>
     public bool ForwardX11 { get; set; }
 
@@ -491,9 +497,9 @@ public sealed class AppSettings : IVersionedFile
     public bool McpRunCommands { get; set; }
 
     /// <summary>
-    /// Whether AI tools connected through `elio --mcp` may also send files from this computer to the saved servers and
-    /// save files from them here. It comes on top of <see cref="McpRunCommands"/>: it is a different thing to allow, because
-    /// it reaches this computer's own files and not only what is on the server.
+    /// Whether AI tools connected through `elio --mcp` may send files from this computer to the saved servers and save
+    /// files from them here, to the servers that allow it (<see cref="HostEntry.AllowMcpFiles"/>). Apart from
+    /// <see cref="McpRunCommands"/>: running commands does not allow it, and it does not allow running commands.
     /// </summary>
     public bool McpTransferFiles { get; set; }
 

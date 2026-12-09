@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Imports from Hetzner Cloud, Linode, Vultr and Tailscale.
 - **Kubernetes pods** in the palette opens a shell in a running pod through kubectl.
 - `read_file` and `list_directory` for AI tools connected with `elio --mcp`, read-only and under the same permissions as `run_command`.
-- `upload_file` and `download_file` for AI tools connected with `elio --mcp`: send one file to a server and save one from it, over SFTP. They need a switch of their own in Settings on top of the one for commands, because they reach this computer's files. They take only complete paths, never replace a file unless asked to, and are logged and shown like commands.
+- `upload_file` and `download_file` for AI tools connected with `elio --mcp`: send one file to a server and save one from it, over SFTP. They are allowed apart from commands, by a switch in Settings and a box on each server (**AI tools may send and receive files on this server**). They take only complete paths, never replace a file unless asked to, and are logged and shown like commands.
 - Screen readers get a name for every icon button and form field.
 - When Elio fails, a report is written to its logs folder and mentioned at the next start. Nothing is sent.
 - One SSH connection can be shared by every terminal to a server (like ControlMaster), per server.

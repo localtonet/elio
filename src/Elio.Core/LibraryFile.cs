@@ -66,7 +66,7 @@ public static class LibraryFile
 
     /// <summary>
     /// Whether an entry does more than connect: it starts a program on this computer, runs something on the
-    /// server, hands the server the SSH agent, lets AI tools run commands, or opens a port to other computers.
+    /// server, hands the server the SSH agent, lets AI tools run commands or move files, or opens a port to other computers.
     /// A file from someone else can carry these, so they are asked about before it is taken in.
     /// </summary>
     public static bool ActsOnItsOwn(HostEntry host) =>
@@ -75,6 +75,7 @@ public static class LibraryFile
         || !string.IsNullOrWhiteSpace(host.RemoteCommand)
         || host.ForwardAgent
         || host.AllowMcpCommands
+        || host.AllowMcpFiles
         || host.Proxy is { Kind: ProxyKind.Command }
         || host.Forwards.Any(OpensToOthers);
 
@@ -106,6 +107,7 @@ public static class LibraryFile
             host.RemoteCommand = null;
             host.ForwardAgent = false;
             host.AllowMcpCommands = false;
+            host.AllowMcpFiles = false;
             if (host.Proxy is { Kind: ProxyKind.Command }) host.Proxy = null;
             host.Forwards.RemoveAll(OpensToOthers);
         }

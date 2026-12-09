@@ -33,6 +33,7 @@ public static class DeviceEntries
                 Localtonet = true,
                 LocaltonetAccountId = accountId,
                 AllowMcpCommands = before?.AllowMcpCommands == true,
+                AllowMcpFiles = before?.AllowMcpFiles == true,
                 ModifiedUtc = before?.ModifiedUtc ?? default,
 
                 // Without an access key every new connection is approved in the browser, which shouldn't pop up by itself.
@@ -51,12 +52,14 @@ public static class DeviceEntries
 
     /// <summary>
     /// Gives the device the name it is shown under, or its own name at Localtonet when <paramref name="name"/> is empty,
-    /// and says whether AI tools may run commands on it. Only the entry changes: connecting still goes by <see cref="HostEntry.Address"/>.
+    /// and says whether AI tools may run commands on it and whether they may move files to and from it. Only the entry
+    /// changes: connecting still goes by <see cref="HostEntry.Address"/>.
     /// </summary>
-    public static void Customize(HostEntry device, string? name, bool allowMcpCommands)
+    public static void Customize(HostEntry device, string? name, bool allowMcpCommands, bool allowMcpFiles)
     {
         device.Name = string.IsNullOrWhiteSpace(name) ? device.Address : name.Trim();
         device.AllowMcpCommands = allowMcpCommands;
+        device.AllowMcpFiles = allowMcpFiles;
         device.ModifiedUtc = DateTime.UtcNow;
     }
 }

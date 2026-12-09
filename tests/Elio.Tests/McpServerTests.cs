@@ -64,12 +64,11 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Stores.Settings().Save(settings);
     }
 
-    // Moving files needs the switch for commands as well as its own.
-    private static void AllowFiles(bool commands = true, bool files = true)
+    // Moving files has a switch of its own, apart from the one for commands.
+    private static void AllowFiles(bool allowed = true)
     {
         AppSettings settings = Stores.Settings().Load();
-        settings.McpRunCommands = commands;
-        settings.McpTransferFiles = files;
+        settings.McpTransferFiles = allowed;
         Stores.Settings().Save(settings);
     }
 
@@ -385,17 +384,16 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
 
     // ---- Moving files: the same doors as a command, and one more ----------------------------------
 
+    // Running commands being allowed, to the server and in Settings, is not allowing files.
     [Theory]
-    [InlineData("upload_file", true, false)]
-    [InlineData("upload_file", false, true)]
-    [InlineData("upload_file", false, false)]
-    [InlineData("download_file", true, false)]
-    [InlineData("download_file", false, true)]
-    [InlineData("download_file", false, false)]
-    public async Task MovingFiles_WhileEitherSwitchIsOff_IsRefusedAndNothingIsRecorded(string tool, bool commands, bool files)
+    [InlineData("upload_file", true)]
+    [InlineData("upload_file", false)]
+    [InlineData("download_file", true)]
+    [InlineData("download_file", false)]
+    public async Task MovingFiles_WhileTurnedOffInSettings_IsRefusedAndNothingIsRecorded(string tool, bool commandsAllowed)
     {
-        AllowFiles(commands, files);
-        SaveHost("Web", h => h.AllowMcpCommands = true);
+        AllowCommands(commandsAllowed);
+        SaveHost("Web", h => (h.AllowMcpCommands, h.AllowMcpFiles) = (true, true));
 
         var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
 
@@ -410,7 +408,8 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     public async Task MovingFiles_OnAServerNotAllowedOneByOne_IsRefused(string tool)
     {
         AllowFiles();
-        SaveHost("Web");
+        AllowCommands();
+        SaveHost("Web", h => h.AllowMcpCommands = true);
 
         var (text, failed) = await CallToolAsync(tool, new { server = "web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
 
@@ -433,9 +432,9 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     public async Task MovingFiles_WithoutExactlyOneServerAndBothPaths_IsRefused(string tool, string server, string local, string remote, string expected)
     {
         AllowFiles();
-        SaveHost("Web", h => h.AllowMcpCommands = true);
-        SaveHost("Twin", h => h.AllowMcpCommands = true);
-        SaveHost("twin", h => h.AllowMcpCommands = true);
+        SaveHost("Web", h => h.AllowMcpFiles = true);
+        SaveHost("Twin", h => h.AllowMcpFiles = true);
+        SaveHost("twin", h => h.AllowMcpFiles = true);
 
         var (text, failed) = await CallToolAsync(tool, new { server, local_path = local, remote_path = remote });
 
@@ -444,11 +443,42 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Assert.False(File.Exists(LogFile));
     }
 
+    // The other half of being apart: a server that allows files and not commands gets files, and no command.
+    [Theory]
+    [InlineData("upload_file")]
+    [InlineData("download_file")]
+    public async Task MovingFiles_DoNotNeedCommandsToBeAllowed_NotInSettingsAndNotOnTheServer(string tool)
+    {
+        AllowFiles();
+        AllowCommands(false);
+        SaveHost("Web", h => h.AllowMcpFiles = true);
+
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+
+        // It got past every door and stopped at the first thing it needs: a saved login.
+        Assert.True(failed);
+        Assert.Contains("No password is saved for Web", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RunCommand_OnAServerThatOnlyAllowsFiles_IsRefused()
+    {
+        AllowCommands();
+        AllowFiles();
+        SaveHost("Web", h => h.AllowMcpFiles = true);
+
+        var (text, failed) = await CallToolAsync("run_command", new { server = "Web", command = "uptime" });
+
+        Assert.True(failed);
+        Assert.Contains("not allowed to run commands on Web", text, StringComparison.Ordinal);
+        Assert.False(File.Exists(LogFile));
+    }
+
     [Fact]
     public async Task MovingFiles_ArgumentsThatAreNotText_AreTakenAsMissing()
     {
         AllowFiles();
-        SaveHost("Web", h => h.AllowMcpCommands = true);
+        SaveHost("Web", h => h.AllowMcpFiles = true);
 
         var (text, failed) = await CallToolAsync("upload_file", new { server = "Web", local_path = new[] { "/etc/passwd" }, remote_path = 7 });
 
@@ -462,7 +492,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     public async Task MovingFiles_WithoutASavedPassword_IsRefusedBeforeConnecting(string tool)
     {
         AllowFiles();
-        SaveHost("Web", h => h.AllowMcpCommands = true);
+        SaveHost("Web", h => h.AllowMcpFiles = true);
 
         var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
 
@@ -476,7 +506,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     public async Task MovingFiles_OnALocaltonetDeviceWithoutAnAccessKey_IsRefused(string tool)
     {
         AllowFiles();
-        Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true, AllowMcpCommands = true }] });
+        Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true, AllowMcpFiles = true }] });
 
         var (text, failed) = await CallToolAsync(tool, new { server = "Laptop", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
 
@@ -489,7 +519,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     public async Task Upload_ThatFailsBeforeConnecting_IsRecordedAndSaysWhy()
     {
         AllowFiles();
-        HostEntry host = SaveHost("Web", h => h.AllowMcpCommands = true);
+        HostEntry host = SaveHost("Web", h => h.AllowMcpFiles = true);
         new Vault().Set(host.Id, "password");
 
         var (text, failed) = await CallToolAsync("upload_file", new { server = "Web", local_path = "notes.txt", remote_path = "/tmp/notes.txt" });
@@ -504,7 +534,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     public async Task Download_ThatFailsBeforeConnecting_IsRecordedAndSaysWhy()
     {
         AllowFiles();
-        HostEntry host = SaveHost("Web", h => h.AllowMcpCommands = true);
+        HostEntry host = SaveHost("Web", h => h.AllowMcpFiles = true);
         new Vault().Set(host.Id, "password");
 
         var (text, failed) = await CallToolAsync("download_file", new { server = "Web", local_path = "hosts", remote_path = "/etc/hosts" });
@@ -525,7 +555,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         listener.Stop();
 
         AllowFiles();
-        HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpCommands) = ("127.0.0.1", port, true));
+        HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpFiles) = ("127.0.0.1", port, true));
         new Vault().Set(host.Id, "password");
         string local = Path.Combine(DataDirectory, "notes.txt");
         File.WriteAllText(local, "hello");
@@ -569,8 +599,10 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         }, CancellationToken.None).WaitAsync(Patience);
         Assert.True(connected.Succeeded, connected.Failure);
 
+        // Both kinds of call are used, to look at what the files did on the server, so both are allowed.
         AllowFiles();
-        HostEntry host = SaveHost("Real", h => (h.Address, h.Port, h.User, h.AllowMcpCommands) = (target.Host, target.Port, target.User, true));
+        AllowCommands();
+        HostEntry host = SaveHost("Real", h => (h.Address, h.Port, h.User, h.AllowMcpCommands, h.AllowMcpFiles) = (target.Host, target.Port, target.User, true, true));
         new Vault().Set(host.Id, target.Password);
 
         string name = "elio-mcp-" + Guid.NewGuid().ToString("N") + ".bin";
