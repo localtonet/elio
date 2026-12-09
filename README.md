@@ -265,7 +265,7 @@ To turn it on, open **Sync** from the sidebar or the palette. The window asks on
 
 ### For AI tools
 
-Elio is also a [Model Context Protocol](https://modelcontextprotocol.io) server. Point an AI tool at the command `elio --mcp` and it gets two tools:
+Elio is also a [Model Context Protocol](https://modelcontextprotocol.io) server. Point an AI tool at the command `elio --mcp` and it gets these tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -273,8 +273,12 @@ Elio is also a [Model Context Protocol](https://modelcontextprotocol.io) server.
 | `run_command` | Runs one command over SSH on a saved server or a Localtonet device and returns its exit code and output |
 | `read_file` | Reads the first 64 KB of a file on such a server (`head -c`), and is marked read-only for the AI tool |
 | `list_directory` | Lists a folder on such a server (`ls -la`), and is marked read-only for the AI tool |
+| `upload_file` | Sends one file from this computer to such a server over SFTP, and says how many bytes arrived |
+| `download_file` | Saves one file from such a server on this computer over SFTP |
 
 `read_file` and `list_directory` run as commands too, with the same permissions, limits and log as `run_command`, on servers with a POSIX shell. `run_command` is off until you tick **Let AI tools connected with "elio --mcp" run commands on your servers** in Settings, and then works only on the servers where you have also ticked **AI tools may run commands on this server** (edit the server, under **Advanced**; for a Localtonet device, **Edit** in its right-click menu). Even then it only works on servers you have already connected to from Elio yourself, so that their host key is trusted and their credentials are in the vault. A Localtonet device needs its access key saved in the vault instead, because an AI tool cannot approve a connection in the browser; without one the command is refused, and a key that has lapsed is reported the same way. A command may run for two minutes, and output beyond 64 KB is cut. Every command that is run is written to `mcp-commands.log` in Elio's data folder, with the time, the server and how it ended.
+
+`upload_file` and `download_file` move one file between this computer and a server, over SFTP. They need everything `run_command` needs, and a switch of their own on top of it: **Let AI tools connected with "elio --mcp" also send files from this computer to your servers and save files from them here** in Settings. It is separate because these two reach this computer's own files and not only what is on the server: once it is on, an AI tool can send any file you can read to a server you have allowed, and save a file wherever you can write, so turn it on only for tools you trust with your files. They take only complete paths on this computer (a relative path would depend on where the tool was started, and a network path would make Windows sign in to another computer), and never replace a file that is already there unless the call says `overwrite` is true. A file is written under a temporary name and swapped in at the end, so a transfer that fails leaves what was there alone, and asking again picks one that was cut short up where it stopped. A path on the server can start with `~` for the home folder, and a folder (or a path ending in `/`) gets the file under its own name; a path on this computer that is a folder does the same, and folders that are missing are made. One file at a time, up to ten minutes. Each transfer is written to the same log and shown in the same column as a command, as `upload <path> -> <path>` or `download <path> -> <path>`.
 
 The tool runs in a process of its own, but the window you have open tells you about it. A line above the terminals says which command ran on which server, and **Show all** (or **Commands run by AI tools** in the palette) opens a column beside the terminals where every command appears as it starts, with its exit code, how long it took and what it printed. For that column the commands and their output are kept in `mcp-activity.jsonl` in the data folder, at most 32 KB for each command and about 1 MB in all; **Clear** in the column deletes the file. The server form says so when you allow a server while the switch in Settings is still off, and can turn that on with it.
 

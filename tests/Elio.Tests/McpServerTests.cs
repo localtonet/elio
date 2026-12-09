@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Elio.Connections;
 using Elio.Core;
 using Elio.Desktop;
 
@@ -61,6 +63,17 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         settings.McpRunCommands = allowed;
         Stores.Settings().Save(settings);
     }
+
+    // Moving files needs the switch for commands as well as its own.
+    private static void AllowFiles(bool commands = true, bool files = true)
+    {
+        AppSettings settings = Stores.Settings().Load();
+        settings.McpRunCommands = commands;
+        settings.McpTransferFiles = files;
+        Stores.Settings().Save(settings);
+    }
+
+    private string LogFile => Path.Combine(DataDirectory, "mcp-commands.log");
 
     private static HostEntry SaveHost(string name, Action<HostEntry>? change = null, HostLibrary? library = null)
     {
@@ -151,15 +164,29 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
     }
 
     [Fact]
-    public async Task ToolsList_OffersListingReadingAndRunning_AndSaysWhichOnlyRead()
+    public async Task ToolsList_OffersListingReadingRunningAndMovingFiles_AndSaysWhichOnlyRead()
     {
         JsonElement reply = await AskAsync("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}""");
 
         Dictionary<string, bool> readOnly = reply.GetProperty("result").GetProperty("tools").EnumerateArray()
             .ToDictionary(tool => tool.GetProperty("name").GetString()!, tool => tool.GetProperty("annotations").GetProperty("readOnlyHint").GetBoolean());
-        Assert.Equal(["list_directory", "list_servers", "read_file", "run_command"], readOnly.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["download_file", "list_directory", "list_servers", "read_file", "run_command", "upload_file"], readOnly.Keys.Order(StringComparer.Ordinal));
         Assert.False(readOnly["run_command"]);
+        Assert.False(readOnly["upload_file"] || readOnly["download_file"]);
         Assert.True(readOnly["list_servers"] && readOnly["read_file"] && readOnly["list_directory"]);
+    }
+
+    [Theory]
+    [InlineData("upload_file")]
+    [InlineData("download_file")]
+    public async Task ToolsList_DescribesTheArgumentsOfAFileTransfer(string name)
+    {
+        JsonElement reply = await AskAsync("""{"jsonrpc":"2.0","id":3,"method":"tools/list"}""");
+
+        JsonElement schema = reply.GetProperty("result").GetProperty("tools").EnumerateArray().Single(tool => tool.GetProperty("name").GetString() == name).GetProperty("inputSchema");
+        Assert.Equal(["server", "local_path", "remote_path", "overwrite"], schema.GetProperty("properties").EnumerateObject().Select(p => p.Name));
+        Assert.Equal("boolean", schema.GetProperty("properties").GetProperty("overwrite").GetProperty("type").GetString());
+        Assert.Equal(["server", "local_path", "remote_path"], schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
     }
 
     [Theory]
@@ -356,6 +383,243 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Assert.Equal(["Web", "failed", "echo one\\necho two\\u0009\\u0007"], fields[1..]);
     }
 
+    // ---- Moving files: the same doors as a command, and one more ----------------------------------
+
+    [Theory]
+    [InlineData("upload_file", true, false)]
+    [InlineData("upload_file", false, true)]
+    [InlineData("upload_file", false, false)]
+    [InlineData("download_file", true, false)]
+    [InlineData("download_file", false, true)]
+    [InlineData("download_file", false, false)]
+    public async Task MovingFiles_WhileEitherSwitchIsOff_IsRefusedAndNothingIsRecorded(string tool, bool commands, bool files)
+    {
+        AllowFiles(commands, files);
+        SaveHost("Web", h => h.AllowMcpCommands = true);
+
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+
+        Assert.True(failed);
+        Assert.Contains("Moving files is turned off", text, StringComparison.Ordinal);
+        Assert.False(File.Exists(LogFile));
+    }
+
+    [Theory]
+    [InlineData("upload_file")]
+    [InlineData("download_file")]
+    public async Task MovingFiles_OnAServerNotAllowedOneByOne_IsRefused(string tool)
+    {
+        AllowFiles();
+        SaveHost("Web");
+
+        var (text, failed) = await CallToolAsync(tool, new { server = "web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+
+        Assert.True(failed);
+        Assert.Contains("not allowed to move files to or from Web", text, StringComparison.Ordinal);
+        Assert.False(File.Exists(LogFile));
+    }
+
+    [Theory]
+    [InlineData("upload_file", "Nowhere", "/a/b", "/c", "There is no server named")]
+    [InlineData("upload_file", "Twin", "/a/b", "/c", "More than one server is named")]
+    [InlineData("upload_file", "", "/a/b", "/c", "are all needed")]
+    [InlineData("upload_file", "Web", "", "/c", "are all needed")]
+    [InlineData("upload_file", "Web", "/a/b", "", "are all needed")]
+    [InlineData("download_file", "Nowhere", "/a/b", "/c", "There is no server named")]
+    [InlineData("download_file", "Twin", "/a/b", "/c", "More than one server is named")]
+    [InlineData("download_file", "", "/a/b", "/c", "are all needed")]
+    [InlineData("download_file", "Web", "", "/c", "are all needed")]
+    [InlineData("download_file", "Web", "/a/b", "", "are all needed")]
+    public async Task MovingFiles_WithoutExactlyOneServerAndBothPaths_IsRefused(string tool, string server, string local, string remote, string expected)
+    {
+        AllowFiles();
+        SaveHost("Web", h => h.AllowMcpCommands = true);
+        SaveHost("Twin", h => h.AllowMcpCommands = true);
+        SaveHost("twin", h => h.AllowMcpCommands = true);
+
+        var (text, failed) = await CallToolAsync(tool, new { server, local_path = local, remote_path = remote });
+
+        Assert.True(failed);
+        Assert.Contains(expected, text, StringComparison.Ordinal);
+        Assert.False(File.Exists(LogFile));
+    }
+
+    [Fact]
+    public async Task MovingFiles_ArgumentsThatAreNotText_AreTakenAsMissing()
+    {
+        AllowFiles();
+        SaveHost("Web", h => h.AllowMcpCommands = true);
+
+        var (text, failed) = await CallToolAsync("upload_file", new { server = "Web", local_path = new[] { "/etc/passwd" }, remote_path = 7 });
+
+        Assert.True(failed);
+        Assert.Contains("are all needed", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("upload_file")]
+    [InlineData("download_file")]
+    public async Task MovingFiles_WithoutASavedPassword_IsRefusedBeforeConnecting(string tool)
+    {
+        AllowFiles();
+        SaveHost("Web", h => h.AllowMcpCommands = true);
+
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+
+        Assert.True(failed);
+        Assert.Contains("No password is saved for Web", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("upload_file")]
+    [InlineData("download_file")]
+    public async Task MovingFiles_OnALocaltonetDeviceWithoutAnAccessKey_IsRefused(string tool)
+    {
+        AllowFiles();
+        Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true, AllowMcpCommands = true }] });
+
+        var (text, failed) = await CallToolAsync(tool, new { server = "Laptop", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+
+        Assert.True(failed);
+        Assert.Contains("No access key is saved for Laptop", text, StringComparison.Ordinal);
+    }
+
+    // The log is written before the connection is tried, so what an AI tool asked for is on record even when nothing came of it.
+    [Fact]
+    public async Task Upload_ThatFailsBeforeConnecting_IsRecordedAndSaysWhy()
+    {
+        AllowFiles();
+        HostEntry host = SaveHost("Web", h => h.AllowMcpCommands = true);
+        new Vault().Set(host.Id, "password");
+
+        var (text, failed) = await CallToolAsync("upload_file", new { server = "Web", local_path = "notes.txt", remote_path = "/tmp/notes.txt" });
+
+        Assert.True(failed);
+        Assert.Contains("has to be complete", text, StringComparison.Ordinal);
+        string[] fields = Assert.Single(File.ReadAllLines(LogFile)).Split('\t');
+        Assert.Equal(["Web", "failed", "upload notes.txt -> /tmp/notes.txt"], fields[1..]);
+    }
+
+    [Fact]
+    public async Task Download_ThatFailsBeforeConnecting_IsRecordedAndSaysWhy()
+    {
+        AllowFiles();
+        HostEntry host = SaveHost("Web", h => h.AllowMcpCommands = true);
+        new Vault().Set(host.Id, "password");
+
+        var (text, failed) = await CallToolAsync("download_file", new { server = "Web", local_path = "hosts", remote_path = "/etc/hosts" });
+
+        Assert.True(failed);
+        Assert.Contains("has to be complete", text, StringComparison.Ordinal);
+        string[] fields = Assert.Single(File.ReadAllLines(LogFile)).Split('\t');
+        Assert.Equal(["Web", "failed", "download /etc/hosts -> hosts"], fields[1..]);
+    }
+
+    [Fact]
+    public async Task Upload_ThatGetsAsFarAsConnecting_IsRecordedOnOneLineAndTheWindowIsTold()
+    {
+        // A port on this computer that nothing listens on: the connection is refused at once, and nothing leaves the machine.
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+
+        AllowFiles();
+        HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpCommands) = ("127.0.0.1", port, true));
+        new Vault().Set(host.Id, "password");
+        string local = Path.Combine(DataDirectory, "notes.txt");
+        File.WriteAllText(local, "hello");
+
+        var (text, failed) = await CallToolAsync("upload_file", new { server = "Web", local_path = local, remote_path = "/tmp/line\nbreak.txt" });
+
+        Assert.True(failed);
+        Assert.Contains("refused", text, StringComparison.Ordinal);
+
+        // The line in the log, with the line break in the path written out so that it stays one line. A backslash is written
+        // double, so that a path of Windows cannot pass for such an escape.
+        string[] fields = Assert.Single(File.ReadAllLines(LogFile)).Split('\t');
+        Assert.Equal(["Web", "failed", $"upload {local.Replace("\\", "\\\\")} -> /tmp/line\\nbreak.txt"], fields[1..]);
+
+        // And the window's view of it: it started, and it ended in failure with the reason.
+        var runs = new List<JsonElement>();
+        foreach (string line in File.ReadAllLines(Path.Combine(DataDirectory, "mcp-activity.jsonl")))
+        {
+            using JsonDocument document = JsonDocument.Parse(line);
+            runs.Add(document.RootElement.Clone());
+        }
+
+        Assert.Equal(["start", "end"], runs.Select(r => r.GetProperty("t").GetString()));
+        Assert.Equal($"upload {local} -> /tmp/line\nbreak.txt", runs[0].GetProperty("command").GetString());
+        Assert.Equal("failed", runs[1].GetProperty("outcome").GetString());
+        Assert.Contains("refused", runs[1].GetProperty("error").GetString(), StringComparison.Ordinal);
+    }
+
+    // Against a real sshd (see SshdIntegrationTests): the whole way from the AI tool's message to bytes on the server and back.
+    [SshdFact]
+    public async Task MovingFiles_AgainstARealServer_SendsFetchesRefusesToReplaceAndIsLogged()
+    {
+        SshdTarget target = SshdTarget.FromEnvironment()!;
+
+        // The server's key is trusted the way the user trusts it in the window, because nobody here can be asked.
+        var known = new KnownHosts();
+        CommandResult connected = await SshCommandRunner.RunAsync([target.Endpoint()], "true", (endpoint, key) =>
+        {
+            known.Trust(endpoint.Host, endpoint.Port, key.Algorithm, key.Fingerprint);
+            return true;
+        }, CancellationToken.None).WaitAsync(Patience);
+        Assert.True(connected.Succeeded, connected.Failure);
+
+        AllowFiles();
+        HostEntry host = SaveHost("Real", h => (h.Address, h.Port, h.User, h.AllowMcpCommands) = (target.Host, target.Port, target.User, true));
+        new Vault().Set(host.Id, target.Password);
+
+        string name = "elio-mcp-" + Guid.NewGuid().ToString("N") + ".bin";
+        string local = Path.Combine(DataDirectory, "outgoing.bin");
+        string back = Path.Combine(DataDirectory, "incoming", "back.bin");
+        File.WriteAllBytes(local, RandomNumberGenerator.GetBytes(1_500_000));
+        try
+        {
+            var (text, failed) = await CallToolAsync("upload_file", new { server = "real", local_path = local, remote_path = "~/" + name }).WaitAsync(Patience);
+            Assert.False(failed, text);
+            Assert.Contains("1500000 bytes", text, StringComparison.Ordinal);
+
+            // It is there, and as big as it was sent.
+            (text, failed) = await CallToolAsync("run_command", new { server = "Real", command = $"wc -c < ~/{name}" }).WaitAsync(Patience);
+            Assert.False(failed, text);
+            Assert.Contains("1500000", text, StringComparison.Ordinal);
+
+            // What is there stays as it is, unless the AI tool says true and means it: the word "true" is not enough.
+            File.WriteAllText(local, "something else");
+            (text, failed) = await CallToolAsync("upload_file", new { server = "Real", local_path = local, remote_path = "~/" + name }).WaitAsync(Patience);
+            Assert.True(failed);
+            Assert.Contains("already exists", text, StringComparison.Ordinal);
+            (text, failed) = await CallToolAsync("upload_file", new { server = "Real", local_path = local, remote_path = "~/" + name, overwrite = "true" }).WaitAsync(Patience);
+            Assert.True(failed);
+            Assert.Contains("already exists", text, StringComparison.Ordinal);
+            (text, failed) = await CallToolAsync("upload_file", new { server = "Real", local_path = local, remote_path = "~/" + name, overwrite = true }).WaitAsync(Patience);
+            Assert.False(failed, text);
+
+            // What comes back is what replaced it, into a folder that was not there, and does not replace a file in its turn.
+            (text, failed) = await CallToolAsync("download_file", new { server = "Real", local_path = back, remote_path = "~/" + name }).WaitAsync(Patience);
+            Assert.False(failed, text);
+            Assert.Equal("something else", File.ReadAllText(back));
+            (text, failed) = await CallToolAsync("download_file", new { server = "Real", local_path = back, remote_path = "~/" + name }).WaitAsync(Patience);
+            Assert.True(failed);
+            Assert.Contains("already exists", text, StringComparison.Ordinal);
+
+            // Every one of them is in the log, the refused ones too.
+            string[][] logged = [.. File.ReadAllLines(LogFile).Select(line => line.Split('	')[1..])];
+            Assert.All(logged, fields => Assert.Equal("Real", fields[0]));
+            Assert.Equal(
+                [("exit 0", "upload"), ("exit 0", "wc"), ("failed", "upload"), ("failed", "upload"), ("exit 0", "upload"), ("exit 0", "download"), ("failed", "download")],
+                logged.Select(fields => (fields[1], fields[2].Split(' ')[0])));
+        }
+        finally
+        {
+            await CallToolAsync("run_command", new { server = "Real", command = $"rm -f ~/{name}" });
+        }
+    }
+
     // ---- Garbage -----------------------------------------------------------------------------
 
     [Fact]
@@ -367,6 +631,8 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
             """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""",
             """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_servers","arguments":{}}}""",
             """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"run_command","arguments":{"server":"Web","command":"ls"}}}""",
+            """{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"upload_file","arguments":{"server":"Web","local_path":"/tmp/a","remote_path":"/tmp/b","overwrite":true}}}""",
+            """{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"download_file","arguments":{"server":"Web","local_path":"/tmp/a","remote_path":"/tmp/b","overwrite":"yes"}}}""",
             """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
             """{"jsonrpc":"2.0","id":"x","method":"ping"}""",
         ];

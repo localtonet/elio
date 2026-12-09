@@ -22,6 +22,10 @@ namespace Elio.Desktop;
 /// reached through Localtonet, and only with an access key saved in the vault: without one the connection has
 /// to be approved in the browser, which nobody here can do. Their key is the one Localtonet recorded when the
 /// computer was paired, so there is no host key to have trusted before.
+///
+/// Sending a file to a server and fetching one from it need all of that, and a switch of their own in Settings: they are
+/// the one thing here that reaches this computer's files. They go over SFTP, never replace a file unless asked to, take
+/// only complete paths on this computer, and are written to the same log as the commands.
 /// </remarks>
 internal static class McpServer
 {
@@ -30,8 +34,13 @@ internal static class McpServer
     private const string RunTool = "run_command";
     private const string ReadTool = "read_file";
     private const string ListDirectoryTool = "list_directory";
+    private const string UploadTool = "upload_file";
+    private const string DownloadTool = "download_file";
     private const int MaxOutputCharacters = 64 * 1024;
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(2);
+
+    // A file can be large, and one that is cut short is picked up again by the next try.
+    private static readonly TimeSpan TransferTimeout = TimeSpan.FromMinutes(10);
 
     private const int ParseError = -32700;
     private const int MethodNotFound = -32601;
@@ -201,7 +210,55 @@ internal static class McpServer
         WriteAnnotations(writer, readOnly: false);
         writer.WriteEndObject();
 
+        // Files are moved over SFTP, between this computer and the server. They are the one thing here that reaches this
+        // computer's own files, so they have a switch of their own in Settings on top of the one for commands.
+        WriteTransferTool(
+            writer,
+            UploadTool,
+            "Sends one file from this computer to a saved server or a Localtonet device, over SFTP, and says how many bytes arrived. Needs everything run_command needs, and the user must also have allowed moving files in Elio's settings. A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
+            "The file to send, on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A relative path or a network path is refused.",
+            "Where to put it on the server. A folder, or a path ending in /, gets the file inside it under its own name. ~ stands for the home folder.",
+            "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
+        WriteTransferTool(
+            writer,
+            DownloadTool,
+            "Saves one file from a saved server or a Localtonet device on this computer, over SFTP, and says where it was saved and how big it is. Needs everything run_command needs, and the user must also have allowed moving files in Elio's settings. A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
+            "Where to save it on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A folder, or a path ending in a separator, gets the file inside it under its own name; folders that are missing are made. A relative path or a network path is refused.",
+            "The file to fetch, on the server. ~ stands for the home folder.",
+            "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
+
         writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteTransferTool(Utf8JsonWriter writer, string name, string description, string localDescription, string remoteDescription, string overwriteDescription)
+    {
+        static void Property(Utf8JsonWriter writer, string name, string type, string description)
+        {
+            writer.WriteStartObject(name);
+            writer.WriteString("type", type);
+            writer.WriteString("description", description);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteStartObject();
+        writer.WriteString("name", name);
+        writer.WriteString("description", description);
+        writer.WriteStartObject("inputSchema");
+        writer.WriteString("type", "object");
+        writer.WriteStartObject("properties");
+        Property(writer, "server", "string", "The server's name as list_servers gives it.");
+        Property(writer, "local_path", "string", localDescription);
+        Property(writer, "remote_path", "string", remoteDescription);
+        Property(writer, "overwrite", "boolean", overwriteDescription);
+        writer.WriteEndObject();
+        writer.WriteStartArray("required");
+        writer.WriteStringValue("server");
+        writer.WriteStringValue("local_path");
+        writer.WriteStringValue("remote_path");
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+        WriteAnnotations(writer, readOnly: false);
         writer.WriteEndObject();
     }
 
@@ -269,6 +326,10 @@ internal static class McpServer
         string Argument(string key) =>
             arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : string.Empty;
 
+        // Only a real true counts. Anything else, such as the text "true", leaves a file that exists alone.
+        bool Flag(string key) =>
+            arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
         // Read fresh each time: the user may have added a server or changed the setting since the last call.
         HostLibrary library = Stores.Hosts().Load();
 
@@ -282,6 +343,8 @@ internal static class McpServer
                 ? await RunCommandAsync(library, devices, Argument("server"), ReadFileCommand(file)).ConfigureAwait(false)
                 : ("A path is needed.", true),
             ListDirectoryTool => await RunCommandAsync(library, devices, Argument("server"), ListDirectoryCommand(Argument("path"))).ConfigureAwait(false),
+            UploadTool => await MoveFileAsync(library, devices, upload: true, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
+            DownloadTool => await MoveFileAsync(library, devices, upload: false, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
             _ => null,
         };
     }
@@ -334,74 +397,20 @@ internal static class McpServer
             return ("Running commands is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || command.Length == 0) return ("Both a server and a command are needed.", true);
 
-        List<HostEntry> named = library.Hosts.Concat(devices).Where(h => h.Name.Equals(serverName, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (named.Count != 1) return (named.Count == 0 ? $"There is no server named \"{serverName}\"." : $"More than one server is named \"{serverName}\".", true);
-
-        // The setting lets AI tools in at all; which servers they may touch is chosen one by one.
-        HostEntry target = named[0];
-        if (!target.AllowMcpCommands)
-        {
-            return (target.Localtonet
-                ? $"AI tools are not allowed to run commands on {target.Name}. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"AI tools may run commands on this server\"."
-                : $"AI tools are not allowed to run commands on {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"AI tools may run commands on this server\".", true);
-        }
-
-        var vault = new Vault();
-        Func<CancellationToken, Task<CommandResult>> execute;
-        if (target.Localtonet)
-        {
-            // Without an access key the owner has to approve each connection in the browser, and there is nobody here to do that.
-            if (vault.Get(target.Id) is not { } accessKey)
-                return ($"No access key is saved for {target.Name}. The user has to add one in Elio: right-click the device in the Localtonet list and choose Enter access key, or Get access keys for all devices.", true);
-
-            execute = token => RunOnDeviceAsync(target, accessKey, command, token);
-        }
-        else
-        {
-            var known = new KnownHosts();
-            var steps = new List<ResolvedHost>();
-            string? problem = AddToPath(target, library, vault, steps, []);
-            if (problem is not null) return (problem, true);
-
-            // Passwords the vault keeps as a reference to a password manager are fetched first, through the manager's own tool.
-            var fetched = new Dictionary<Guid, string>();
-            foreach (ResolvedHost step in steps)
-            {
-                List<Guid> ids = [step.Host.Id];
-                if (step.Identity is { } identity) ids.Add(identity.Id);
-                if (step.ProxyOwner is Guid owner) ids.Add(ProxySettings.SecretId(owner));
-                foreach (Guid id in ids)
-                {
-                    try
-                    {
-                        if (await PasswordManagers.ResolveStoredAsync(vault.Get(id), CancellationToken.None).ConfigureAwait(false) is string secret) fetched[id] = secret;
-                    }
-                    catch (PasswordManagerException ex)
-                    {
-                        return (ex.Message, true);
-                    }
-                }
-            }
-
-            // The same resolver the app's window uses: identities, group defaults and the proxy apply here too.
-            List<SshEndpoint> path = SshEndpoints.ForPath(steps, id => fetched.TryGetValue(id, out string? secret) ? secret : vault.Get(id));
-            execute = token => SshCommandRunner.RunAsync(
-                path,
-                command,
-                (endpoint, key) => known.Check(endpoint.Host, endpoint.Port, key.Fingerprint) == HostKeyStatus.Trusted,
-                token);
-        }
+        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, "run commands on").ConfigureAwait(false);
+        if (route is null) return (problem!, true);
 
         // Nothing is run that cannot be written down afterwards.
         if (!CanRecord()) return ($"The command was not run, because it could not be recorded in {LogPath}.", true);
 
+        string target = route.Target.Name;
         string run = Guid.NewGuid().ToString("N");
-        Activity.Started(run, target.Name, command);
+        Activity.Started(run, target, command);
 
         using var timeout = new CancellationTokenSource(CommandTimeout);
-        CommandResult result = await execute(timeout.Token).ConfigureAwait(false);
+        CommandResult result = await RunOnAsync(route, command, timeout.Token).ConfigureAwait(false);
 
-        Record(target.Name, command, result.Failure is null ? $"exit {result.ExitCode}" : "failed");
+        Record(target, command, result.Failure is null ? $"exit {result.ExitCode}" : "failed");
         Activity.Ended(run, result);
         if (result.Failure is not null) return (result.Failure, true);
 
@@ -412,23 +421,135 @@ internal static class McpServer
     }
 
     /// <summary>
-    /// Runs the command on a Localtonet device through its node, the way the window does. The access key either
-    /// opens the device or it does not: an approval page is never opened, so a key that has lapsed is a failure.
+    /// Sends a file to a server or fetches one from it. Everything that has to be allowed for a command has to be allowed
+    /// here, and more: the switch for files in Settings, because this reaches the files on this computer too.
     /// </summary>
-    private static async Task<CommandResult> RunOnDeviceAsync(HostEntry device, string accessKey, string command, CancellationToken cancellation)
+    private static async Task<(string Text, bool Failed)?> MoveFileAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool upload, string serverName, string localPath, string remotePath, bool overwrite)
+    {
+        AppSettings settings = Stores.Settings().Load();
+        if (!settings.McpRunCommands || !settings.McpTransferFiles)
+            return ("Moving files is turned off. The user can allow it in Elio under Settings, where it needs the setting for running commands as well.", true);
+        if (serverName.Length == 0 || localPath.Length == 0 || remotePath.Length == 0)
+            return ("A server, a path on this computer (local_path) and a path on the server (remote_path) are all needed.", true);
+
+        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, "move files to or from").ConfigureAwait(false);
+        if (route is null) return (problem!, true);
+
+        // Nothing is moved that cannot be written down afterwards.
+        if (!CanRecord()) return ($"The file was not moved, because it could not be recorded in {LogPath}.", true);
+
+        // Written where a command would be, so the window and the log show it the way they show everything else.
+        string target = route.Target.Name;
+        string what = upload ? $"upload {localPath} -> {remotePath}" : $"download {remotePath} -> {localPath}";
+        string run = Guid.NewGuid().ToString("N");
+        Activity.Started(run, target, what);
+
+        using var timeout = new CancellationTokenSource(TransferTimeout);
+        FileTransferResult result = await TransferAsync(route, upload, localPath, remotePath, overwrite, timeout.Token).ConfigureAwait(false);
+
+        string summary = upload ? $"Sent {localPath} to {result.Path} ({result.Bytes} bytes)." : $"Saved {remotePath} as {result.Path} ({result.Bytes} bytes).";
+        Record(target, what, result.Succeeded ? "exit 0" : "failed");
+        Activity.Ended(run, new CommandResult(result.Succeeded ? 0 : null, result.Succeeded ? summary : string.Empty, string.Empty, result.Duration, result.Failure));
+        return result.Succeeded ? (summary, false) : (result.Failure!, true);
+    }
+
+    /// <summary>Where a call is going: the server, and how to open the connection to it once everything has been checked.</summary>
+    private sealed record Route(HostEntry Target, Func<CancellationToken, Task<Opened>> OpenAsync);
+
+    /// <summary>What to connect with: the servers on the way, and what decides whether their keys are accepted. A device's link goes with it.</summary>
+    private sealed class Opened(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, LocaltonetLink? link = null) : IAsyncDisposable
+    {
+        public IReadOnlyList<SshEndpoint> Path { get; } = path;
+
+        public HostKeyPolicy Policy { get; } = policy;
+
+        public ValueTask DisposeAsync() => link?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Finds the one server that was named and checks that AI tools may use it, then gathers what it takes to log in to it,
+    /// without connecting. Returns what is missing if something is.
+    /// </summary>
+    /// <param name="action">What the call would do there, for the message when the server is not allowed: "run commands on".</param>
+    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, string action)
+    {
+        List<HostEntry> named = library.Hosts.Concat(devices).Where(h => h.Name.Equals(serverName, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (named.Count != 1) return (null, named.Count == 0 ? $"There is no server named \"{serverName}\"." : $"More than one server is named \"{serverName}\".");
+
+        // The setting lets AI tools in at all; which servers they may touch is chosen one by one.
+        HostEntry target = named[0];
+        if (!target.AllowMcpCommands)
+        {
+            return (null, target.Localtonet
+                ? $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"AI tools may run commands on this server\"."
+                : $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"AI tools may run commands on this server\".");
+        }
+
+        var vault = new Vault();
+        if (target.Localtonet)
+        {
+            // Without an access key the owner has to approve each connection in the browser, and there is nobody here to do that.
+            if (vault.Get(target.Id) is not { } accessKey)
+                return (null, $"No access key is saved for {target.Name}. The user has to add one in Elio: right-click the device in the Localtonet list and choose Enter access key, or Get access keys for all devices.");
+
+            return (new Route(target, token => OpenDeviceAsync(target, accessKey, token)), null);
+        }
+
+        var known = new KnownHosts();
+        var steps = new List<ResolvedHost>();
+        string? problem = AddToPath(target, library, vault, steps, []);
+        if (problem is not null) return (null, problem);
+
+        // Passwords the vault keeps as a reference to a password manager are fetched first, through the manager's own tool.
+        var fetched = new Dictionary<Guid, string>();
+        foreach (ResolvedHost step in steps)
+        {
+            List<Guid> ids = [step.Host.Id];
+            if (step.Identity is { } identity) ids.Add(identity.Id);
+            if (step.ProxyOwner is Guid owner) ids.Add(ProxySettings.SecretId(owner));
+            foreach (Guid id in ids)
+            {
+                try
+                {
+                    if (await PasswordManagers.ResolveStoredAsync(vault.Get(id), CancellationToken.None).ConfigureAwait(false) is string secret) fetched[id] = secret;
+                }
+                catch (PasswordManagerException ex)
+                {
+                    return (null, ex.Message);
+                }
+            }
+        }
+
+        // The same resolver the app's window uses: identities, group defaults and the proxy apply here too.
+        List<SshEndpoint> path = SshEndpoints.ForPath(steps, id => fetched.TryGetValue(id, out string? secret) ? secret : vault.Get(id));
+        HostKeyPolicy policy = (endpoint, key) => known.Check(endpoint.Host, endpoint.Port, key.Fingerprint) == HostKeyStatus.Trusted;
+        return (new Route(target, _ => Task.FromResult(new Opened(path, policy))), null);
+    }
+
+    /// <summary>
+    /// Reaches a Localtonet device through its node, the way the window does. The access key either opens the device or it
+    /// does not: an approval page is never opened, so a key that has lapsed is a failure.
+    /// </summary>
+    private static async Task<Opened> OpenDeviceAsync(HostEntry device, string accessKey, CancellationToken cancellation)
+    {
+        DeviceSession session = await LocaltonetConnect.RequestAsync(
+            new LocaltonetApi(LocaltonetApi.DefaultUrl),
+            device.Address,
+            accessKey,
+            _ => throw new UnauthorizedAccessException("The access key saved for this device is not valid any more. The user has to enter a new one in Elio."),
+            cancellation).ConfigureAwait(false);
+
+        LocaltonetLink link = await LocaltonetLink.OpenAsync(session, cancellation).ConfigureAwait(false);
+        return new Opened([link.Endpoint], link.IsDeviceKey, link);
+    }
+
+    private static async Task<CommandResult> RunOnAsync(Route route, string command, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
         try
         {
-            DeviceSession session = await LocaltonetConnect.RequestAsync(
-                new LocaltonetApi(LocaltonetApi.DefaultUrl),
-                device.Address,
-                accessKey,
-                _ => throw new UnauthorizedAccessException("The access key saved for this device is not valid any more. The user has to enter a new one in Elio."),
-                cancellation).ConfigureAwait(false);
-
-            await using LocaltonetLink link = await LocaltonetLink.OpenAsync(session, cancellation).ConfigureAwait(false);
-            return await SshCommandRunner.RunAsync([link.Endpoint], command, link.IsDeviceKey, cancellation).ConfigureAwait(false);
+            await using Opened opened = await route.OpenAsync(cancellation).ConfigureAwait(false);
+            return await SshCommandRunner.RunAsync(opened.Path, command, opened.Policy, cancellation).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -437,6 +558,26 @@ internal static class McpServer
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             return new CommandResult(null, string.Empty, string.Empty, Stopwatch.GetElapsedTime(started), ex.Message);
+        }
+    }
+
+    private static async Task<FileTransferResult> TransferAsync(Route route, bool upload, string localPath, string remotePath, bool overwrite, CancellationToken cancellation)
+    {
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            await using Opened opened = await route.OpenAsync(cancellation).ConfigureAwait(false);
+            return upload
+                ? await SftpFileTransfer.UploadAsync(opened.Path, localPath, remotePath, overwrite, opened.Policy, cancellation).ConfigureAwait(false)
+                : await SftpFileTransfer.DownloadAsync(opened.Path, remotePath, localPath, overwrite, opened.Policy, cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return new FileTransferResult(0, string.Empty, Stopwatch.GetElapsedTime(started), $"The transfer did not finish within {TransferTimeout.TotalMinutes:0} minutes and was stopped. What had arrived is kept, so trying again carries on from there.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return new FileTransferResult(0, string.Empty, Stopwatch.GetElapsedTime(started), ex.Message);
         }
     }
 

@@ -490,6 +490,13 @@ public sealed class AppSettings : IVersionedFile
     /// <summary>Whether AI tools connected through `elio --mcp` may run commands on the saved servers.</summary>
     public bool McpRunCommands { get; set; }
 
+    /// <summary>
+    /// Whether AI tools connected through `elio --mcp` may also send files from this computer to the saved servers and
+    /// save files from them here. It comes on top of <see cref="McpRunCommands"/>: it is a different thing to allow, because
+    /// it reaches this computer's own files and not only what is on the server.
+    /// </summary>
+    public bool McpTransferFiles { get; set; }
+
     /// <summary>A key that shows or hides the window from anywhere, such as "Ctrl+Oem3". Empty means there is none.</summary>
     public string? SummonKey { get; set; }
 

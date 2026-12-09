@@ -261,6 +261,172 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         }
     }
 
+    // ---- One file in a single call, which is what AI tools get through `elio --mcp` ----------------
+
+    [SshdFact]
+    public async Task FileTransfer_SendsAFileAndFetchesItBack_MakingTheFoldersItNeedsHere()
+    {
+        var known = new KnownHosts();
+        using SftpConnection connection = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "send.bin");
+        byte[] content = RandomNumberGenerator.GetBytes((2 * 1024 * 1024) + 5);
+        File.WriteAllBytes(local, content);
+        try
+        {
+            string remote = RemotePath.Combine(folder, "send.bin");
+            FileTransferResult sent = await SftpFileTransfer.UploadAsync([Target.Endpoint()], local, remote, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(sent.Succeeded, sent.Failure);
+            Assert.Equal((content.Length, remote), (sent.Bytes, sent.Path));
+            Assert.False(connection.Client.Exists(remote + SftpCopy.PartSuffix));
+
+            string back = Path.Combine(DataDirectory, "fetched", "deeper", "back.bin");
+            FileTransferResult fetched = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], remote, back, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(fetched.Succeeded, fetched.Failure);
+            Assert.Equal((content.Length, back), (fetched.Bytes, fetched.Path));
+            Assert.Equal(content, File.ReadAllBytes(back));
+            Assert.False(File.Exists(back + SftpCopy.PartSuffix));
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
+    [SshdFact]
+    public async Task FileTransfer_LeavesAFileThatIsThereAloneUnlessToldToReplaceIt()
+    {
+        var known = new KnownHosts();
+        using SftpConnection connection = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "new.txt");
+        string remote = RemotePath.Combine(folder, "there.txt");
+        File.WriteAllText(local, "new");
+        connection.Client.WriteAllText(remote, "old");
+        try
+        {
+            FileTransferResult refused = await SftpFileTransfer.UploadAsync([Target.Endpoint()], local, remote, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.False(refused.Succeeded);
+            Assert.Contains("already exists", refused.Failure, StringComparison.Ordinal);
+            Assert.Equal("old", connection.Client.ReadAllText(remote));
+
+            FileTransferResult replaced = await SftpFileTransfer.UploadAsync([Target.Endpoint()], local, remote, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(replaced.Succeeded, replaced.Failure);
+            Assert.Equal("new", connection.Client.ReadAllText(remote));
+
+            // The same at this end.
+            string kept = Path.Combine(DataDirectory, "kept.txt");
+            File.WriteAllText(kept, "mine");
+            refused = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], remote, kept, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.False(refused.Succeeded);
+            Assert.Contains("already exists", refused.Failure, StringComparison.Ordinal);
+            Assert.Equal("mine", File.ReadAllText(kept));
+
+            replaced = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], remote, kept, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(replaced.Succeeded, replaced.Failure);
+            Assert.Equal("new", File.ReadAllText(kept));
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
+    [SshdFact]
+    public async Task FileTransfer_GivesAFileItsOwnNameInsideAFolder()
+    {
+        var known = new KnownHosts();
+        using SftpConnection connection = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "named.txt");
+        File.WriteAllText(local, "inside");
+        try
+        {
+            // A folder given as it is, and one given with a slash after it.
+            FileTransferResult first = await SftpFileTransfer.UploadAsync([Target.Endpoint()], local, folder, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+            await connection.CreateDirectoryAsync(RemotePath.Combine(folder, "sub"), CancellationToken.None);
+            FileTransferResult second = await SftpFileTransfer.UploadAsync([Target.Endpoint()], local, folder + "/sub/", overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(first.Succeeded, first.Failure);
+            Assert.True(second.Succeeded, second.Failure);
+            Assert.Equal(RemotePath.Combine(folder, "named.txt"), first.Path);
+            Assert.Equal(RemotePath.Combine(RemotePath.Combine(folder, "sub"), "named.txt"), second.Path);
+            Assert.Equal("inside", connection.Client.ReadAllText(second.Path));
+
+            // And a fetch into a folder of this computer.
+            string into = Path.Combine(DataDirectory, "into");
+            Directory.CreateDirectory(into);
+            FileTransferResult fetched = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], first.Path, into, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(fetched.Succeeded, fetched.Failure);
+            Assert.Equal(Path.Combine(into, "named.txt"), fetched.Path);
+            Assert.Equal("inside", File.ReadAllText(fetched.Path));
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
+    [SshdFact]
+    public async Task FileTransfer_TakesTheTildeForTheHomeFolder()
+    {
+        var known = new KnownHosts();
+        using SftpConnection connection = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "home.txt");
+        File.WriteAllText(local, "at home");
+        try
+        {
+            FileTransferResult sent = await SftpFileTransfer.UploadAsync([Target.Endpoint()], local, "~/" + RemotePath.NameOf(folder) + "/home.txt", overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(sent.Succeeded, sent.Failure);
+            Assert.Equal(RemotePath.Combine(folder, "home.txt"), sent.Path);
+            Assert.Equal("at home", connection.Client.ReadAllText(sent.Path));
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
+    [SshdFact]
+    public async Task FileTransfer_OfAFolderOrOfNothing_SaysSoAndTouchesNothing()
+    {
+        var known = new KnownHosts();
+        using SftpConnection connection = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "never.txt");
+        try
+        {
+            FileTransferResult folderFetch = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], folder, local, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+            FileTransferResult missingFetch = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], RemotePath.Combine(folder, "nothing.txt"), local, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.Contains("is a folder", folderFetch.Failure, StringComparison.Ordinal);
+            Assert.Contains("not found", missingFetch.Failure, StringComparison.Ordinal);
+            Assert.False(File.Exists(local));
+            Assert.False(File.Exists(local + SftpCopy.PartSuffix));
+
+            // A file cannot be sent over a folder that has its name.
+            string named = Path.Combine(DataDirectory, "sub");
+            File.WriteAllText(named, "a file");
+            await connection.CreateDirectoryAsync(RemotePath.Combine(folder, "sub"), CancellationToken.None);
+            FileTransferResult over = await SftpFileTransfer.UploadAsync([Target.Endpoint()], named, folder, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.Contains("is a folder", over.Failure, StringComparison.Ordinal);
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
     [SshdFact]
     public async Task TransferQueue_UploadsAFolderAndDownloadsItBack()
     {
