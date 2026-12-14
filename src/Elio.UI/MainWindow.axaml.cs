@@ -32,12 +32,14 @@ public partial class MainWindow : Window
     // Without a backdrop from the system the window has to be its own, or the sidebar's tint would lie on nothing.
     // Mica is already a calm, even surface. A plain blur is whatever is behind the window, so it gets a layer
     // of the window's color over it first: the sidebar's text must stay readable over a bright wallpaper.
+    // Anything else counts as no backdrop: a Linux desktop that cannot blur still reports Transparent, which would
+    // put the wallpaper, sharp, behind the sidebar's text.
     private void ShowBackdrop()
     {
         WindowTransparencyLevel level = ActualTransparencyLevel;
-        Background = level == WindowTransparencyLevel.None ? ElioColors.Window
-            : level == WindowTransparencyLevel.Mica ? ElioColors.Transparent
-            : new Avalonia.Media.SolidColorBrush(ElioColors.ColorOf(ElioColors.Window), 0.6);
+        Background = level == WindowTransparencyLevel.Mica ? ElioColors.Transparent
+            : level == WindowTransparencyLevel.AcrylicBlur ? new Avalonia.Media.SolidColorBrush(ElioColors.ColorOf(ElioColors.Window), 0.6)
+            : ElioColors.Window;
     }
 
     private void MoveToNewWindow(WorkspaceTab tab)
