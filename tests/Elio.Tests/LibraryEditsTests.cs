@@ -144,6 +144,8 @@ public sealed class LibraryEditsTests : TempDataDirectoryTest
     [Fact]
     public async Task ReadingTheVault_FromAnotherProcess_DoesNotStopTheWindowSavingAPassword()
     {
+        // Without this the vault goes to the system's key store, which a Linux build machine does not have.
+        using var keys = new TestVaultKeys();
         Guid id = Guid.NewGuid();
         new Vault().Set(id, "first");
 
