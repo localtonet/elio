@@ -551,7 +551,7 @@ internal sealed class PluginProcess : IDisposable
 
     // What the plugin asks for is done in the order it asked, so "type this" then "press Enter" stay that way.
     // Bounded, so a plugin that asks faster than it can be served is made to wait rather than fill memory.
-    private readonly Channel<JsonElement> _calls = Channel.CreateBounded<JsonElement>(64);
+    private readonly Channel<(JsonElement Message, bool DuringCommand)> _calls = Channel.CreateBounded<(JsonElement, bool)>(64);
     private int _nextId;
     private int _commandsRunning;
     private int _hostBusy;
@@ -774,7 +774,9 @@ internal sealed class PluginProcess : IDisposable
                 }
                 else if (PluginJson.Text(message, "method") is not null)
                 {
-                    await _calls.Writer.WriteAsync(message).ConfigureAwait(false);
+                    // Whether it may be done is settled now. A plugin can ask and finish in one breath, and by the time
+                    // the call's turn comes its command is over.
+                    await _calls.Writer.WriteAsync((message, Volatile.Read(ref _commandsRunning) > 0)).ConfigureAwait(false);
                 }
                 else if (message.TryGetProperty("id", out JsonElement id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out int number))
                 {
@@ -821,7 +823,7 @@ internal sealed class PluginProcess : IDisposable
 
     private async Task ServeAsync()
     {
-        await foreach (JsonElement call in _calls.Reader.ReadAllAsync().ConfigureAwait(false))
+        await foreach (var (call, duringCommand) in _calls.Reader.ReadAllAsync().ConfigureAwait(false))
         {
             JsonElement? id = call.TryGetProperty("id", out JsonElement given) && given.ValueKind is JsonValueKind.Number or JsonValueKind.String ? given : null;
             string method = PluginJson.Text(call, "method")!;
@@ -831,7 +833,7 @@ internal sealed class PluginProcess : IDisposable
             Action<Utf8JsonWriter> reply;
             try
             {
-                reply = await CallAsync(method, parameters).ConfigureAwait(false);
+                reply = await CallAsync(method, parameters, duringCommand).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -883,14 +885,15 @@ internal sealed class PluginProcess : IDisposable
         }
     }
 
-    private async Task<Action<Utf8JsonWriter>> CallAsync(string method, JsonElement parameters)
+    private async Task<Action<Utf8JsonWriter>> CallAsync(string method, JsonElement parameters, bool duringCommand)
     {
         if (method is not ("terminal/send" or "terminal/run" or "notify" or "clipboard/write" or "openUrl" or "prompt" or "servers/list" or "terminal/lastOutput" or "terminal/connect" or "choose" or "show" or "ping"))
             return Error(MethodNotFound, $"Unknown method: {method}");
 
         // A plugin acts only when the user has asked it to. One that could type into a terminal whenever
         // it liked would be a very different thing to install.
-        if (Volatile.Read(ref _commandsRunning) == 0) return Error(NotRunning, "Host methods can only be called while a command is running.");
+        // What was still waiting when Elio stopped the plugin, for taking too long, is dropped with it.
+        if (!duringCommand || Volatile.Read(ref _disposed) != 0) return Error(NotRunning, "Host methods can only be called while a command is running.");
 
         string name = _manifest.Name;
         switch (method)

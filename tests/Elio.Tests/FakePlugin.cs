@@ -126,6 +126,14 @@ internal static class FakePlugin
             Write($$$"""{"jsonrpc":"2.0","method":"notify","params":{"message":"typed {{{typed}}}"}}""");
             Write($$$"""{"jsonrpc":"2.0","id":{{{id}}},"result":{}}""");
         }
+        else if (command == "parting")
+        {
+            // Asks for two things and says it has finished without waiting for either, so the second is still
+            // in Elio's queue when the command ends.
+            Write("""{"jsonrpc":"2.0","id":400,"method":"prompt","params":{"title":"Name?"}}""");
+            Write("""{"jsonrpc":"2.0","method":"notify","params":{"message":"goodbye"}}""");
+            Write($$$"""{"jsonrpc":"2.0","id":{{{id}}},"result":{}}""");
+        }
         else if (command == "look")
         {
             Write("""{"jsonrpc":"2.0","id":300,"method":"servers/list","params":{}}""");

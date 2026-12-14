@@ -427,6 +427,19 @@ public sealed class PluginHostTests : IDisposable
         Assert.Contains("prompt asking: Name? (someone)", _actions.Done);
     }
 
+    [Fact]
+    public async Task RunAsync_WhatThePluginAskedForBeforeFinishing_IsStillDone()
+    {
+        AddPlugin("parting", "good");
+        _actions.PromptTime = TimeSpan.FromSeconds(1);
+        using PluginHost host = Host();
+        await host.LoadAsync().WaitAsync(Patience);
+
+        await host.RunAsync(new PluginCommand("parting", "parting", "Leave"), new PluginContext()).WaitAsync(Patience);
+
+        Assert.Equal("goodbye", await _actions.Notified.Task.WaitAsync(Patience));
+    }
+
     private static async Task WaitForAsync(Func<bool> condition)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
