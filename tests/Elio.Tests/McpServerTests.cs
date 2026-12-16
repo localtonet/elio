@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Elio.Connections;
 using Elio.Core;
-using Elio.Desktop;
+using Elio.UI;
 
 namespace Elio.Tests;
 

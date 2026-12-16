@@ -18,8 +18,6 @@
     <ProjectReference Include="..\..\src\Elio.Core\Elio.Core.csproj" />
     <ProjectReference Include="..\..\src\Elio.Sync\Elio.Sync.csproj" />
     <ProjectReference Include="..\..\src\Elio.UI\Elio.UI.csproj" />
-    <!-- For the MCP server, which lives in the desktop program. -->
-    <ProjectReference Include="..\..\src\Elio.Desktop\Elio.Desktop.csproj" />
     <!-- The sync server, run in the tests on this computer's loopback address. -->
     <ProjectReference Include="..\..\server\Elio.SyncServer\Elio.SyncServer.csproj" />
   </ItemGroup>
