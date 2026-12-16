@@ -1117,5 +1117,13 @@
   "Select text": "Metin seç",
   "A file or folder with that name already exists.": "Bu adda bir dosya ya da klasör zaten var.",
   "That name is not valid.": "Bu ad geçerli değil.",
-  "Nothing was unpacked, because some of these files are already here. Extract to a new folder instead.": "Bu dosyaların bazıları zaten burada olduğu için hiçbir şey açılmadı. Bunun yerine yeni bir klasöre çıkarın."
+  "Nothing was unpacked, because some of these files are already here. Extract to a new folder instead.": "Bu dosyaların bazıları zaten burada olduğu için hiçbir şey açılmadı. Bunun yerine yeni bir klasöre çıkarın.",
+  "Let AI tools that run elsewhere, such as Claude on the web, reach Elio over HTTP while it is open": "Başka yerde çalışan yapay zekâ araçları (örneğin web'deki Claude), Elio açıkken ona HTTP üzerinden ulaşabilsin",
+  "Take connections from other devices on the network too, not only from this one": "Yalnızca bu cihazdan değil, ağdaki diğer cihazlardan da bağlantı kabul et",
+  "Address for the AI tool": "Yapay zekâ aracı için adres",
+  "Address for the AI tool (keep it secret: whoever has it can do what the two switches above allow)": "Yapay zekâ aracı için adres (gizli tutun: bu adrese sahip olan, yukarıdaki iki anahtarın izin verdiği her şeyi yapabilir)",
+  "New secret": "Yeni gizli anahtar",
+  "Makes a new secret. The old address stops working at once.": "Yeni bir gizli anahtar oluşturur. Eski adres hemen çalışmaz hale gelir.",
+  "To reach it from outside this device, publish the port with a tunnel such as Localtonet, and give the AI tool the tunnel's https address followed by {0}/ and the secret.": "Bu cihazın dışından ulaşmak için portu Localtonet gibi bir tünelle yayınlayın ve yapay zekâ aracına tünelin https adresini, ardından {0}/ ve gizli anahtarı verin.",
+  "AI tools cannot reach Elio over HTTP: port {0} could not be opened ({1}).": "Yapay zekâ araçları Elio'ya HTTP üzerinden ulaşamıyor: {0} portu açılamadı ({1})."
 }

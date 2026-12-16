@@ -113,10 +113,11 @@ public partial class App : Application
         return plain is null ? null : new Elio.Terminal.ImagePixels(info.Width, info.Height, plain.Bytes);
     }
 
-    /// <summary>What runs once per app, whatever the platform: the device list and sync.</summary>
+    /// <summary>What runs once per app, whatever the platform: the device list, sync, and AI tools over HTTP if they are let in.</summary>
     public static void StartBackgroundWork()
     {
         _ = AppServices.Localtonet.RefreshAsync();
         AppServices.Sync.Start();
+        McpHttpHost.Start();
     }
 }

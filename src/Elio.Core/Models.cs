@@ -503,6 +503,23 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public bool McpTransferFiles { get; set; }
 
+    /// <summary>
+    /// Whether the app answers AI tools over HTTP while it is open, for a tool that runs elsewhere and cannot start
+    /// `elio --mcp`, such as Claude on the web reaching this device through a tunnel. Off unless turned on. Every
+    /// request has to carry a secret kept in the vault, and what it may do is still decided by the two switches above
+    /// and the boxes on each server.
+    /// </summary>
+    public bool McpHttpEnabled { get; set; }
+
+    /// <summary>The port the HTTP MCP server listens on.</summary>
+    public int McpHttpPort { get; set; } = 47900;
+
+    /// <summary>
+    /// Whether the HTTP MCP server takes connections from other devices on the network too. Off, it listens only on
+    /// this device's loopback address, which is all a tunnel running on the same device needs.
+    /// </summary>
+    public bool McpHttpAllInterfaces { get; set; }
+
     /// <summary>A key that shows or hides the window from anywhere, such as "Ctrl+Oem3". Empty means there is none.</summary>
     public string? SummonKey { get; set; }
 

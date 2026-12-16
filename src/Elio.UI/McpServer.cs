@@ -5,11 +5,13 @@ using Elio.Connections;
 using Elio.Core;
 using Elio.Localtonet;
 
-namespace Elio.Desktop;
+namespace Elio.UI;
 
 /// <summary>
 /// Elio as a Model Context Protocol server, for AI tools that can use one. Started with `elio --mcp`, it
-/// speaks JSON-RPC over its input and output and shows no window.
+/// speaks JSON-RPC over its input and output and shows no window. The app itself can also answer the same messages
+/// over HTTP while it is open (<see cref="McpHttpServer"/>), for an AI tool that runs somewhere else, such as Claude on
+/// the web reaching a phone through a tunnel. What a tool may do is the same either way.
 /// </summary>
 /// <remarks>
 /// It can always list the saved servers, without anything secret. Running commands on them is off until
@@ -27,7 +29,7 @@ namespace Elio.Desktop;
 /// own in Settings, and again for each server. One does not allow the other. They go over SFTP, never replace a file unless
 /// asked to, take only complete paths on this computer, and are written to the same log as the commands.
 /// </remarks>
-internal static class McpServer
+public static class McpServer
 {
     private const string ProtocolVersion = "2025-06-18";
     private const string ListTool = "list_servers";
@@ -71,8 +73,9 @@ internal static class McpServer
         return 0;
     }
 
+    /// <summary>Answers one JSON-RPC message, whichever way it came.</summary>
     /// <returns>The reply as JSON, or null for a notification, which gets none.</returns>
-    private static async Task<byte[]?> HandleAsync(string line)
+    internal static async Task<byte[]?> HandleAsync(string line)
     {
         JsonDocument request;
         try
