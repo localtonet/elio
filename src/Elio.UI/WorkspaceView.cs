@@ -642,7 +642,12 @@ internal sealed class PaneZmodemHost(TerminalPane pane) : IZmodemHost
 public sealed partial class WorkspaceView : UserControl
 {
     private const double SplitterSize = 2;
-    private const double TabHeight = 24;
+    // A phone's tabs are taller, so that a fingertip can find what is on them.
+    private static readonly double TabHeight = AppServices.MobileLayout ? 40 : 24;
+
+    // On a phone the close button is as tall as its tab and about as wide, the least a fingertip can hit with ease.
+    // On a computer it is a small mark that a pointer finds well enough.
+    private static readonly double TabCloseSize = AppServices.MobileLayout ? TabHeight : 16;
 
     // The room Windows takes at the right of the title bar for its four buttons: full screen, minimize, maximize and close.
     private const double CaptionButtonsWidth = 190;
@@ -663,7 +668,7 @@ public sealed partial class WorkspaceView : UserControl
 
     private readonly DialogHost _dialogs;
     private readonly List<WorkspaceTab> _tabs = [];
-    private readonly TabStripPanel _tabStrip = new();
+    private readonly TabStripPanel _tabStrip = new() { SmallestTabWidth = AppServices.MobileLayout ? 56 : 44 };
     private readonly Border _tabTrack;
     private readonly Panel _content = new();
     private readonly TextBlock _empty = new() { Text = AppServices.MobileLayout ? L.T("Tap a server in the list to connect.") : L.T("Double-click a server on the left to connect."), Foreground = ElioColors.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
@@ -743,7 +748,7 @@ public sealed partial class WorkspaceView : UserControl
         var titleBar = new Border
         {
             Background = ElioColors.Window,
-            Height = 38,
+            Height = AppServices.MobileLayout ? TabHeight + 8 : 38,
             Padding = new Thickness(AppServices.MobileLayout ? 46 : 6, 0, OperatingSystem.IsWindows() && !AppServices.MobileLayout ? CaptionButtonsWidth : 6, 0),
             Child = _tabTrack,
         };
@@ -2694,12 +2699,15 @@ public sealed partial class WorkspaceView : UserControl
     private Control TabHeader(WorkspaceTab tab)
     {
         bool selected = tab == _current;
-        Button close = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconClose, ElioColors.TextMuted, 10, 2), null, 16);
-        close.CornerRadius = new CornerRadius(8);
-        close.Margin = new Thickness(8, 0, 0, 0);
+        bool phone = AppServices.MobileLayout;
+        Button close = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconClose, ElioColors.TextMuted, phone ? 12 : 10, 2), null, TabCloseSize);
+        close.CornerRadius = new CornerRadius(TabCloseSize / 2);
+        close.Margin = new Thickness(phone ? 2 : 8, 0, 0, 0);
         close.Click += async (_, _) => await CloseTabAsync(tab);
 
         // The tabs behind keep their close button out of sight until the pointer is on them. It is still there to be clicked.
+        // A finger has no pointer to bring it out first, and a button nobody can see would close a tab that was only
+        // being chosen, so on a phone only the tab in front has one.
         close.Opacity = selected ? 1 : 0;
         close.Transitions = [new Avalonia.Animation.DoubleTransition { Property = OpacityProperty, Duration = ElioStyle.Fade }];
 
@@ -2708,7 +2716,7 @@ public sealed partial class WorkspaceView : UserControl
             Background = selected ? ElioColors.TabActive : ElioColors.Transparent,
             CornerRadius = new CornerRadius(ElioStyle.RowRadius),
             BoxShadow = selected ? ElioStyle.TabShadow : ElioStyle.NoShadow,
-            Padding = new Thickness(10, 0, 4, 0),
+            Padding = new Thickness(phone ? 12 : 10, 0, phone ? 0 : 4, 0),
             Height = TabHeight,
 
             // A very long name is cut short rather than pushing the other tabs away.
@@ -2765,6 +2773,12 @@ public sealed partial class WorkspaceView : UserControl
             dragging = true;
             header.Opacity = 0.6;
         };
+        // A finger held on a tab opens its menu. Lifting it is not then a tap that picks the tab, which would draw the
+        // strip again and take the menu away with it, and moving it is not a drag.
+        header.Holding += (_, e) =>
+        {
+            if (e.HoldingState == HoldingState.Started) pressedAt = null;
+        };
         header.PointerReleased += (_, e) =>
         {
             if (pressedAt is null) return;
@@ -2779,13 +2793,13 @@ public sealed partial class WorkspaceView : UserControl
         moveToWindow.Click += (_, _) => DetachTab?.Invoke(tab);
         var closeItem = new MenuItem { Header = L.T("Close tab") };
         closeItem.Click += async (_, _) => await CloseTabAsync(tab);
-        close.IsVisible = !tab.Pinned;
+        close.IsVisible = !tab.Pinned && (selected || !phone);
 
         // Squeezed between many others, a tab has no room for both its name and a button nobody sees until the
         // pointer is on it, so the button gives its place to the name. The tab in front keeps it. This follows the
         // width the strip hands out, which only falls under the limit when every tab is cut to the same share, so
         // taking the button away cannot widen the tab again.
-        if (!selected && !tab.Pinned) header.SizeChanged += (_, e) => close.IsVisible = e.NewSize.Width >= NarrowTabWidth;
+        if (!selected && !tab.Pinned && !phone) header.SizeChanged += (_, e) => close.IsVisible = e.NewSize.Width >= NarrowTabWidth;
 
         var pinItem = new MenuItem { Header = tab.Pinned ? L.T("Unpin tab") : L.T("Pin tab") };
         pinItem.Click += (_, _) => TogglePinned(tab);
