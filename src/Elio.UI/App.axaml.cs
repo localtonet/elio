@@ -31,6 +31,19 @@ public partial class App : Application
         ElioStyle.Apply(this);
     }
 
+    /// <summary>
+    /// On a phone a menu opens under a finger that is still on the glass. Avalonia takes it away again as soon as that
+    /// finger drifts a few pixels, as it always does while it is held or lifted, so the menu was gone before it could
+    /// be used. Here a menu that is open stays open until it is tapped or tapped away, as phones do it.
+    /// </summary>
+    private static void KeepHeldMenusOpen() =>
+        Avalonia.Input.InputElement.ContextCanceledEvent.AddClassHandler<Avalonia.Controls.Control>(
+            (control, e) =>
+            {
+                if (control.ContextMenu is { IsOpen: true }) e.Handled = true;
+            },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
     public override void OnFrameworkInitializationCompleted()
     {
         // Many buttons show only an icon and say what they do in a tooltip. A screen reader is given the same words
@@ -40,6 +53,8 @@ public partial class App : Application
             if (Avalonia.Automation.AutomationProperties.GetName(button) is null && Avalonia.Controls.ToolTip.GetTip(button) is string tip && tip.Length > 0)
                 Avalonia.Automation.AutomationProperties.SetName(button, tip);
         });
+
+        if (AppServices.MobileLayout) KeepHeldMenusOpen();
 
         if (PlatformSettings is { } platform) platform.ColorValuesChanged += (_, _) => AppServices.SystemAppearanceChanged();
 

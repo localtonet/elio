@@ -127,7 +127,8 @@ public partial class MainView : UserControl
         var scrim = new Border { Background = ElioColors.Scrim, IsVisible = true };
         Button toggle = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconMenu, ElioColors.Text), null, 30);
         toggle.Width = 34;
-        toggle.Margin = new Thickness(6, 4, 0, 0);
+        // Level with the tabs, in the middle of the bar they sit in.
+        toggle.Margin = new Thickness(6, 9, 0, 0);
         toggle.HorizontalAlignment = HorizontalAlignment.Left;
         toggle.VerticalAlignment = VerticalAlignment.Top;
         toggle.Focusable = false;
