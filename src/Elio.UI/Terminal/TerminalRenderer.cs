@@ -16,6 +16,11 @@ namespace Elio.UI.Terminal;
 /// <param name="Version">Changes when the colors or the way of telling things apart did, so that a line painted before is painted again.</param>
 internal sealed record InputHighlight(int StartColumn, int StartRow, Func<string, IReadOnlyList<HighlightSpan>> Spans, Func<HighlightKind, uint?> ColorOf, int Version);
 
+/// <summary>What an input method is composing: text that is being put together and has not been sent to the shell.</summary>
+/// <param name="Text">The letters or characters so far.</param>
+/// <param name="Cursor">Where in the text the input method has its cursor, in characters from the start.</param>
+internal sealed record Composition(string Text, int Cursor);
+
 /// <summary>
 /// Draws a terminal. Each row keeps what it needs to draw itself, and only rows the engine reports
 /// as changed are rebuilt. Used only on the render thread.
@@ -87,7 +92,8 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     /// <param name="ghost">A suggestion for the rest of the line being typed, drawn from the cursor on. Null for none.</param>
     /// <param name="input">The command line being typed, to be colored by what its parts are. Null for none.</param>
     /// <param name="typingAtPrompt">Whether a command line is being typed at the shell's prompt (<see cref="TerminalSession.TypingAtPrompt"/>).</param>
-    public TerminalFrame? Draw(SKCanvas canvas, TerminalSession session, float width, float height, bool focused, bool cursorOn, string? ghost, InputHighlight? input = null, bool typingAtPrompt = false)
+    /// <param name="composition">What an input method is composing, drawn at the cursor in place of it. Null for nothing.</param>
+    public TerminalFrame? Draw(SKCanvas canvas, TerminalSession session, float width, float height, bool focused, bool cursorOn, string? ghost, InputHighlight? input = null, bool typingAtPrompt = false, Composition? composition = null)
     {
         long now = Environment.TickCount64;
         NextAnimation = session.AdvanceAnimations(now) is long due ? TimeSpan.FromMilliseconds(Math.Clamp(due - now, MinAnimationDelay, MaxAnimationDelay)) : null;
@@ -118,7 +124,15 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         DrawImages(canvas, session, overText: true);
         ForgetUnusedImages();
 
-        using SKTextBlob? suggestion = shown && frame.CursorY < rows && ghost is { Length: > 0 } ? BuildGhost(frame, ghost) : null;
+        // Programs that draw a cursor of their own hide the terminal's, and text is composed in them all the same.
+        if (composition is not null && frame.CursorInView && frame.CursorY < rows)
+        {
+            DrawComposition(canvas, frame, composition);
+            canvas.Restore();
+            return frame;
+        }
+
+        using SKTextBlob? suggestion = shown && frame.CursorY < rows && ghost is { Length: > 0 } ? BuildOverlay(frame.Columns, frame.CursorX, ghost) : null;
         if (suggestion is not null) DrawGhost(canvas, frame, suggestion, underCursor: false);
 
         if (shown && frame.CursorY < rows && (cursorOn || !frame.CursorBlinking || !focused))
@@ -235,14 +249,17 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
         }
     }
 
-    /// <summary>Lays out a suggestion from the cursor to the end of its row, a cell for each character.</summary>
-    private SKTextBlob? BuildGhost(TerminalFrame frame, string ghost)
+    /// <summary>
+    /// Lays out text that is not in the terminal, a suggestion or what is being composed, from a column to the end of
+    /// the row, a cell for each character.
+    /// </summary>
+    private SKTextBlob? BuildOverlay(int columns, int column, string text)
     {
-        if (_glyphs.Length < frame.Columns)
+        if (_glyphs.Length < columns)
         {
-            _glyphs = new ushort[frame.Columns];
-            _positions = new float[frame.Columns];
-            _runText = new char[frame.Columns];
+            _glyphs = new ushort[columns];
+            _positions = new float[columns];
+            _runText = new char[columns];
         }
 
         SKFont? runFont = null;
@@ -259,14 +276,12 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
             any = true;
         }
 
-        int column = frame.CursorX;
-        foreach (Rune rune in ghost.EnumerateRunes())
+        foreach (Rune rune in text.EnumerateRunes())
         {
             // An accent on the character before it has no cell of its own, and is not worth shaping for a hint.
-            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Format) continue;
-
-            int cells = IsWide(rune.Value) ? 2 : 1;
-            if (column + cells > frame.Columns) break;
+            int cells = CellsOf(rune);
+            if (cells == 0) continue;
+            if (column + cells > columns) break;
 
             if (!Rune.IsWhiteSpace(rune))
             {
@@ -289,6 +304,68 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     private static bool IsWide(int codepoint) => codepoint is
         (>= 0x1100 and <= 0x115F) or (>= 0x2E80 and <= 0xA4CF) or (>= 0xAC00 and <= 0xD7A3) or (>= 0xF900 and <= 0xFAFF)
         or (>= 0xFE30 and <= 0xFE4F) or (>= 0xFF00 and <= 0xFF60) or (>= 0xFFE0 and <= 0xFFE6) or (>= 0x1F300 and <= 0x1FAFF) or (>= 0x20000 and <= 0x3FFFD);
+
+    private static int CellsOf(Rune rune) =>
+        Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Format ? 0
+        : IsWide(rune.Value) ? 2 : 1;
+
+    private static int CellsOf(string text)
+    {
+        int cells = 0;
+        foreach (Rune rune in text.EnumerateRunes()) cells += CellsOf(rune);
+        return cells;
+    }
+
+    /// <summary>
+    /// Where on its row a composition is drawn. It starts at the cursor, moves left when it would run past the edge,
+    /// and loses its beginning when it is longer than the row: the end is where the user is typing.
+    /// </summary>
+    /// <returns>The text to draw, the column it starts in, how many cells it takes and the column of its own cursor.</returns>
+    internal static (string Text, int Column, int Cells, int Cursor) PlaceComposition(Composition composition, int cursorColumn, int columns)
+    {
+        string text = composition.Text;
+        int cursor = Math.Clamp(composition.Cursor, 0, text.Length);
+        int cells = CellsOf(text);
+
+        while (cells > columns && Rune.DecodeFromUtf16(text, out Rune first, out int length) == System.Buffers.OperationStatus.Done)
+        {
+            text = text[length..];
+            cursor = Math.Max(0, cursor - length);
+            cells -= CellsOf(first);
+        }
+
+        int column = Math.Max(0, Math.Min(cursorColumn, columns - cells));
+        return (text, column, cells, column + CellsOf(text[..cursor]));
+    }
+
+    /// <summary>
+    /// Draws what an input method is composing over the cells at the cursor, underlined as other programs do to say
+    /// that it is not entered yet, with a thin cursor where the input method has its own. On Windows nothing else
+    /// shows these letters: the input method leaves them to the program.
+    /// </summary>
+    private void DrawComposition(SKCanvas canvas, TerminalFrame frame, Composition composition)
+    {
+        (string text, int column, int cells, int cursor) = PlaceComposition(composition, frame.CursorX, frame.Columns);
+        float left = column * fonts.CellWidth;
+        float top = frame.CursorY * fonts.CellHeight;
+        float width = cells * fonts.CellWidth;
+
+        _paint.Color = Opaque(frame.Background);
+        canvas.DrawRect(left, top, width, fonts.CellHeight, _paint);
+
+        _paint.Color = Opaque(frame.Foreground);
+        using (SKTextBlob? blob = BuildOverlay(frame.Columns, column, text))
+        {
+            if (blob is not null) canvas.DrawText(blob, 0, top, _paint);
+        }
+
+        canvas.DrawRect(left, top + fonts.CellHeight - 1, width, 1, _paint);
+
+        // At the end of a full row the cursor would be past the edge, where nobody would see it.
+        float bar = Math.Max(1, fonts.CellWidth / 8);
+        _paint.Color = Opaque(frame.CursorColor);
+        canvas.DrawRect(Math.Min(cursor * fonts.CellWidth, (frame.Columns * fonts.CellWidth) - bar), top, bar, fonts.CellHeight, _paint);
+    }
 
     private void DrawGhost(SKCanvas canvas, TerminalFrame frame, SKTextBlob suggestion, bool underCursor)
     {

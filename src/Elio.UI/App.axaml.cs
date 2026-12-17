@@ -55,6 +55,7 @@ public partial class App : Application
         });
 
         if (AppServices.MobileLayout) KeepHeldMenusOpen();
+        if (OperatingSystem.IsMacOS()) MacKeyRepeat.TurnOn();
 
         if (PlatformSettings is { } platform) platform.ColorValuesChanged += (_, _) => AppServices.SystemAppearanceChanged();
 

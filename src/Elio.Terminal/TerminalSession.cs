@@ -990,7 +990,8 @@ public sealed partial class TerminalSession : IAsyncDisposable
         SignalChanged();
     }
 
-    private void JumpToBottom()
+    /// <summary>Leaves the history for the rows the cursor is on, as typing does.</summary>
+    public void JumpToBottom()
     {
         var behavior = new Ghostty.ScrollViewport { Tag = Ghostty.ScrollViewportBottom };
         lock (_terminalGate)

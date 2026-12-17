@@ -558,6 +558,16 @@ public sealed class TerminalView : Control
             var client = _keyboard = new KeyboardClient(this);
             AddHandler(TextInputMethodClientRequestedEvent, (_, e) => e.Client = client);
         }
+        else
+        {
+            // Without a client, Avalonia turns the window's input method off when the focus comes here from a text box,
+            // and on Linux and a Mac never turns it on, so Chinese, Japanese and Korean cannot be typed, nor an accent
+            // put on a letter on a Mac. A Mac would then also offer accents for a held key: see MacKeyRepeat.
+            var client = _composer = new CompositionClient(this);
+            AddHandler(TextInputMethodClientRequestedEvent, (_, e) => e.Client = client);
+            _waitingKeysTimer = new DispatcherTimer { Interval = LongestWaitForComposedText };
+            _waitingKeysTimer.Tick += (_, _) => SendWaitingKeys();
+        }
 
         // On a touch screen two fingers resize the text. The size is applied once they lift.
         GestureRecognizers.Add(new PinchGestureRecognizer());
@@ -691,7 +701,7 @@ public sealed class TerminalView : Control
     }
 
     public override void Render(DrawingContext context) =>
-        context.Custom(new DrawOperation(this, new Rect(Bounds.Size), IsFocused, _cursorOn, IsFocused ? SuggestedRest() : NoSuggestion(), CurrentInput(), _session?.TypingAtPrompt == true));
+        context.Custom(new DrawOperation(this, new Rect(Bounds.Size), IsFocused, _cursorOn, IsFocused && _composition is null ? SuggestedRest() : NoSuggestion(), CurrentInput(), _session?.TypingAtPrompt == true, _composition));
 
     /// <summary>
     /// Tells the on-screen keyboard that this is somewhere to type. A terminal has no text of its own to
@@ -719,6 +729,70 @@ public sealed class TerminalView : Control
         }
     }
 
+    /// <summary>
+    /// What lets an input method for Chinese, Japanese or Korean write into the terminal. It says where the cursor is,
+    /// so that the list of candidates opens beside it, and passes on what is being composed, for the terminal to draw.
+    /// The finished text arrives as any other text does.
+    /// </summary>
+    private sealed class CompositionClient(TerminalView owner) : TextInputMethodClient
+    {
+        public override Visual TextViewVisual => owner;
+
+        public override bool SupportsPreedit => true;
+
+        public override bool SupportsSurroundingText => false;
+
+        public override string SurroundingText => string.Empty;
+
+        public override Rect CursorRectangle
+        {
+            get
+            {
+                Size cell = owner.CellSize;
+                return new Rect(owner._cursorCell.Column * cell.Width, owner._cursorCell.Row * cell.Height, cell.Width, cell.Height);
+            }
+        }
+
+        public override TextSelection Selection
+        {
+            get => default;
+            set { }
+        }
+
+        public void CursorMoved() => RaiseCursorRectangleChanged();
+
+        // This is the one a Mac calls: it does not say where the cursor is.
+        public override void SetPreeditText(string? preeditText) => SetPreeditText(preeditText, null);
+
+        public override void SetPreeditText(string? preeditText, int? cursorPos)
+        {
+            Composition? composition = string.IsNullOrEmpty(preeditText) ? null : new Composition(preeditText, cursorPos ?? preeditText.Length);
+            if (composition == owner._composition) return;
+
+            bool starts = owner._composition is null;
+            owner._composition = composition;
+            if (composition is null) owner._compositionEnded = Environment.TickCount64;
+
+            if (starts)
+            {
+                // It is drawn at the cursor, which is out of sight while the view is back in the history.
+                owner._session?.JumpToBottom();
+
+                // The text can have been resized since the cursor last moved.
+                CursorMoved();
+            }
+
+            owner.InvalidateVisual();
+        }
+    }
+
+    private CompositionClient? _composer;
+
+    // What the input method is composing, and the cell of the cursor as it was last drawn. Only the UI thread uses them.
+    private Composition? _composition;
+    private long? _compositionEnded;
+    private (int Column, int Row) _cursorCell;
+
     // Called on the render thread. One wake-up is enough however many frames ask for it.
     private void ScheduleAnimationFrame(TimeSpan wait)
     {
@@ -731,7 +805,7 @@ public sealed class TerminalView : Control
         }, wait));
     }
 
-    private sealed class DrawOperation(TerminalView owner, Rect bounds, bool focused, bool cursorOn, string? ghost, InputHighlight? input, bool typingAtPrompt) : ICustomDrawOperation
+    private sealed class DrawOperation(TerminalView owner, Rect bounds, bool focused, bool cursorOn, string? ghost, InputHighlight? input, bool typingAtPrompt, Composition? composition) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
 
@@ -749,7 +823,7 @@ public sealed class TerminalView : Control
             if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not ISkiaSharpApiLeaseFeature feature) return;
 
             using ISkiaSharpApiLease lease = feature.Lease();
-            if (renderer.Draw(lease.SkCanvas, session, (float)bounds.Width, (float)bounds.Height, focused, cursorOn, ghost, input, typingAtPrompt) is not TerminalFrame frame) return;
+            if (renderer.Draw(lease.SkCanvas, session, (float)bounds.Width, (float)bounds.Height, focused, cursorOn, ghost, input, typingAtPrompt, composition) is not TerminalFrame frame) return;
 
             owner._cursorBlinks = frame.CursorBlinking;
 
@@ -760,6 +834,14 @@ public sealed class TerminalView : Control
                 owner._drawnCursorX = frame.CursorX;
                 owner._drawnCursorY = frame.CursorY;
                 if (frame.CursorBlinking) Dispatcher.UIThread.Post(owner.RestartBlink);
+                if (owner._composer is CompositionClient composer)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        owner._cursorCell = (frame.CursorX, frame.CursorY);
+                        composer.CursorMoved();
+                    });
+                }
             }
 
             if (renderer.NextAnimation is TimeSpan wait) owner.ScheduleAnimationFrame(wait);
@@ -1199,6 +1281,93 @@ public sealed class TerminalView : Control
     {
         base.OnKeyDown(e);
         if (_session is null) return;
+
+        // The input method has taken this key for what it is composing: Backspace takes a letter off that, and Enter
+        // accepts it. The shell must not get the key as well.
+        if (_composition is null) _accentBegun = e.Key != Key.ImeProcessed;
+        if (e.Key == Key.ImeProcessed)
+        {
+            SendAfterAccent(e);
+            return;
+        }
+
+        if (WaitForComposedText(e)) return;
+        HandleKey(e);
+    }
+
+    // Keys that came while text was still being composed, and how long they wait for that text.
+    private static readonly TimeSpan LongestWaitForComposedText = TimeSpan.FromMilliseconds(100);
+    private readonly Queue<KeyEventArgs> _waitingKeys = new();
+    private readonly DispatcherTimer? _waitingKeysTimer;
+
+    /// <summary>
+    /// Holds back a key that the input method did not take although it was composing: Enter or a space after a Korean
+    /// syllable, which ends the syllable and is then typed itself. On Linux the finished syllable and the key come by
+    /// different ways, and the key can be first. Enter would then run the line without its last syllable. The text can
+    /// also come a moment after the input method has said that nothing is being composed any more.
+    /// </summary>
+    private bool WaitForComposedText(KeyEventArgs e)
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+
+        bool composing = _composition is not null || Environment.TickCount64 - _compositionEnded < LongestWaitForComposedText.TotalMilliseconds;
+        if (!composing && _waitingKeys.Count == 0) return false;
+        if (e.Key is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin) return false;
+
+        _waitingKeys.Enqueue(e);
+        _waitingKeysTimer?.Start();
+
+        // Nothing else may act on it, and its character must not come as text: both are done when its turn comes.
+        e.Handled = true;
+        return true;
+    }
+
+    // Whether what is being composed began with a key of an ordinary keyboard, which only an accent does.
+    private bool _accentBegun;
+
+    /// <summary>
+    /// On a Mac, an accent waiting for its letter is composed too: ^ on a Turkish keyboard. Enter, an arrow or Ctrl+C
+    /// ends it, so that ^ is typed, and Avalonia then drops the key. It is sent here once the accent has come, or
+    /// "HEAD^" and Enter would not run. Where an input method composes, such a key belongs to it alone.
+    /// </summary>
+    private void SendAfterAccent(KeyEventArgs e)
+    {
+        if (!OperatingSystem.IsMacOS() || _composition is null || !_accentBegun || e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return;
+
+        char symbol = e.KeySymbol is { Length: > 0 } text ? text[0] : '\0';
+        if (!char.IsControl(symbol) && !e.KeyModifiers.HasFlag(KeyModifiers.Control)) return;
+
+        _waitingKeys.Enqueue(new KeyEventArgs
+        {
+            RoutedEvent = e.RoutedEvent,
+            Source = e.Source,
+            Key = char.IsAsciiLetter(symbol) ? Key.A + (char.ToLowerInvariant(symbol) - 'a') : e.PhysicalKey.ToQwertyKey(),
+            PhysicalKey = e.PhysicalKey,
+            KeyModifiers = e.KeyModifiers,
+            KeySymbol = e.KeySymbol,
+        });
+        _waitingKeysTimer?.Start();
+    }
+
+    private void SendWaitingKeys()
+    {
+        _waitingKeysTimer?.Stop();
+        while (_session is not null && _waitingKeys.TryDequeue(out KeyEventArgs? e))
+        {
+            e.Handled = false;
+            HandleKey(e);
+
+            // It may have been let go of while it waited, so the next press must not pass for this one repeating.
+            if (KeyMap.TryGet(e.PhysicalKey, e.Key, out TerminalKey key)) _held.Remove(key);
+            if (!e.Handled && e.KeySymbol is { Length: > 0 } symbol && !char.IsControl(symbol[0])) EnterText(symbol);
+        }
+
+        _waitingKeys.Clear();
+    }
+
+    private void HandleKey(KeyEventArgs e)
+    {
+        if (_session is null) return;
         RestartBlink();
 
         if (IsCopy(e))
@@ -1274,15 +1443,23 @@ public sealed class TerminalView : Control
     {
         base.OnTextInput(e);
         if (_session is null || string.IsNullOrEmpty(e.Text)) return;
+        EnterText(e.Text);
+        e.Handled = true;
+
+        // The text the keys were waiting for.
+        if (_waitingKeys.Count > 0) SendWaitingKeys();
+    }
+
+    private void EnterText(string typed)
+    {
         RestartBlink();
-        if (_stickyMods != TerminalMods.None) TypeWithSticky(e.Text);
-        else
+        if (_stickyMods != TerminalMods.None)
         {
-            string typed = e.Text;
-            TrackText(typed);
-            ForEachTarget(session => session.SendText(typed));
+            TypeWithSticky(typed);
+            return;
         }
 
-        e.Handled = true;
+        TrackText(typed);
+        ForEachTarget(session => session.SendText(typed));
     }
 }

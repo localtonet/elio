@@ -48,6 +48,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- On Windows, Chinese, Japanese and Korean could not be typed in a terminal once a text box in the same window had been used, because the input method was turned off with it. Before that the text being composed was not shown, and Backspace and Enter went to the shell as well. The text is now shown at the cursor while it is composed, with the candidates beside it, and the shell gets only the finished text.
+- On Linux, Chinese, Japanese and Korean could not be typed in a terminal at all with IBus: the letters went to the shell as they were. They can be now, in the same way. IBus also gets its own shortcuts there now, such as Ctrl+Shift+U to type a character by its code.
+- On a Mac, Chinese, Japanese and Korean could not be typed in a terminal either, and an accent typed before its letter came out apart from it: `^a` for `â`. Both work now, and the text being composed is shown at the cursor. A letter that is held down goes on repeating in a terminal, and now repeats in Elio's text boxes as well, where the Mac offered accents for it before.
+- On a Mac, Cmd with a letter that is no shortcut typed the letter into the terminal. It now types nothing.
 - Double-clicking the empty part of the title bar did nothing. It now maximizes the window, and puts it back when it is maximized.
 - On a phone, the menu that opens when a server or a tab is held down went away again as soon as the finger moved a little or was lifted. It now stays open until something in it is tapped or the screen is tapped elsewhere.
 - On a phone, the button that closes a tab was too small to hit with a finger. It is now as tall as the tab, which is taller too, and only the tab in front has one, so a tab behind cannot be closed by a tap meant to choose it.
