@@ -90,6 +90,12 @@ public sealed class HostEntry
     /// </summary>
     public bool AllowMcpFiles { get; set; }
 
+    /// <summary>
+    /// Whether <see cref="AllowMcpCommands"/> and <see cref="AllowMcpFiles"/> also count for AI tools that connect from
+    /// elsewhere, over HTTP or through a server that passes them along, and not only for those started on this computer.
+    /// </summary>
+    public bool AllowMcpRemote { get; set; }
+
     /// <summary>Graphical programs on the server open their windows on this computer.</summary>
     public bool ForwardX11 { get; set; }
 
@@ -507,7 +513,7 @@ public sealed class AppSettings : IVersionedFile
     /// Whether the app answers AI tools over HTTP while it is open, for a tool that runs elsewhere and cannot start
     /// `elio --mcp`, such as Claude on the web reaching this device through a tunnel. Off unless turned on. Every
     /// request has to carry a secret kept in the vault, and what it may do is still decided by the two switches above
-    /// and the boxes on each server.
+    /// and the boxes on each server, one of which is for tools that connect from elsewhere.
     /// </summary>
     public bool McpHttpEnabled { get; set; }
 
@@ -519,6 +525,19 @@ public sealed class AppSettings : IVersionedFile
     /// this device's loopback address, which is all a tunnel running on the same device needs.
     /// </summary>
     public bool McpHttpAllInterfaces { get; set; }
+
+    /// <summary>
+    /// Whether Elio connects out to a server that passes AI tools along, so that one that runs elsewhere, such as Claude
+    /// on the web, reaches it without a tunnel or an open port. Off unless turned on, since that server can read what
+    /// passes. Only servers with <see cref="HostEntry.AllowMcpRemote"/> can be reached this way.
+    /// </summary>
+    public bool McpRelayEnabled { get; set; }
+
+    /// <summary>
+    /// The server that passes AI tools along, when it is not the usual one. Null uses the sync server if that is one of
+    /// the user's own, and Elio's otherwise.
+    /// </summary>
+    public string? McpRelayServer { get; set; }
 
     /// <summary>A key that shows or hides the window from anywhere, such as "Ctrl+Oem3". Empty means there is none.</summary>
     public string? SummonKey { get; set; }

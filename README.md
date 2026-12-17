@@ -284,7 +284,18 @@ With `elio --mcp` the tool runs in a process of its own, but the window you have
 
 ![The AI tools column beside a terminal: four commands with the time and the server, three of them with their exit code, duration and what they printed, one failed and shown in red, and the last still running](docs/screenshots/ai-tools-dark.webp)
 
-Most tools take a configuration like this:
+The quickest way to connect one is **Connect an AI tool** in the palette, or **Save and connect an AI tool…** in Settings. Pick the tool and where it runs, and Elio shows the command or the setting to copy, already filled in, and says which of your servers the tool could work on. It knows Claude Code, Claude (web, desktop and phone), Codex, ChatGPT, Grok Bot, Grok (web and CLI), Cursor, GitHub Copilot and Gemini CLI, and has a general form for others.
+
+For example, for a tool on this computer, with `elio` standing for the full path to the program:
+
+```sh
+claude mcp add --scope user elio "--" elio --mcp
+codex mcp add elio "--" elio --mcp
+grok mcp add elio "--" elio --mcp
+gemini mcp add --scope user elio elio --mcp
+```
+
+Most other tools take a configuration like this:
 
 ```json
 {
@@ -294,15 +305,21 @@ Most tools take a configuration like this:
 }
 ```
 
-#### Over HTTP, from a phone or for a tool that runs elsewhere
+#### From elsewhere, such as Claude on the web
 
-An AI tool that runs somewhere else, such as Claude on the web, cannot start `elio --mcp` on your device. For it, the app itself can answer over HTTP while it is open, on Android and iOS as well as on a computer. Tick **Let AI tools that run elsewhere, such as Claude on the web, reach Elio over HTTP while it is open** in Settings. It is off unless you turn it on, and it is only a way in: what a tool may do there is still decided by the two switches above and the boxes on each server, the same log is written, and the same column shows each command.
+An AI tool that runs somewhere else cannot start `elio --mcp` on your device. There are two ways for it to reach the app while that is open, on Android and iOS as well as on a computer. Both are off unless you turn them on in Settings, and both are only a way in. What a tool may do is still decided by the two switches above and the boxes on each server, and the same log and column show what it did.
 
-Settings then shows the port (47900 unless you change it) and the address to give the tool, `http://127.0.0.1:47900/mcp/<secret>`. The secret is 64 random characters made on this device and kept in its vault, never synced. Every request has to carry it, either as the last part of the address or as `Authorization: Bearer <secret>`, and one without it is turned away before its body is read. **New secret** replaces it, and the old address stops working at once. Whoever has the address can do whatever you have allowed, so keep it as you would a password.
+One box more is needed on each server it should reach: **Also for AI tools that connect from elsewhere, such as Claude on the web**, below the boxes for commands and files. It is off everywhere at first, so a server you allowed for `elio --mcp` is not opened to the internet by turning this on. A tool that connects from elsewhere is told of no other servers.
 
-Elio listens only on this device (127.0.0.1) unless you tick **Take connections from other devices on the network too**. It speaks plain HTTP: to reach it from outside, publish the port with a tunnel that gives it an HTTPS address, such as a Localtonet HTTP tunnel to `127.0.0.1:47900`, and give the tool `https://<tunnel address>/mcp/<secret>`. In Claude, that address is added under **Settings > Connectors > Add custom connector**; a tool that can send headers can use `https://<tunnel address>/mcp` with the bearer header instead, so the secret stays out of the address.
+**Through a server.** Tick **Let AI tools that run elsewhere, such as Claude on the web, reach Elio through a server while it is open**. Elio then connects out to `mcp.elio.sh` and stays connected, so there is no port to open, no tunnel to set up and no account to make. Settings shows the address to give the tool, `https://mcp.elio.sh/mcp/<device>/<secret>`, and whether Elio is connected. **Connect an AI tool** gives it in the form your tool takes. A tool that can send headers gets the address without the secret, and sends `Authorization: Bearer <secret>` instead: addresses end up in logs and histories more easily than headers. A tool that cannot, such as ChatGPT or grok.com, gets the one address with the secret in it.
 
-It is the protocol's streamable HTTP transport in its plainest form: each message is POSTed to `/mcp` and answered as JSON in the same response. There is no event stream to GET and no session. Android may pause an app that is out of sight, so on a phone Elio answers reliably while it is in front or was only just put away.
+- **This way is not end-to-end encrypted.** The AI tool speaks HTTPS to the server, and the server passes the messages on over another encrypted connection, so whoever runs the server could read them: the commands, what they print, and what `read_file` returns. Elio's server stores none of it and logs neither the messages nor the addresses, but you have to take our word for that. If you would rather not, run the [sync server](#running-your-own-sync-server) yourself: it does this too, and Elio uses it by itself once you sync with it. Or write another server's address below the switch.
+- **The secret** is 64 random characters made on this device and kept in its vault, never synced. Whoever has the address can do whatever you have allowed, so keep it as you would a password. **New secret** replaces it, and the old address stops working at once. The server knows only a hash of it, and turns a request without it away before the device hears of it. Elio checks it again itself.
+- **On Android**, a notification shows for as long as this is on, and keeps Elio running when you leave it or turn the screen off. **Turn off** in the notification ends it. After the phone restarts, open Elio once. **iOS** has nothing like it and stops Elio soon after you leave it, so there it works only while Elio is in front.
+
+**Over HTTP, for a tunnel of your own.** Tick **Let AI tools reach Elio over HTTP at an address on this device, for a tunnel of your own**. Settings then shows the port (47900 unless you change it) and the address, `http://127.0.0.1:47900/mcp/<secret>`, with a secret of its own that works the same way. Elio listens only on this device unless you tick **Take connections from other devices on the network too**. It speaks plain HTTP: to reach it from outside, publish the port with a tunnel that gives it an HTTPS address, such as a Localtonet HTTP tunnel to `127.0.0.1:47900`, and give the tool `https://<tunnel address>/mcp/<secret>`.
+
+Both are the protocol's streamable HTTP transport in its plainest form: each message is POSTed and answered as JSON in the same response. There is no event stream to GET and no session. Through a server, an answer that takes longer than ten seconds comes as an event stream instead, if the tool takes those, so that nothing on the way gives up on it.
 
 ### Plugins
 
@@ -371,7 +388,7 @@ A few keys belong to the terminal itself: the right arrow accepts a suggestion a
 - Connections to Localtonet devices go end to end, and the device's key is checked against the one recorded when it was paired.
 - The key Elio receives from Localtonet can only list devices and prove your identity to the sync server. It cannot open a shell, and it can be revoked from your Localtonet account at any time.
 - Opening a shell on a device takes that device's access key, or your approval in the browser. Elio can fetch an access key for every device in one go, for as long as you choose, and that request too has to be approved in the browser with your second factor. The keys stay in the vault on your computer and can be revoked from each device's page.
-- Plugins and AI tools never receive passwords or keys. An AI tool can run commands only where you allowed it twice, in Settings and on the server, and what it ran is shown in the window and written to a log.
+- Plugins and AI tools never receive passwords or keys. An AI tool can run commands only where you allowed it twice, in Settings and on the server, and one that connects from elsewhere only where you allowed that too. What it ran is shown in the window and written to a log.
 - On a phone, Elio can be locked behind the device's fingerprint, face or passcode.
 - No telemetry. Passwords and keys are never written to logs.
 - When Elio fails, a report is written to its logs folder on your computer and you are told at the next start. It is never sent anywhere.
@@ -389,7 +406,7 @@ Elio has no telemetry, no analytics, no crash reports sent anywhere (a report of
 - **Sync**, if you turn it on: encrypted on your device first, so the sync server stores ciphertext it cannot read.
 - **Shared terminals**, if you share one: encrypted from end to end, passed along by the sync server.
 - **Localtonet**, if you sign in, and **cloud imports**, when you run one: the account or token goes to that provider only.
-- **AI tools**, if you allow them: they see server names, never passwords or keys.
+- **AI tools**, if you allow them: they see server names, never passwords or keys. If you let tools that run elsewhere in through a server, what passes between them and Elio goes through `mcp.elio.sh` or a server of your own, which could read it. Ours does not store or log it.
 
 The full policy, including what the phone apps ask the device for, is at [elio.sh/privacy.html](https://elio.sh/privacy.html) (source: [web/Elio.Web/wwwroot/privacy.html](web/Elio.Web/wwwroot/privacy.html)).
 
@@ -489,6 +506,7 @@ Pushing a tag such as `v1.2.3` runs `.github/workflows/release.yml`, which rebui
 | `ELIO_DATA_DIR` | Settings, the vault, downloads and logs are kept in this folder |
 | `ELIO_LOCALTONET_URL` | The Localtonet address. Defaults to `https://localtonet.com` |
 | `ELIO_SYNC_URL` | The sync server offered when sync is first set up |
+| `ELIO_MCP_URL` | The server that passes AI tools along when none is written in Settings and you run no sync server of your own |
 
 ## Running your own sync server
 
@@ -512,6 +530,8 @@ The container listens on plain HTTP on port 8080, so put a reverse proxy with HT
 
 **Shared terminals.** The same server also passes shared terminals along (turn it off with `Sync__ShareRelay=false`). It only ever sees bytes already encrypted between the two ends. This uses WebSockets on `/v1/share/host` and `/v1/share/join/{id}`, so the reverse proxy must forward the upgrade: for nginx, `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;`, `proxy_set_header Connection "upgrade";`, and turn buffering off for those paths. Caddy and Traefik do this on their own. Set the proxy's read timeout above 30 seconds (for example `proxy_read_timeout 120s;`): the server and the apps send a keep-alive every 30 seconds, so a quiet terminal stays connected as long as the timeout is longer than that. The address of a viewer's request ends in the room id; the server keeps it out of its own log, and you may want to keep it out of the proxy's access log too.
 
+**AI tools from elsewhere.** The server also passes the messages of AI tools on to the Elio they are meant for (turn it off with `Sync__McpRelay=false`), [as described above](#from-elsewhere-such-as-claude-on-the-web). Unlike everything else here, it could read these, so this is the part worth running yourself. It stores nothing about them, and no account is needed. Elio connects to `/v1/mcp/host` with a WebSocket, which needs the same proxy settings as shared terminals, and the tools POST to `/mcp/...`, which has to be reachable from the internet for a tool such as Claude on the web. Turn buffering off there too, and let the proxy take bodies of 1 MB. **The addresses under `/mcp/` end in a secret**: the server keeps them out of its own log, so keep them out of the proxy's access log as well, for example with `access_log off;` in nginx.
+
 | Setting | Meaning |
 | --- | --- |
 | `Sync__PublicUrl` | Required. The address clients use. Identity proofs are accepted for this address only |
@@ -529,6 +549,10 @@ The container listens on plain HTTP on port 8080, so put a reverse proxy with HT
 | `Sync__ShareWithoutAccount` | `false` lets only signed-in accounts share terminals through the server |
 | `Sync__ShareRoomsPerAccount` | How many terminals one account may share at a time. Defaults to 4 |
 | `Sync__ShareViewersPerRoom` | How many people may watch one shared terminal at a time. Defaults to 16 |
+| `Sync__McpRelay` | `false` turns off passing AI tools along |
+| `Sync__McpDevicesPerAddress` | How many devices may be connected for AI tools from one address at a time. Defaults to 16 |
+| `Sync__McpRequestsPerMinute` | How many requests of AI tools one device may be sent in a minute. Defaults to 120 |
+| `Sync__McpBytesPerMinute` | How much may pass between AI tools and one device in a minute, in bytes. Defaults to 16 MB |
 
 ## The website
 

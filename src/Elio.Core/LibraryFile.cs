@@ -76,6 +76,7 @@ public static class LibraryFile
         || host.ForwardAgent
         || host.AllowMcpCommands
         || host.AllowMcpFiles
+        || host.AllowMcpRemote
         || host.Proxy is { Kind: ProxyKind.Command }
         || host.Forwards.Any(OpensToOthers);
 
@@ -108,6 +109,7 @@ public static class LibraryFile
             host.ForwardAgent = false;
             host.AllowMcpCommands = false;
             host.AllowMcpFiles = false;
+            host.AllowMcpRemote = false;
             if (host.Proxy is { Kind: ProxyKind.Command }) host.Proxy = null;
             host.Forwards.RemoveAll(OpensToOthers);
         }

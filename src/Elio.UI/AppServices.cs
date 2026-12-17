@@ -29,6 +29,12 @@ public static class AppServices
     public static Action? LeaveApp { get; set; }
 
     /// <summary>
+    /// Keeps the device from falling asleep until what it returns is disposed of. Set by a platform head whose device would
+    /// otherwise stop in the middle of what an AI tool asked for; null elsewhere.
+    /// </summary>
+    public static Func<IDisposable>? KeepAwake { get; set; }
+
+    /// <summary>
     /// Whether ssh:// and elio:// links open in Elio, as the operating system has it. Set by a desktop head that can
     /// change it; null where it cannot, as on a phone or a Mac, whose app bundle says so itself.
     /// </summary>

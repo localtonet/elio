@@ -10,8 +10,8 @@ namespace Elio.UI;
 /// <summary>
 /// Elio as a Model Context Protocol server, for AI tools that can use one. Started with `elio --mcp`, it
 /// speaks JSON-RPC over its input and output and shows no window. The app itself can also answer the same messages
-/// over HTTP while it is open (<see cref="McpHttpServer"/>), for an AI tool that runs somewhere else, such as Claude on
-/// the web reaching a phone through a tunnel. What a tool may do is the same either way.
+/// while it is open, for an AI tool that runs somewhere else, such as Claude on the web: over HTTP
+/// (<see cref="McpHttpServer"/>), or through a server that passes them along (<see cref="McpRelayClient"/>).
 /// </summary>
 /// <remarks>
 /// It can always list the saved servers, without anything secret. Running commands on them is off until
@@ -28,6 +28,10 @@ namespace Elio.UI;
 /// Sending a file to a server and fetching one from it are allowed apart from commands, the same two ways: a switch of their
 /// own in Settings, and again for each server. One does not allow the other. They go over SFTP, never replace a file unless
 /// asked to, take only complete paths on this computer, and are written to the same log as the commands.
+///
+/// A tool that connects from elsewhere is held to all of that and to one thing more: the server also has to be open to
+/// such tools, which is a box of its own. It is told of no other servers either, since their names and addresses would
+/// leave this computer with the answer.
 /// </remarks>
 public static class McpServer
 {
@@ -73,9 +77,14 @@ public static class McpServer
         return 0;
     }
 
-    /// <summary>Answers one JSON-RPC message, whichever way it came.</summary>
+    /// <summary>Answers one JSON-RPC message from a tool on this computer.</summary>
     /// <returns>The reply as JSON, or null for a notification, which gets none.</returns>
-    internal static async Task<byte[]?> HandleAsync(string line)
+    internal static Task<byte[]?> HandleAsync(string line) => HandleAsync(line, elsewhere: false);
+
+    /// <summary>Answers one JSON-RPC message from a tool that connected from elsewhere.</summary>
+    internal static Task<byte[]?> HandleFromElsewhereAsync(string line) => HandleAsync(line, elsewhere: true);
+
+    private static async Task<byte[]?> HandleAsync(string line, bool elsewhere)
     {
         JsonDocument request;
         try
@@ -118,7 +127,7 @@ public static class McpServer
                     return Reply(id, WriteTools);
 
                 case "tools/call":
-                    (string text, bool failed)? outcome = await CallAsync(parameters).ConfigureAwait(false);
+                    (string text, bool failed)? outcome = await CallAsync(parameters, elsewhere).ConfigureAwait(false);
                     return outcome is var (text, failed)
                         ? Reply(id, writer => WriteToolResult(writer, text, failed))
                         : Reply(id, writer => WriteError(writer, InvalidParams, "There is no such tool."));
@@ -182,13 +191,13 @@ public static class McpServer
         writer.WriteStartObject("properties");
         writer.WriteEndObject();
         writer.WriteEndObject();
-        WriteAnnotations(writer, readOnly: true);
+        WriteAnnotations(writer, "List servers", readOnly: true);
         writer.WriteEndObject();
 
         // Two read-only tools, so that an AI tool can look around without being handed a shell. They run as commands
         // all the same, with the same permissions, limits and log as run_command, on servers with a POSIX shell.
-        WriteServerTool(writer, ReadTool, "Reads a text file on a saved server or a Localtonet device, at most the first 64 KB. Needs the same permissions as run_command, and is logged the same way.", "path", "The file's path on the server.");
-        WriteServerTool(writer, ListDirectoryTool, "Lists a folder on a saved server or a Localtonet device, with sizes, dates and permissions (ls -la). Needs the same permissions as run_command, and is logged the same way.", "path", "The folder's path on the server. Empty for the home folder.");
+        WriteServerTool(writer, ReadTool, "Read a file on a server", "Reads a text file on a saved server or a Localtonet device, at most the first 64 KB. Needs the same permissions as run_command, and is logged the same way.", "path", "The file's path on the server.");
+        WriteServerTool(writer, ListDirectoryTool, "List a folder on a server", "Lists a folder on a saved server or a Localtonet device, with sizes, dates and permissions (ls -la). Needs the same permissions as run_command, and is logged the same way.", "path", "The folder's path on the server. Empty for the home folder.");
 
         writer.WriteStartObject();
         writer.WriteString("name", RunTool);
@@ -210,7 +219,7 @@ public static class McpServer
         writer.WriteStringValue("command");
         writer.WriteEndArray();
         writer.WriteEndObject();
-        WriteAnnotations(writer, readOnly: false);
+        WriteAnnotations(writer, "Run a command on a server", readOnly: false);
         writer.WriteEndObject();
 
         // Files are moved over SFTP, between this computer and the server. They are allowed apart from commands: by a switch
@@ -218,6 +227,7 @@ public static class McpServer
         WriteTransferTool(
             writer,
             UploadTool,
+            "Send a file to a server",
             "Sends one file from this computer to a saved server or a Localtonet device, over SFTP, and says how many bytes arrived. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
             "The file to send, on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A relative path or a network path is refused.",
             "Where to put it on the server. A folder, or a path ending in /, gets the file inside it under its own name. ~ stands for the home folder.",
@@ -225,6 +235,7 @@ public static class McpServer
         WriteTransferTool(
             writer,
             DownloadTool,
+            "Save a file from a server",
             "Saves one file from a saved server or a Localtonet device on this computer, over SFTP, and says where it was saved and how big it is. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
             "Where to save it on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A folder, or a path ending in a separator, gets the file inside it under its own name; folders that are missing are made. A relative path or a network path is refused.",
             "The file to fetch, on the server. ~ stands for the home folder.",
@@ -234,7 +245,7 @@ public static class McpServer
         writer.WriteEndObject();
     }
 
-    private static void WriteTransferTool(Utf8JsonWriter writer, string name, string description, string localDescription, string remoteDescription, string overwriteDescription)
+    private static void WriteTransferTool(Utf8JsonWriter writer, string name, string title, string description, string localDescription, string remoteDescription, string overwriteDescription)
     {
         static void Property(Utf8JsonWriter writer, string name, string type, string description)
         {
@@ -261,11 +272,11 @@ public static class McpServer
         writer.WriteStringValue("remote_path");
         writer.WriteEndArray();
         writer.WriteEndObject();
-        WriteAnnotations(writer, readOnly: false);
+        WriteAnnotations(writer, title, readOnly: false);
         writer.WriteEndObject();
     }
 
-    private static void WriteServerTool(Utf8JsonWriter writer, string name, string description, string argument, string argumentDescription)
+    private static void WriteServerTool(Utf8JsonWriter writer, string name, string title, string description, string argument, string argumentDescription)
     {
         writer.WriteStartObject();
         writer.WriteString("name", name);
@@ -286,14 +297,16 @@ public static class McpServer
         writer.WriteStringValue("server");
         writer.WriteEndArray();
         writer.WriteEndObject();
-        WriteAnnotations(writer, readOnly: true);
+        WriteAnnotations(writer, title, readOnly: true);
         writer.WriteEndObject();
     }
 
-    // Hints for the AI tool's own prompts: a read-only tool may be let through more easily than one that changes things.
-    private static void WriteAnnotations(Utf8JsonWriter writer, bool readOnly)
+    // Hints for the AI tool's own prompts: a title to show instead of the name, and that a read-only tool may be let
+    // through more easily than one that changes things.
+    private static void WriteAnnotations(Utf8JsonWriter writer, string title, bool readOnly)
     {
         writer.WriteStartObject("annotations");
+        writer.WriteString("title", title);
         writer.WriteBoolean("readOnlyHint", readOnly);
         if (!readOnly) writer.WriteBoolean("destructiveHint", true);
         writer.WriteBoolean("openWorldHint", false);
@@ -320,7 +333,7 @@ public static class McpServer
     }
 
     /// <returns>What the tool said and whether it failed, or null if there is no tool by that name.</returns>
-    private static async Task<(string Text, bool Failed)?> CallAsync(JsonElement parameters)
+    private static async Task<(string Text, bool Failed)?> CallAsync(JsonElement parameters, bool elsewhere)
     {
         // A name that is not text names no tool. It must not throw: that would end the whole server over one message.
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("name", out JsonElement name) || name.ValueKind != JsonValueKind.String) return null;
@@ -333,6 +346,9 @@ public static class McpServer
         bool Flag(string key) =>
             arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.True;
 
+        // A phone in a pocket would fall asleep in the middle of it.
+        using IDisposable? awake = elsewhere ? AppServices.KeepAwake?.Invoke() : null;
+
         // Read fresh each time: the user may have added a server or changed the setting since the last call.
         HostLibrary library = Stores.Hosts().Load();
 
@@ -340,25 +356,31 @@ public static class McpServer
         IReadOnlyList<HostEntry> devices = Stores.Localtonet().Load().Devices;
         return name.GetString() switch
         {
-            ListTool => (ListServers(library, devices), false),
-            RunTool => await RunCommandAsync(library, devices, Argument("server"), Argument("command")).ConfigureAwait(false),
+            ListTool => ListServers(library, devices, elsewhere),
+            RunTool => await RunCommandAsync(library, devices, elsewhere, Argument("server"), Argument("command")).ConfigureAwait(false),
             ReadTool => Argument("path") is { Length: > 0 } file
-                ? await RunCommandAsync(library, devices, Argument("server"), ReadFileCommand(file)).ConfigureAwait(false)
+                ? await RunCommandAsync(library, devices, elsewhere, Argument("server"), ReadFileCommand(file)).ConfigureAwait(false)
                 : ("A path is needed.", true),
-            ListDirectoryTool => await RunCommandAsync(library, devices, Argument("server"), ListDirectoryCommand(Argument("path"))).ConfigureAwait(false),
-            UploadTool => await MoveFileAsync(library, devices, upload: true, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
-            DownloadTool => await MoveFileAsync(library, devices, upload: false, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
+            ListDirectoryTool => await RunCommandAsync(library, devices, elsewhere, Argument("server"), ListDirectoryCommand(Argument("path"))).ConfigureAwait(false),
+            UploadTool => await MoveFileAsync(library, devices, elsewhere, upload: true, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
+            DownloadTool => await MoveFileAsync(library, devices, elsewhere, upload: false, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
             _ => null,
         };
     }
 
-    private static string ListServers(HostLibrary library, IReadOnlyList<HostEntry> devices)
+    private static (string Text, bool Failed) ListServers(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere)
     {
+        List<HostEntry> shown = library.Hosts.Concat(devices).Where(h => !elsewhere || IsOpenToElsewhere(h)).OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+        // An empty list would read as if nothing were saved in Elio.
+        if (elsewhere && shown.Count == 0)
+            return ($"No server is open to AI tools that connect from elsewhere. The user can allow it in Elio for each server: edit the server, open Advanced and tick \"{ElsewhereBox}\" (for a Localtonet device, right-click it and choose Edit).", false);
+
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartArray();
-            foreach (HostEntry host in library.Hosts.Concat(devices).OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (HostEntry host in shown)
             {
                 writer.WriteStartObject();
                 writer.WriteString("name", host.Name);
@@ -391,16 +413,33 @@ public static class McpServer
             writer.WriteEndArray();
         }
 
-        return Encoding.UTF8.GetString(buffer.ToArray());
+        return (Encoding.UTF8.GetString(buffer.ToArray()), false);
     }
 
-    private static async Task<(string Text, bool Failed)?> RunCommandAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, string command)
+    private const string ElsewhereBox = "Also for AI tools that connect from elsewhere, such as Claude on the web";
+
+    // The box only widens what the other two allow, so ticked by itself it opens nothing.
+    private static bool IsOpenToElsewhere(HostEntry host) => host.AllowMcpRemote && (host.AllowMcpCommands || host.AllowMcpFiles);
+
+    /// <summary>The names of the servers an AI tool could do something on as things are, counting the switches in Settings.</summary>
+    /// <param name="elsewhere">Whether the tool would connect from elsewhere.</param>
+    internal static IReadOnlyList<string> OpenTo(bool elsewhere)
+    {
+        AppSettings settings = AppServices.Settings;
+        return Stores.Hosts().Load().Hosts.Concat(Stores.Localtonet().Load().Devices)
+            .Where(h => (settings.McpRunCommands && h.AllowMcpCommands || settings.McpTransferFiles && h.AllowMcpFiles) && (!elsewhere || h.AllowMcpRemote))
+            .Select(h => h.Name)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static async Task<(string Text, bool Failed)?> RunCommandAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere, string serverName, string command)
     {
         if (!Stores.Settings().Load().McpRunCommands)
             return ("Running commands is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || command.Length == 0) return ("Both a server and a command are needed.", true);
 
-        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: false).ConfigureAwait(false);
+        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: false, elsewhere).ConfigureAwait(false);
         if (route is null) return (problem!, true);
 
         // Nothing is run that cannot be written down afterwards.
@@ -427,14 +466,14 @@ public static class McpServer
     /// Sends a file to a server or fetches one from it. It is allowed the way a command is, in Settings and again for the
     /// server, but by switches of its own: what lets a tool run commands does not let it move files, and the other way round.
     /// </summary>
-    private static async Task<(string Text, bool Failed)?> MoveFileAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool upload, string serverName, string localPath, string remotePath, bool overwrite)
+    private static async Task<(string Text, bool Failed)?> MoveFileAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere, bool upload, string serverName, string localPath, string remotePath, bool overwrite)
     {
         if (!Stores.Settings().Load().McpTransferFiles)
             return ("Moving files is turned off. The user can allow it in Elio under Settings.", true);
         if (serverName.Length == 0 || localPath.Length == 0 || remotePath.Length == 0)
             return ("A server, a path on this computer (local_path) and a path on the server (remote_path) are all needed.", true);
 
-        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: true).ConfigureAwait(false);
+        (Route? route, string? problem) = await PrepareAsync(library, devices, serverName, forFiles: true, elsewhere).ConfigureAwait(false);
         if (route is null) return (problem!, true);
 
         // Nothing is moved that cannot be written down afterwards.
@@ -473,7 +512,8 @@ public static class McpServer
     /// without connecting. Returns what is missing if something is.
     /// </summary>
     /// <param name="forFiles">Whether the call moves a file, which a server allows apart from commands, and not runs one.</param>
-    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, bool forFiles)
+    /// <param name="elsewhere">Whether the tool connected from elsewhere, which a server allows apart from the rest.</param>
+    private static async Task<(Route? Route, string? Problem)> PrepareAsync(HostLibrary library, IReadOnlyList<HostEntry> devices, string serverName, bool forFiles, bool elsewhere)
     {
         List<HostEntry> named = library.Hosts.Concat(devices).Where(h => h.Name.Equals(serverName, StringComparison.OrdinalIgnoreCase)).ToList();
         if (named.Count != 1) return (null, named.Count == 0 ? $"There is no server named \"{serverName}\"." : $"More than one server is named \"{serverName}\".");
@@ -487,6 +527,13 @@ public static class McpServer
             return (null, target.Localtonet
                 ? $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"{box}\"."
                 : $"AI tools are not allowed to {action} {target.Name}. The user can allow it in Elio: edit the server, open Advanced and tick \"{box}\".");
+        }
+
+        if (elsewhere && !target.AllowMcpRemote)
+        {
+            return (null, target.Localtonet
+                ? $"{target.Name} is not open to AI tools that connect from elsewhere. The user can allow it in Elio: right-click the device in the Localtonet list, choose Edit and tick \"{ElsewhereBox}\"."
+                : $"{target.Name} is not open to AI tools that connect from elsewhere. The user can allow it in Elio: edit the server, open Advanced and tick \"{ElsewhereBox}\".");
         }
 
         var vault = new Vault();

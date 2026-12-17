@@ -173,6 +173,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Assert.False(readOnly["run_command"]);
         Assert.False(readOnly["upload_file"] || readOnly["download_file"]);
         Assert.True(readOnly["list_servers"] && readOnly["read_file"] && readOnly["list_directory"]);
+        Assert.All(reply.GetProperty("result").GetProperty("tools").EnumerateArray(), tool => Assert.NotEmpty(tool.GetProperty("annotations").GetProperty("title").GetString()!));
     }
 
     [Theory]

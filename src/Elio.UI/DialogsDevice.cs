@@ -5,9 +5,9 @@ using Elio.Core;
 
 namespace Elio.UI;
 
-/// <summary>What the user decided about a Localtonet device: the name to show it under, and whether AI tools may run commands on it and move files to and from it.</summary>
+/// <summary>What the user decided about a Localtonet device: the name to show it under, and whether AI tools may run commands on it and move files to and from it, also when they connect from elsewhere.</summary>
 /// <param name="Name">Empty means the name Localtonet gives the device.</param>
-public sealed record DeviceEdit(string Name, bool AllowMcpCommands, bool AllowMcpFiles);
+public sealed record DeviceEdit(string Name, bool AllowMcpCommands, bool AllowMcpFiles, bool AllowMcpRemote = false);
 
 public sealed partial class DialogHost
 {
@@ -26,6 +26,7 @@ public sealed partial class DialogHost
         (Control mcpNote, CheckBox mcpEverywhere) = McpSettingsNote(mcpCommands);
         CheckBox mcpFiles = Check(L.T("AI tools may send and receive files on this server"), device.AllowMcpFiles, "mcp-files");
         (Control mcpFilesNote, CheckBox mcpFilesEverywhere) = McpFilesSettingsNote(mcpFiles);
+        (Control mcpRemotePart, CheckBox mcpRemote) = McpRemoteBox(mcpCommands, mcpFiles, device.AllowMcpRemote);
 
         // Nobody is there to approve a connection in the browser when an AI tool asks, so without a key it could never get in.
         var keyNote = new TextBlock
@@ -48,7 +49,7 @@ public sealed partial class DialogHost
         {
             SwitchOnMcpInSettings(mcpCommands, mcpEverywhere);
             SwitchOnMcpFilesInSettings(mcpFiles, mcpFilesEverywhere);
-            result.TrySetResult(new DeviceEdit((name.Text ?? string.Empty).Trim(), mcpCommands.IsChecked == true, mcpFiles.IsChecked == true));
+            result.TrySetResult(new DeviceEdit((name.Text ?? string.Empty).Trim(), mcpCommands.IsChecked == true, mcpFiles.IsChecked == true, IsWidened(mcpRemote, mcpCommands, mcpFiles)));
         }
 
         save.Click += (_, _) => Submit();
@@ -68,6 +69,7 @@ public sealed partial class DialogHost
                     mcpNote,
                     mcpFiles,
                     mcpFilesNote,
+                    mcpRemotePart,
                     keyNote,
                 },
             },

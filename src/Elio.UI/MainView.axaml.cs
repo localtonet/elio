@@ -301,7 +301,9 @@ public partial class MainView : UserControl
 
     public async Task ShowSettingsAsync()
     {
-        if (await Dialogs.EditSettingsAsync(AppServices.Settings)) AppServices.SaveSettings();
+        bool connect = false;
+        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true)) AppServices.SaveSettings();
+        if (connect) await Dialogs.ShowConnectAiToolAsync();
     }
 
     /// <summary>Opens this computer's usual shell in a new tab.</summary>
@@ -461,6 +463,7 @@ public partial class MainView : UserControl
             new(L.T("Sync"), L.T("App"), () => _ = ShowSyncAsync()),
             new(L.T("Keychain"), L.T("App"), () => _ = ShowKeychainAsync()),
             new(L.T("Commands run by AI tools"), L.T("App"), Workspace.ShowAiPanel),
+            new(L.T("Connect an AI tool"), L.T("App"), () => _ = Dialogs.ShowConnectAiToolAsync()),
             AppServices.Localtonet.SignedIn
                 ? new(L.T("Sign out of Localtonet"), "Localtonet", AppServices.Localtonet.SignOut)
                 : new(L.T("Sign in with Localtonet"), "Localtonet", () => _ = HostList.Localtonet.SignInAsync()),

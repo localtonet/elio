@@ -85,6 +85,20 @@ public sealed class DeviceEntriesTests
     }
 
     [Fact]
+    public void WhenTheListIsAskedForAgain_AiToolsFromElsewhereStayAllowedOrNot()
+    {
+        HostEntry open = Build([Device(Laptop, "laptop")]).Single();
+        DeviceEntries.Customize(open, null, allowMcpCommands: true, allowMcpFiles: false, allowMcpRemote: true);
+        HostEntry closed = Build([Device(Server, "server")]).Single();
+        DeviceEntries.Customize(closed, null, allowMcpCommands: true, allowMcpFiles: false);
+
+        List<HostEntry> after = Build([Device(Laptop, "laptop"), Device(Server, "server")], Known(open, closed));
+
+        Assert.True(after.Single(e => e.Id == Laptop).AllowMcpRemote);
+        Assert.False(after.Single(e => e.Id == Server).AllowMcpRemote);
+    }
+
+    [Fact]
     public void ADeviceLocaltonetRenames_FollowsItUnlessTheUserNamedItToo()
     {
         HostEntry plain = Build([Device(Laptop, "laptop")]).Single();

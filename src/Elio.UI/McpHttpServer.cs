@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace Elio.UI;
 
@@ -18,7 +17,8 @@ namespace Elio.UI;
 /// Nothing is served without the secret the app made for it, given either as <c>Authorization: Bearer</c> or as the
 /// last part of the address, <c>/mcp/&lt;secret&gt;</c>, for tools that can be given an address but no header. A
 /// request without it is answered before its body is read. Behind the secret it is the same server as
-/// <c>elio --mcp</c>, with the same switches in Settings, the same box on each server and the same log.
+/// <c>elio --mcp</c>, with the same switches in Settings and the same log, but it reaches only the servers that are also
+/// open to AI tools from elsewhere: whether a request came through a tunnel cannot be told from here.
 /// </para>
 /// <para>
 /// It is a small HTTP/1.1 server of its own on a socket, not the system's: it has to work the same on a phone, where
@@ -68,7 +68,7 @@ public sealed class McpHttpServer : IAsyncDisposable
 
         var listener = new TcpListener(address, port);
         listener.Start();
-        var server = new McpHttpServer(listener, secret, handle ?? (Func<string, Task<byte[]?>>)McpServer.HandleAsync);
+        var server = new McpHttpServer(listener, secret, handle ?? McpServer.HandleFromElsewhereAsync);
         server._accepting = server.AcceptAsync();
         return server;
     }
@@ -251,89 +251,9 @@ public sealed class McpHttpServer : IAsyncDisposable
 
         bool keepOpen = KeepOpen(head);
         string text = Encoding.UTF8.GetString(body);
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(text);
-        }
-        catch (JsonException)
-        {
-            // The server's own answer to a message that is not JSON, sent with the status that says the request was bad.
-            await WriteJsonAsync(stream, 400, await AnswerAsync(text).ConfigureAwait(false), keepOpen, stop).ConfigureAwait(false);
-            return keepOpen;
-        }
-
-        using (document)
-        {
-            JsonElement root = document.RootElement;
-            switch (root.ValueKind)
-            {
-                case JsonValueKind.Object:
-                {
-                    byte[]? reply = await AnswerAsync(root.GetRawText()).ConfigureAwait(false);
-                    await WriteJsonAsync(stream, reply is null ? 202 : 200, reply, keepOpen, stop).ConfigureAwait(false);
-                    return keepOpen;
-                }
-
-                // A batch, which earlier versions of the protocol allowed: each message is answered, in one array.
-                case JsonValueKind.Array when root.GetArrayLength() > 0:
-                {
-                    var replies = new List<byte[]>();
-                    foreach (JsonElement message in root.EnumerateArray())
-                    {
-                        if (await AnswerAsync(message.GetRawText()).ConfigureAwait(false) is byte[] reply) replies.Add(reply);
-                    }
-
-                    if (replies.Count == 0)
-                    {
-                        await WriteJsonAsync(stream, 202, null, keepOpen, stop).ConfigureAwait(false);
-                        return keepOpen;
-                    }
-
-                    using var all = new MemoryStream();
-                    all.WriteByte((byte)'[');
-                    for (int i = 0; i < replies.Count; i++)
-                    {
-                        if (i > 0) all.WriteByte((byte)',');
-                        all.Write(replies[i]);
-                    }
-
-                    all.WriteByte((byte)']');
-                    await WriteJsonAsync(stream, 200, all.ToArray(), keepOpen, stop).ConfigureAwait(false);
-                    return keepOpen;
-                }
-
-                default:
-                    await WriteJsonAsync(stream, 400, await AnswerAsync(text).ConfigureAwait(false), keepOpen, stop).ConfigureAwait(false);
-                    return keepOpen;
-            }
-        }
-    }
-
-    // A failure inside the server must cost one answer, never the connection's task, which nobody would see fail.
-    private async Task<byte[]?> AnswerAsync(string message)
-    {
-        try
-        {
-            return await _handle(message).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            using var buffer = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(buffer))
-            {
-                writer.WriteStartObject();
-                writer.WriteString("jsonrpc", "2.0");
-                writer.WriteNull("id");
-                writer.WriteStartObject("error");
-                writer.WriteNumber("code", -32603);
-                writer.WriteString("message", "Elio could not answer: " + ex.Message);
-                writer.WriteEndObject();
-                writer.WriteEndObject();
-            }
-
-            return buffer.ToArray();
-        }
+        (int status, byte[]? reply) = await McpMessages.AnswerAsync(text, _handle).ConfigureAwait(false);
+        await WriteJsonAsync(stream, status, reply, keepOpen, stop).ConfigureAwait(false);
+        return keepOpen;
     }
 
     // Compared by their hashes, so that neither the time it takes nor the lengths say how much of a guess was right.

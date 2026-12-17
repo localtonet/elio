@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using Elio.SyncServer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Elio.Tests;
 
@@ -26,11 +28,11 @@ internal sealed class RunningSyncServer : IAsyncDisposable
     /// <summary>Where it listens, with a slash at the end: http://127.0.0.1:port/.</summary>
     public Uri Address { get; }
 
-    public static async Task<RunningSyncServer> StartAsync(Action<SyncServerOptions>? configure = null)
+    public static async Task<RunningSyncServer> StartAsync(Action<SyncServerOptions>? configure = null, string logLevel = "None", ILoggerProvider? log = null)
     {
         string folder = Path.Combine(TestData.Root, "sync-server-" + Guid.NewGuid().ToString("N"));
         WebApplication app = SyncServerApp.Build(
-            ["--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=None"],
+            ["--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=" + logLevel],
             options =>
             {
                 options.PublicUrl = "http://sync.test";
@@ -38,6 +40,7 @@ internal sealed class RunningSyncServer : IAsyncDisposable
                 options.Database = Path.Combine(folder, "sync.db");
                 configure?.Invoke(options);
             });
+        if (log is not null) app.Services.GetRequiredService<ILoggerFactory>().AddProvider(log);
         await app.StartAsync();
         return new RunningSyncServer(app, folder, new Uri(app.Urls.First().TrimEnd('/') + "/"));
     }

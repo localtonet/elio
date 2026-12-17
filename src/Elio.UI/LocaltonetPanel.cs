@@ -280,7 +280,7 @@ public sealed class LocaltonetPanel : UserControl
         DeviceEdit? edit = await _dialogs.EditDeviceAsync(device, AppServices.Vault.Get(device.Id) is not null);
         if (edit is null) return;
 
-        AppServices.Localtonet.Customize(device, edit.Name, edit.AllowMcpCommands, edit.AllowMcpFiles);
+        AppServices.Localtonet.Customize(device, edit.Name, edit.AllowMcpCommands, edit.AllowMcpFiles, edit.AllowMcpRemote);
     }
 
     private async Task EnterKeyAsync(HostEntry device)

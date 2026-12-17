@@ -137,6 +137,39 @@ public sealed class SyncServerOptions
 
     /// <summary>How many times a minute one address may try to join a shared terminal, whether or not it exists.</summary>
     public int ShareJoinsPerMinute { get; set; } = 30;
+
+    /// <summary>
+    /// Whether AI tools that run elsewhere, such as Claude on the web, may reach a connected Elio through this server.
+    /// What passes this way can be read by the server, unlike a shared terminal, so it is worth running your own.
+    /// </summary>
+    public bool McpRelay { get; set; } = true;
+
+    /// <summary>How many devices may be connected for AI tools from one address at a time.</summary>
+    public int McpDevicesPerAddress { get; set; } = 16;
+
+    /// <summary>How many devices may be connected for AI tools at a time, by everyone together.</summary>
+    public int McpMaxDevices { get; set; } = 10_000;
+
+    /// <summary>How many requests of AI tools one device may be working on at a time.</summary>
+    public int McpCallsAtOnce { get; set; } = 8;
+
+    /// <summary>How many requests of AI tools one device may be sent in a minute.</summary>
+    public int McpRequestsPerMinute { get; set; } = 120;
+
+    /// <summary>How much may pass between AI tools and one device in a minute, in bytes, both ways together.</summary>
+    public long McpBytesPerMinute { get; set; } = 16 * 1024 * 1024;
+
+    /// <summary>How many requests of AI tools may be under way at a time, for everyone together. Each may hold a few megabytes.</summary>
+    public int McpMaxCalls { get; set; } = 1000;
+
+    /// <summary>How long a device may take to answer. A little more than the ten minutes Elio gives a file to be moved.</summary>
+    public TimeSpan McpCallTimeout { get; set; } = TimeSpan.FromMinutes(11);
+
+    /// <summary>How long an answer is waited for before it turns into an event stream, for an AI tool that takes those.</summary>
+    public TimeSpan McpPlainWait { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How often a stream that is still waiting for its answer says that it is.</summary>
+    public TimeSpan McpSignOfLife { get; set; } = TimeSpan.FromSeconds(15);
 }
 
 /// <summary>Works out which account a request belongs to. Proofs are remembered for a while to spare Localtonet.</summary>
@@ -445,6 +478,7 @@ public static class SyncServerApp
     private const int PairTriesPerMinute = 10;
     private const int PairingOffersPerDay = 30;
     private const string UploadLimit = "upload";
+    private const string McpPath = "/mcp";
 
     // An upload may be megabytes, held in memory while it is read. These keep that memory bounded: so many at a
     // time from one address, so many for everyone together, and none that takes for ever to arrive.
@@ -525,9 +559,14 @@ public static class SyncServerApp
         builder.Services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => RateLimitPartition.GetFixedWindowLimiter(
-                AddressKey(context),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = RequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+
+            // The requests of AI tools are left out. Everyone who uses the same one comes from the same few addresses, so
+            // they are counted for the device they are meant for instead, by the relay.
+            limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => options.McpRelay && context.Request.Path.StartsWithSegments(McpPath)
+                ? RateLimitPartition.GetNoLimiter("mcp")
+                : RateLimitPartition.GetFixedWindowLimiter(
+                    AddressKey(context),
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = RequestsPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 
             // Fetching by a pairing code is counted the same way, found or not, so that codes cannot be tried one by one.
             limiter.AddPolicy(PairLimit, context => RateLimitPartition.GetFixedWindowLimiter(
@@ -546,8 +585,12 @@ public static class SyncServerApp
         });
 
         // The line logged for each request has the whole address in it. The address of a viewer's request ends
-        // in the room id, and that of a pairing request in the name made from the code. Neither belongs in a log.
+        // in the room id, that of a pairing request in the name made from the code, and that of an AI tool's in its
+        // secret. None of them belongs in a log.
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+
+        // Finding the endpoint for a request is logged with the whole path too, once a server is set to log everything.
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Routing", LogLevel.Information);
 
         var identities = new Identities(options, new HttpClient { Timeout = TimeSpan.FromSeconds(15) });
         var store = new VaultStore(options.Database);
@@ -696,7 +739,10 @@ public static class SyncServerApp
             : Results.NotFound());
 
         if (options.AccountsWithoutSignIn) MapPairing(app);
+
+        if (options.ShareRelay || options.McpRelay) app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = WebSocketKeepAlive });
         if (options.ShareRelay) MapShareRelay(app, options, identities);
+        if (options.McpRelay) MapMcpRelay(app, options);
 
         return app;
     }
@@ -707,7 +753,6 @@ public static class SyncServerApp
 
         // Open connections would otherwise keep the server from stopping until it lost patience.
         app.Lifetime.ApplicationStopping.Register(relay.Dispose);
-        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = WebSocketKeepAlive });
 
         // The person sharing. Rooms are counted per account, or per address for someone with no account: what is
         // shared is protected by its password either way, so the account is only there to keep the count fair.
@@ -730,5 +775,19 @@ public static class SyncServerApp
             if (!context.WebSockets.IsWebSocketRequest) context.Response.StatusCode = StatusCodes.Status400BadRequest;
             else await relay.JoinAsync(context, id);
         }).RequireRateLimiting(JoinLimit).NotFromBrowsers();
+    }
+
+    private static void MapMcpRelay(WebApplication app, SyncServerOptions options)
+    {
+        var relay = new McpRelay(options, app.Logger);
+        app.Lifetime.ApplicationStopping.Register(relay.Dispose);
+
+        // Elio, waiting to be asked. No account is needed: the address it answers under is worked out from its own key.
+        app.MapGet("/v1/mcp/host", (HttpContext context) => relay.HostAsync(context, AddressKey(context))).NotFromBrowsers();
+
+        // The AI tool. The secret is the last part of the address, for tools that can be given an address but no header,
+        // or a bearer token. Every method comes here, so that each one gets an answer that says what is wrong with it.
+        app.Map(McpPath + "/{id}", (HttpContext context, string id) => relay.CallAsync(context, id, null));
+        app.Map(McpPath + "/{id}/{secret}", (HttpContext context, string id, string secret) => relay.CallAsync(context, id, secret));
     }
 }

@@ -74,11 +74,11 @@
             <li><strong>Importing from DigitalOcean, AWS, Hetzner Cloud, Linode, Vultr, Tailscale or a Proxmox VE server (only when you run it).</strong> The token or access key you type goes to that provider only. It is kept only if you tick <strong>Remember in the vault</strong>.</li>
             <li><strong>Importing from Azure or Google Cloud (only when you run it).</strong> Elio runs your own <code>az</code> or <code>gcloud</code> tool, which uses the sign-in you gave it; Elio itself sends nothing and keeps no credentials.</li>
             <li><strong>Links and plugins.</strong> A web address you Ctrl+click opens in your browser. A plugin is a program you installed yourself and runs under its own rules; Elio never gives plugins passwords or keys.</li>
-            <li><strong>AI tools (only if you allow them).</strong> A tool started with <code>elio --mcp</code> sees the names and addresses of your servers, never passwords or keys, and can run commands only where you allowed it twice. What runs is written to <code>mcp-commands.log</code> and <code>mcp-activity.jsonl</code> in the data folder on your device.</li>
+            <li><strong>AI tools (only if you allow them).</strong> A tool started with <code>elio --mcp</code> sees the names and addresses of your servers, never passwords or keys, and can run commands only where you allowed it twice. What runs is written to <code>mcp-commands.log</code> and <code>mcp-activity.jsonl</code> in the data folder on your device. If you also let AI tools that run elsewhere, such as Claude on the web, in through a server, their messages and Elio's answers pass through <code>mcp.elio.sh</code>, or a server of your own. This part is not end-to-end encrypted: the server could read the commands, what they print and the files they read. Ours passes them on and neither stores nor logs them. Such a tool reaches only the servers where you ticked a box for it.</li>
           </ul>
 
           <h2 id="phone">On a phone</h2>
-          <p>Elio asks for the camera only to read the QR code that adds the device to sync, and keeps no picture. The app lock uses the device's own fingerprint, face or passcode check; Elio never receives that data. On Android Elio holds the permissions for internet access and the camera. On iOS it asks to use the local network so that it can reach servers on your own network.</p>
+          <p>Elio asks for the camera only to read the QR code that adds the device to sync, and keeps no picture. The app lock uses the device's own fingerprint, face or passcode check; Elio never receives that data. On Android Elio holds the permissions for internet access and the camera, and for showing a notification and running in the background, which it uses only while AI tools that run elsewhere may reach it. On iOS it asks to use the local network so that it can reach servers on your own network.</p>
 
           <h2 id="website">This website</h2>
           <p>elio.sh is a handful of static files with no cookies, no analytics and no requests to other sites. Like any web server, the host of elio.sh receives the network address and browser details of each request. Downloads are served by GitHub, under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener">its privacy statement</a>.</p>
@@ -92,7 +92,7 @@
 
           <h2 id="contact">Questions and changes</h2>
           <p>Ask on <a href="https://github.com/localtonet/elio/issues">the issue tracker</a>. Security problems go through the private route in <a href="https://github.com/localtonet/elio/blob/main/SECURITY.md">SECURITY.md</a>. When this policy changes, the change is visible in <a href="https://github.com/localtonet/elio/commits/main/web/Elio.Web/wwwroot/privacy.html">the repository's history</a>.</p>
-          <p class="updated">Last updated 17 November 2026.</p>
+          <p class="updated">Last updated 17 December 2026.</p>
         </div>
       </div>
     </section>

@@ -13,12 +13,11 @@ namespace Elio.UI;
 /// </summary>
 public static class McpHttpHost
 {
-    private const string SecretName = "mcp-http-secret";
+    private static readonly KeptSecret Kept = new("mcp-http-secret", NewSecret);
 
     private static readonly Lock Gate = new();
     private static McpHttpServer? _server;
     private static (int Port, bool Network, string Secret)? _running;
-    private static string? _unsavedSecret;
     private static bool _started;
 
     /// <summary>Why the server is not running although it is switched on, such as a port another program holds. Null otherwise.</summary>
@@ -88,27 +87,12 @@ public static class McpHttpHost
     /// The secret a request has to carry. Made the first time it is asked for with <paramref name="create"/>, and kept
     /// in the vault after that, so the address stays the same from one start to the next.
     /// </summary>
-    public static string? Secret(bool create)
-    {
-        Vault vault = AppServices.Vault;
-        if (vault.GetLocal(SecretName) is { Length: > 0 } saved) return saved;
-        if (_unsavedSecret is not null) return _unsavedSecret;
-        if (!create) return null;
-
-        string made = NewSecret();
-        vault.SetLocal(SecretName, made);
-
-        // A vault that cannot be opened keeps nothing. The secret then lasts as long as this run, and no shorter.
-        if (vault.GetLocal(SecretName) is not { Length: > 0 }) _unsavedSecret = made;
-        return made;
-    }
+    public static string? Secret(bool create) => Kept.Get(create);
 
     /// <summary>Makes a new secret, so the old address stops working at once, and moves the server to it.</summary>
     public static void RenewSecret()
     {
-        string made = NewSecret();
-        AppServices.Vault.SetLocal(SecretName, made);
-        _unsavedSecret = AppServices.Vault.GetLocal(SecretName) is { Length: > 0 } ? null : made;
+        Kept.Renew();
         Apply();
     }
 

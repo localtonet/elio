@@ -38,8 +38,10 @@ namespace Elio.Android;
 public class MainActivity : AvaloniaMainActivity
 {
     private const int ScanRequest = 4711;
+    private const int NotificationRequest = 4713;
 
     private TaskCompletionSource<string?>? _scan;
+    private static bool _askedForNotifications;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -49,6 +51,7 @@ public class MainActivity : AvaloniaMainActivity
         AppServices.LeaveApp = () => MoveTaskToBack(true);
         AppServices.SettingsChanged += KeepOutOfPictures;
         KeepOutOfPictures();
+        AppServices.SettingsChanged += FollowAiTools;
         TakeLink(Intent);
     }
 
@@ -58,6 +61,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnDestroy()
     {
         AppServices.SettingsChanged -= KeepOutOfPictures;
+        AppServices.SettingsChanged -= FollowAiTools;
         if (ReferenceEquals(Current, this)) Current = null;
         base.OnDestroy();
     }
@@ -73,7 +77,24 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         AppServices.AppCameToForeground();
+        FollowAiTools();
     }
+
+    // Keeps Elio running out of sight while AI tools may reach it from elsewhere, and only then.
+    private void FollowAiTools() => RunOnUiThread(() =>
+    {
+        bool on = AppServices.Settings.McpRelayEnabled || AppServices.Settings.McpHttpEnabled;
+
+        // The service runs without this too, but then nothing shows that it does. Android asks twice at most, and after
+        // that it answers no by itself.
+        if (on && OperatingSystem.IsAndroidVersionAtLeast(33) && CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) != Permission.Granted && !_askedForNotifications)
+        {
+            _askedForNotifications = true;
+            RequestPermissions([global::Android.Manifest.Permission.PostNotifications], NotificationRequest);
+        }
+
+        AiToolsService.Follow(this);
+    });
 
     // With the app lock on, Android is told to keep Elio out of screenshots and to show it blank in the list of
     // open apps, where a terminal would otherwise be readable by anyone who picks the phone up. Off again with the lock.
