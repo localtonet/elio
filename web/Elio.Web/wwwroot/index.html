@@ -94,7 +94,7 @@
           <a class="button" href="https://play.google.com/store/apps/details?id=sh.elio.app" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Google Play</a>
           <a class="button" href="https://github.com/localtonet/elio"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>View source</a>
         </div>
-        <p class="hero-note">Free and open source under Apache-2.0. No account, no paid tier, no telemetry.</p>
+        <p class="hero-note">Free and open source under Apache-2.0. No account, no paid tier, no telemetry. New: <a href="#ai">work on your servers from Claude or ChatGPT</a>.</p>
 
         <figure class="shot hero-shot">
           <picture>
@@ -359,7 +359,36 @@
           </div>
         </article>
 
-        <article class="feature" id="plugins">
+        <article class="feature" id="ai">
+          <div class="feature-text">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Your servers, from a chat</h3>
+            <p class="feature-lead">Ask Claude or ChatGPT on your phone to put your app live. It works on your own server, through Elio.</p>
+            <ul class="ticks">
+              <li>Say what you want in your own words. The AI tool runs the commands over SSH, reads what they print, and looks into it when something fails.</li>
+              <li>Elio connects out to a server that passes the messages along, so there is no port to open, no tunnel to set up and no account to make.</li>
+              <li><strong>Connect an AI tool</strong> has the steps ready for Claude, Claude Code, ChatGPT, Codex, Grok, Gemini CLI, Cursor and GitHub Copilot.</li>
+              <li>It is off until you turn it on, and reaches only the servers you tick. Passwords and keys are never handed over, and every command is logged.</li>
+              <li>This way is not end-to-end encrypted: the server in between could read what passes. Ours keeps none of it, and you can <a href="#self-host">run your own</a>.</li>
+              <li>It works while Elio is running. On Android that includes out of sight; on an iPhone, only while Elio is in front.</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <figure class="mock">
+              <div class="mock-panel steps" role="img" aria-label="Illustration: on a phone, you ask an AI tool to update your app on the server web-1. The tool asks Elio to run git pull and docker compose up. Elio runs it over SSH and the tool answers that the app is up.">
+                <span class="mock-tag">Illustration</span>
+                <ol aria-hidden="true">
+                  <li><span class="n">1</span><div><b>You, in the chat</b><small>Put the new version on web-1 and check that it answers.</small></div></li>
+                  <li><span class="n">2</span><div><b>The AI tool asks Elio to run</b><span class="code-chip">git pull &amp;&amp; docker compose up -d</span></div></li>
+                  <li><span class="n">3</span><div><b>Elio runs it on web-1</b><small>over SSH, if you allowed it there, and writes it to the log</small></div></li>
+                  <li><span class="n">4</span><div><b>The answer, in the chat</b><small>It is up, and the page answers.</small></div></li>
+                </ol>
+              </div>
+              <figcaption>From a sentence to a running app. The server and the command are examples.</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <article class="feature flip" id="plugins">
           <div class="feature-text">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-braces"/></svg>Plugins and AI tools</h3>
             <p class="feature-lead">Extend Elio in any language, and let your AI tools see your servers without seeing your secrets.</p>
@@ -396,7 +425,7 @@
           </div>
         </article>
 
-        <article class="feature flip" id="platforms">
+        <article class="feature" id="platforms">
           <div class="feature-text">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Languages and platforms</h3>
             <p class="feature-lead">Thirty languages, five platforms, one app.</p>
@@ -435,7 +464,7 @@
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>End to end to your devices</h3><p>Connections to Localtonet devices go end to end, and the device's key is checked against the one recorded when it was paired.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>A sign-in that cannot open a shell</h3><p>The key Elio receives from Localtonet can only list devices and prove your identity to the sync server. It can be revoked from your Localtonet account at any time.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Shells need their own approval</h3><p>Opening a shell on a device takes that device's access key, or your approval in the browser. Access keys stay in the vault on your computer and can be revoked from each device's page.</p></div></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>AI tools on a short lead</h3><p>An AI tool never receives a password or a key. It can run commands only where you allowed it twice, in Settings and on the server, and every command it runs is shown in the window and written to a log.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>AI tools on a short lead</h3><p>An AI tool never receives a password or a key. It can run commands only where you allowed it twice, in Settings and on the server, and one that connects from elsewhere only where you allowed that too. Every command it runs is shown in the window and written to a log.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>No telemetry</h3><p>Elio does not report on you. Passwords and keys are never written to logs.</p></div></li>
         </ul>
       </div>
