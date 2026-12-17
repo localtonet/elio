@@ -408,7 +408,7 @@ internal sealed class ShareRelay : IDisposable
     private sealed class Viewer(uint number, WebSocket socket, double rate)
     {
         private long _queued;
-        private int _closeStatus = (int)WebSocketCloseStatus.NormalClosure;
+        private int _closeStatus;
 
         public uint Number { get; } = number;
 
@@ -427,7 +427,8 @@ internal sealed class ShareRelay : IDisposable
 
         public long LastTraffic = Environment.TickCount64;
 
-        public WebSocketCloseStatus CloseStatus => (WebSocketCloseStatus)Volatile.Read(ref _closeStatus);
+        /// <summary>The reason given to <see cref="Finish"/>.</summary>
+        public WebSocketCloseStatus CloseStatus => Volatile.Read(ref _closeStatus) is var status and not 0 ? (WebSocketCloseStatus)status : WebSocketCloseStatus.NormalClosure;
 
         public void Touch() => Volatile.Write(ref LastTraffic, Environment.TickCount64);
 
@@ -446,10 +447,11 @@ internal sealed class ShareRelay : IDisposable
         /// <summary>Lets the viewer have what is queued, then says goodbye. The first reason given is the one sent.</summary>
         public void Finish(WebSocketCloseStatus status)
         {
-            if (!Queue.Writer.TryComplete()) return;
+            if (Interlocked.CompareExchange(ref _closeStatus, (int)status, 0) != 0) return;
 
-            Volatile.Write(ref _closeStatus, (int)status);
+            // Last: the sending side says goodbye as soon as the queue ends, and has to find the reason there.
             Gone.CancelAfter(DrainTimeout);
+            Queue.Writer.TryComplete();
         }
 
         public void EndByHost()
