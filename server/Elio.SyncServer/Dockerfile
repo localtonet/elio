@@ -14,7 +14,11 @@ RUN dotnet publish server/Elio.SyncServer/Elio.SyncServer.csproj -c Release -o /
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
-ENV ASPNETCORE_URLS=http://+:8080 Sync__Database=/data/sync.db
+# Urls and not ASPNETCORE_URLS: appsettings.json sets Urls for running outside a container, and that wins over
+# ASPNETCORE_URLS.
+ENV Urls=http://+:8080 Sync__Database=/data/sync.db
+# A new volume takes its owner from this folder, and the server does not run as root.
+RUN mkdir /data && chown app:app /data
 VOLUME /data
 USER app
 EXPOSE 8080
