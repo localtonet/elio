@@ -757,7 +757,18 @@ public sealed partial class WorkspaceView : UserControl
         AcceptServersWhenEmpty();
         titleBar.PointerPressed += (_, e) =>
         {
-            if (e.Source == titleBar && TopLevel.GetTopLevel(this) is Window window) window.BeginMoveDrag(e);
+            if (e.Source != titleBar || TopLevel.GetTopLevel(this) is not Window window) return;
+
+            // Dragging takes the mouse over until the button is let go, so a double click has to be seen here, in its second press.
+            if (e.ClickCount == 2 && e.GetCurrentPoint(titleBar).Properties.IsLeftButtonPressed)
+            {
+                if (window.WindowState is WindowState.Normal or WindowState.Maximized)
+                    window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+                e.Handled = true;
+                return;
+            }
+
+            window.BeginMoveDrag(e);
         };
 
         var stopBroadcast = new Button { Content = L.T("Stop broadcast"),Padding = new Thickness(10, 2), FontSize = ElioStyle.SmallFontSize, CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Colors.White, 0.24), Foreground = ElioColors.AccentText, Tag = "broadcast-stop" };

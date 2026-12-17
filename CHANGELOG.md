@@ -48,6 +48,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Double-clicking the empty part of the title bar did nothing. It now maximizes the window, and puts it back when it is maximized.
 - On a phone, the menu that opens when a server or a tab is held down went away again as soon as the finger moved a little or was lifted. It now stays open until something in it is tapped or the screen is tapped elsewhere.
 - On a phone, the button that closes a tab was too small to hit with a finger. It is now as tall as the tab, which is taller too, and only the tab in front has one, so a tab behind cannot be closed by a tap meant to choose it.
 - One message whose tool name was not text could end `elio --mcp`.
