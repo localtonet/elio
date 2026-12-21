@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The notice that a newer version is available comes back once a day until the version is installed. It used to be shown only once for each version, so closing or missing it meant not hearing of that version again.
+
 ## [0.2.5] - 2026-12-17
 
 ### Fixed

@@ -31,6 +31,9 @@ public static class UpdateCheck
     // the time it slept in a single long wait, which put the next question off by as long as the computer had slept.
     private static readonly TimeSpan Piece = TimeSpan.FromMinutes(20);
 
+    // How long a notice about a version is left alone before it is shown again.
+    private static readonly TimeSpan Reminder = TimeSpan.FromDays(1);
+
     private static int _started;
 
     /// <summary>Fetches what GitHub says about the latest release, as JSON. Replaced in tests.</summary>
@@ -72,9 +75,11 @@ public static class UpdateCheck
             // The setting may have been turned off since the last round.
             if (!AppServices.Settings.CheckForUpdates) return;
 
-            if (await CheckAsync() is { } release && !string.Equals(AppServices.Settings.UpdateNoticeVersion, release.Version, StringComparison.Ordinal))
+            if (await CheckAsync() is { } release
+                && NoticeIsDue(release.Version, AppServices.Settings.UpdateNoticeVersion, AppServices.Settings.UpdateNoticeAt, DateTimeOffset.UtcNow))
             {
                 AppServices.Settings.UpdateNoticeVersion = release.Version;
+                AppServices.Settings.UpdateNoticeAt = DateTimeOffset.UtcNow;
                 AppServices.SaveSettings();
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => workspace.ShowUpdateNotice(release));
             }
@@ -85,6 +90,14 @@ public static class UpdateCheck
     /// <remarks>A last check in the future is a clock that was set back since, and does not put the next one off.</remarks>
     internal static TimeSpan DueIn(DateTimeOffset? last, DateTimeOffset now) =>
         last is DateTimeOffset before && now >= before && now - before < Pause ? Pause - (now - before) : TimeSpan.Zero;
+
+    /// <summary>
+    /// Whether a newer version is to be brought up now: one not told about yet at once, and the same one again a day
+    /// after the last time, for as long as it is not installed. A notice that was closed or missed comes back that way.
+    /// </summary>
+    /// <remarks>As with <see cref="DueIn"/>, a last time in the future is a clock that was set back since.</remarks>
+    internal static bool NoticeIsDue(string version, string? told, DateTimeOffset? toldAt, DateTimeOffset now) =>
+        !string.Equals(version, told, StringComparison.Ordinal) || toldAt is not DateTimeOffset before || now < before || now - before >= Reminder;
 
     /// <summary>
     /// Asks now, whatever was asked before, and says what came of it in the window: that there is a newer version, that

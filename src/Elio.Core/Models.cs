@@ -576,8 +576,11 @@ public sealed class AppSettings : IVersionedFile
     /// <summary>When a newer version was last asked about, so that it is asked at most once every six hours.</summary>
     public DateTimeOffset? LastUpdateCheck { get; set; }
 
-    /// <summary>The newest version the user has been told about, so that the same one is not announced twice.</summary>
+    /// <summary>The newest version the user has been told about.</summary>
     public string? UpdateNoticeVersion { get; set; }
+
+    /// <summary>When the user was last told about it, so that the same version is brought up again no more than once a day.</summary>
+    public DateTimeOffset? UpdateNoticeAt { get; set; }
 
     /// <summary>Action name to key sequence, only for the shortcuts the user changed.</summary>
     public Dictionary<string, string> Shortcuts { get; set; } = [];

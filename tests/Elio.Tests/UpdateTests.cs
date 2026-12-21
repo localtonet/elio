@@ -524,6 +524,28 @@ public sealed class UpdateCheckReleaseTests
         Assert.Equal(TimeSpan.Zero, UpdateCheck.DueIn(Noon.AddDays(5), Noon));
 
     [Fact]
+    public void NoticeIsDue_AVersionNotToldAbout_IsDueAtOnce()
+    {
+        Assert.True(UpdateCheck.NoticeIsDue("1.2.0", null, null, Noon));
+        Assert.True(UpdateCheck.NoticeIsDue("1.3.0", "1.2.0", Noon, Noon));
+    }
+
+    [Fact]
+    public void NoticeIsDue_TheSameVersion_IsDueAgainADayLater()
+    {
+        Assert.False(UpdateCheck.NoticeIsDue("1.2.0", "1.2.0", Noon, Noon.AddHours(23)));
+        Assert.True(UpdateCheck.NoticeIsDue("1.2.0", "1.2.0", Noon, Noon.AddDays(1)));
+    }
+
+    [Fact]
+    public void NoticeIsDue_ToldByACopyThatDidNotWriteDownWhen_IsDue() =>
+        Assert.True(UpdateCheck.NoticeIsDue("1.2.0", "1.2.0", null, Noon));
+
+    [Fact]
+    public void NoticeIsDue_ClockSetBackSinceTheLastNotice_DoesNotPutItOff() =>
+        Assert.True(UpdateCheck.NoticeIsDue("1.2.0", "1.2.0", Noon.AddDays(5), Noon));
+
+    [Fact]
     public void CanInstall_OnlyWhereEverythingItNeedsIsThere()
     {
         string folder = Path.Combine(TestData.Root, "install-" + Guid.NewGuid().ToString("N"));
