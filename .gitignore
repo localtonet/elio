@@ -496,3 +496,6 @@ $RECYCLE.BIN/
 # Planning notes that are not part of the public project
 /internal/
 /src/Elio.Android/key.keystore
+
+# Built on a Mac and carried inside Elio; see build/macos-desktop-host.sh.
+/build/mac-host/

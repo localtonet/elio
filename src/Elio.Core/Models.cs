@@ -9,6 +9,9 @@ public enum HostKind
     Telnet,
     Serial,
     Local,
+
+    /// <summary>A Windows desktop, over the Remote Desktop Protocol.</summary>
+    Rdp,
 }
 
 public enum SerialParity
@@ -326,6 +329,36 @@ public sealed class ProxySettings
         new(System.Security.Cryptography.SHA256.HashData([.. SecretContext, .. owner.ToByteArray()]).AsSpan(0, 16));
 }
 
+/// <summary>
+/// What the Remote Desktop of an SSH server or a Localtonet device logs in with. It is kept in the vault, apart
+/// from what opens the connection to the computer.
+/// </summary>
+public sealed record DesktopLogin(string User, string Password, int Port = DesktopLogin.UsualPort)
+{
+    public const int UsualPort = 3389;
+
+    private static readonly byte[] SecretContext = "elio-desktop-secret"u8.ToArray();
+
+    /// <summary>Where the vault keeps it: an id worked out from the server's, the same on every device.</summary>
+    public static Guid SecretId(Guid host) =>
+        new(System.Security.Cryptography.SHA256.HashData([.. SecretContext, .. host.ToByteArray()]).AsSpan(0, 16));
+
+    public string Write() => $"{Port}\n{User}\n{Password}";
+
+    public static DesktopLogin? Read(string? stored) =>
+        stored?.Split('\n', 3) is [var port, var user, var password] && PortFrom(port) is int number ? new(user, password, number) : null;
+
+    /// <summary>The port as typed. Null when it is none: guessing would send the password to whatever listens there.</summary>
+    public static int? PortFrom(string typed) =>
+        int.TryParse(typed, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int port) && port is > 0 and <= 65535 ? port : null;
+
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append("User = ").Append(User).Append(", Port = ").Append(Port);
+        return true;
+    }
+}
+
 /// <summary>What an identity logs in with.</summary>
 public enum IdentityKind
 {
@@ -389,11 +422,25 @@ public sealed class IdentitySecret
 /// <summary>Everything saved about the user's servers. Passwords never go in here.</summary>
 public sealed class HostLibrary : IVersionedFile
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
-    public int SchemaVersion { get; set; } = CurrentVersion;
+    private int _read = 1;
+
+    // A version of Elio from before Remote Desktop takes an entry of a kind it does not know for a local shell, and
+    // would run its address as a command. A library that holds one therefore says it needs a newer Elio; one that
+    // holds none stays readable by the old ones.
+    public int SchemaVersion
+    {
+        get => _read > CurrentVersion ? _read : Hosts?.Exists(host => host?.Kind == HostKind.Rdp) == true ? CurrentVersion : 1;
+        set => _read = value;
+    }
+
     int IVersionedFile.SupportedVersion => CurrentVersion;
     public List<HostEntry> Hosts { get; set; } = [];
+
+    /// <summary>Remote Desktop servers in a file made to be shared, apart from <see cref="Hosts"/> for the same reason.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? Desktops { get; set; }
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 
@@ -605,6 +652,12 @@ public sealed class PaneLayout
 
     /// <summary>The pane shows the server's files rather than a terminal.</summary>
     public bool Files { get; set; }
+
+    /// <summary>The pane shows the screen of the server, a Mac, rather than a terminal.</summary>
+    public bool Screen { get; set; }
+
+    /// <summary>The pane shows the Remote Desktop of the server, reached through its SSH connection.</summary>
+    public bool Desktop { get; set; }
 
     /// <summary>The second server of a file pane that shows two servers side by side, in place of this computer.</summary>
     public Guid? OtherHostId { get; set; }

@@ -2,9 +2,9 @@
 
 <h1 align="center">Elio</h1>
 
-**A fast, free and open-source terminal and SSH client for Windows, macOS, Linux, iOS and Android.**
+**A fast, free and open-source terminal, SSH and remote desktop client for Windows, macOS, Linux, iOS and Android.**
 
-Elio is one native app on every platform. There is no Electron and no web view inside it: the terminal is drawn straight to the GPU, starts in a fraction of a second and stays responsive while a server floods it with output. Your servers, keys and snippets follow you between devices with end-to-end encrypted sync, and computers behind a router or firewall are one click away without opening a port.
+Elio is one native app on every platform. There is no Electron and no web view inside it: the terminal is drawn straight to the GPU, starts in a fraction of a second and stays responsive while a server floods it with output. Your servers, keys and snippets follow you between devices with end-to-end encrypted sync, and computers behind a router or firewall are one click away without opening a port. Beside the terminals it shows [the desktops](#remote-desktops) of Windows, Linux and Mac computers.
 
 Website: [elio.sh](https://elio.sh) · Android: [Elio on Google Play](https://play.google.com/store/apps/details?id=sh.elio.app)
 
@@ -14,7 +14,7 @@ Website: [elio.sh](https://elio.sh) · Android: [Elio on Google Play](https://pl
 
 - [Why Elio](#why-elio)
 - [Getting started](#getting-started)
-- [Features](#features): [Terminal](#terminal) · [Connections](#connections) · [Servers](#servers) · [Many servers at once](#many-servers-at-once) · [Files](#files) · [Sharing a terminal](#sharing-a-terminal) · [Sync](#sync) · [Localtonet](#localtonet-optional) · [AI tools](#for-ai-tools) · [Plugins](#plugins) · [Languages](#languages) · [On a phone](#on-a-phone)
+- [Features](#features): [Terminal](#terminal) · [Connections](#connections) · [Remote desktops](#remote-desktops) · [Servers](#servers) · [Many servers at once](#many-servers-at-once) · [Files](#files) · [Sharing a terminal](#sharing-a-terminal) · [Sync](#sync) · [Localtonet](#localtonet-optional) · [AI tools](#for-ai-tools) · [Plugins](#plugins) · [Languages](#languages) · [On a phone](#on-a-phone)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Security](#security)
 - [Privacy](#privacy)
@@ -173,6 +173,31 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, except for
 
 **When a link drops.** With **Reconnect automatically if the connection drops** Elio retries on its own. When a connection will not come up, **Diagnose connection** checks it step by step (name lookup, the TCP connection, the SSH banner) and says where it stops.
 
+### Remote desktops
+
+A computer's desktop opens in a pane, next to your terminals: split it, keep it in a tab, save it in a workspace.
+
+![A Linux desktop open in an Elio tab: the server list on the left, and a GNOME desktop with its file manager in the pane](docs/screenshots/desktop-linux-dark.webp)
+
+**Through SSH, with no port to open.** Right-click a server you reach by SSH, or one of your [Localtonet](#localtonet-optional) devices, and choose what to open. The desktop's traffic goes inside the SSH connection, so its port never needs to be open to the network.
+
+| On the other computer | Choose | It needs |
+| --- | --- | --- |
+| Windows | **Open remote desktop** | Remote Desktop turned on under Settings > System > Remote Desktop. Windows Home does not have it. |
+| Linux | **Open remote desktop** | [xrdp](https://github.com/neutrinolabs/xrdp) and a desktop such as GNOME or Xfce. |
+| Mac | **Open Mac screen** | macOS 13 or newer, someone logged in on its screen, and once, your permission there. |
+
+- **The login** is that of the computer itself, asked for the first time and kept in the vault. **Open remote desktop as…** shows it again, with the port, to sign in as someone else.
+- **Clipboard and sound** go along: text copied on one computer is pasted on the other.
+- **Windows' own client.** On Windows, **Open with Windows Remote Desktop** builds the same way through SSH and hands the picture to Windows' Remote Desktop, in a window of its own. Elio's own view does not take video yet, so use this where much moves on the screen. Closing the pane in Elio ends the connection.
+- **On Linux**, install xrdp and start it (`sudo systemctl enable --now xrdp`; on Fedora, RHEL and their relatives also install `xrdp-selinux`). Since Elio comes through SSH, xrdp can listen on the computer alone: `port=tcp://127.0.0.1:3389` in `/etc/xrdp/xrdp.ini`. The screen sharing built into GNOME and KDE is not supported.
+
+**Remote Desktop servers.** A server of type **RDP** is one Elio connects to directly: Network Level Authentication, the server's certificate remembered on first use, a desktop that follows the size of the pane, and on Windows a folder of yours the remote desktop can see.
+
+**A Mac's screen.** Elio sends a small helper to the Mac over SSH and starts it in the session on the Mac's screen; there is nothing to install by hand. The picture comes as H.264 video, the helper listens on the Mac alone behind a one-time token, and it ends with the connection. The first time, turn on **Elio Desktop Host** on the Mac under System Settings > Privacy & Security, both for Screen & System Audio Recording and for Accessibility. Alt is Command and the Windows key is Option. Text is copied both ways; files copied on your computer are sent when you paste them with Command+V (Alt+V), and files dropped on the pane go to the Mac's desktop. A Mac's screen can be opened from Elio on Windows only, so far.
+
+Elio connects over TCP. On a slow or distant line the picture lags, and the line's upload speed at the other end counts for the most.
+
 ### Servers
 
 - A server library with nested groups, tags and search. Right-click a group to add a group inside it, edit it, open all of its servers or run a command on them.
@@ -258,7 +283,7 @@ To turn it on, open **Sync** from the sidebar or the palette. The window asks on
 
 [Localtonet](https://localtonet.com) reaches computers behind a router or firewall without opening a port. Elio does everything else on this page without it; signing in only adds your Localtonet devices to the sidebar.
 
-- Run `localtonet --terminal enable` on a computer, press **Sign in with Localtonet** in the sidebar, and approve in the browser after checking that both show the same code. The computer appears in the list with its online state, and connects like any other server, files included.
+- Run `localtonet --terminal enable` on a computer, press **Sign in with Localtonet** in the sidebar, and approve in the browser after checking that both show the same code. The computer appears in the list with its online state, and connects like any other server, files and [its desktop](#remote-desktops) included.
 - **Several accounts** can be signed in at once (**Add another Localtonet account**).
 - **Access keys.** Opening a shell on a device takes your approval in the browser each time, or that device's access key. **Get access keys for all devices…** asks Localtonet for a key for every device in one approved step, for one, two, five or ten years, and keeps them in the vault, so connecting no longer asks. A device added later has no key yet: after you approve a connection to it, Elio offers to get the keys. A key can also be entered or deleted for a single device from its right-click menu.
 - **Edit** in a device's right-click menu gives it a name of your own and decides whether AI tools may run commands on it (see below). Both are kept on this computer only: Localtonet is not told, and still knows the device by its own name, which is what connecting asks for. Clearing the name goes back to Localtonet's.
@@ -339,6 +364,7 @@ The same app runs on Android ([Google Play](https://play.google.com/store/apps/d
 
 - **Files.** On a screen too narrow for two lists side by side, the file screen puts them one above the other, each with the whole width. Everything in the right-click menu is reached by pressing and holding, and the built-in editor, which is the only editor a phone has, brings up a row of the keys code needs above the keyboard.
 - **App lock.** **Lock Elio with this device's fingerprint, face or passcode** in Settings asks for it when the app is opened and when it comes back from the background. On Android a locked Elio is also kept out of screenshots and shown blank in the list of recent apps.
+- **Remote desktops.** On Android a finger moves and clicks the pointer, a touchpad can be opened under the desktop, and a row of keys adds Ctrl, Alt and the rest.
 - **Scan to sync.** **Scan QR code** in the Sync window reads the code another device shows under **Add another device**, and the phone's own camera app opens the same link.
 
 ## Keyboard shortcuts
@@ -385,6 +411,7 @@ A few keys belong to the terminal itself: the right arrow accepts a suggestion a
 - Sync is end to end encrypted. The server cannot read what it stores, and without the password or the recovery key nobody can.
 - A shared terminal is encrypted with a key made from its password. The relay in between sees only ciphertext.
 - A server's key is pinned on first use. If it ever changes, Elio stops and asks before sending anything.
+- A remote desktop opened through SSH travels inside that connection, after the server's key was checked. A directly reached Remote Desktop server's certificate is pinned on first use, like a host key. The helper for a Mac's screen listens on the Mac's loopback only and needs a token written over SSH.
 - Connections to Localtonet devices go end to end, and the device's key is checked against the one recorded when it was paired.
 - The key Elio receives from Localtonet can only list devices and prove your identity to the sync server. It cannot open a shell, and it can be revoked from your Localtonet account at any time.
 - Opening a shell on a device takes that device's access key, or your approval in the browser. Elio can fetch an access key for every device in one go, for as long as you choose, and that request too has to be approved in the browser with your second factor. The keys stay in the vault on your computer and can be revoked from each device's page.
@@ -456,6 +483,8 @@ dotnet build Elio.sln
 
 The tests need no workloads and touch neither the network nor your own Elio data; run them with `dotnet test tests/Elio.Tests`.
 
+**The helper for a Mac's screen** is built on a Mac and then carried inside Elio. Without it, a build simply has no **Open Mac screen**. On a Mac with Xcode's command line tools run `sh build/macos-desktop-host.sh out`, put `out/elio-desktop-host.zip` in `build/mac-host/`, and build Elio for Windows. Set `MACOS_SIGN_IDENTITY` to a certificate of yours, or macOS asks for its permissions again after every change.
+
 A single file that runs without .NET installed, with the terminal engine inside it (`win-x64`, `win-arm64`, `linux-x64` or `linux-arm64`):
 
 ```bash
@@ -495,7 +524,7 @@ On Windows this needs the Visual Studio C++ build tools.
 
 ### Releases
 
-Pushing a tag such as `v1.2.3` runs `.github/workflows/release.yml`, which rebuilds libghostty-vt from source, builds Elio for Windows (x64 and ARM64), Linux (x64 and arm64, each as a tar.gz, a .deb and an AppImage), macOS (Apple silicon and Intel, as `Elio.app`) and Android, and publishes them on the releases page with a `SHA256SUMS` file. A tag with a hyphen, such as `v1.2.3-beta.1`, becomes a pre-release. The Android package is signed with the key in the repository's `ANDROID_KEYSTORE_*` secrets, which the workflow file describes. When the `IOS_*` and `APP_STORE_CONNECT_*` secrets that the workflow file lists are set, the iPhone and iPad app is also signed and sent to TestFlight; without them that step is skipped.
+Pushing a tag such as `v1.2.3` runs `.github/workflows/release.yml`, which rebuilds libghostty-vt from source, builds Elio for Windows (x64 and ARM64), Linux (x64 and arm64, each as a tar.gz, a .deb and an AppImage), macOS (Apple silicon and Intel, as `Elio.app`) and Android, and publishes them on the releases page with a `SHA256SUMS` file. The Windows builds carry the helper for a Mac's screen, built first on a Mac and signed with the `MACOS_*` certificate. A tag with a hyphen, such as `v1.2.3-beta.1`, becomes a pre-release. The Android package is signed with the key in the repository's `ANDROID_KEYSTORE_*` secrets, which the workflow file describes. When the `IOS_*` and `APP_STORE_CONNECT_*` secrets that the workflow file lists are set, the iPhone and iPad app is also signed and sent to TestFlight; without them that step is skipped.
 
 **Updates from inside the app.** A release that copies of Elio can install themselves from also carries `update.json` and `update.json.sig`. The workflow writes them with `build/update-manifest.sh` and signs them with the private key in the repository secret `UPDATE_SIGNING_KEY`; the matching public key is in `src/Elio.Core/update-keys.txt`, built into every copy. Make the key pair once with `sh build/update-key.sh <where to write the private key>`, put the private key in the secret, keep a copy somewhere safe, and commit the public key. Without the secret a release is still published, and copies of Elio only announce it. Only the Windows zips, the macOS zips and the Linux tar.gz files are installed from, each copy from the one built for its own system and processor, so a copy on Windows on ARM takes the ARM64 zip and never the x64 one. A .deb, which belongs to the package manager, an AppImage and the Android package are not installed from: copies installed that way only announce a release. A pre-release is announced to nobody and installed by nobody.
 
@@ -571,6 +600,8 @@ Publishing it is described in [web/README.md](web/README.md).
 | `src/Elio.Terminal` | The engine binding, terminal sessions and Zmodem |
 | `src/Elio.Connections` | SSH, SFTP, the transfer queue, local shells, Telnet and serial ports |
 | `src/Elio.Core` | The server library, vault, settings and translations |
+| `src/Elio.Rdp` | Remote Desktop sessions, over IronRDP |
+| `src/Elio.MacHost` | The helper that shows a Mac's screen, in Swift |
 | `src/Elio.Localtonet` | Localtonet sign-in, the device list and connections to devices |
 | `src/Elio.Sync` | The end-to-end encrypted sync client |
 | `src/Elio.UI` | The interface, shared by every platform |

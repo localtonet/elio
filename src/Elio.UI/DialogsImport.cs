@@ -23,7 +23,7 @@ public sealed partial class DialogHost
     /// <param name="offerRemember">Whether there is a vault to keep them in.</param>
     /// <param name="remembered">Whether what the boxes hold came from the vault, so the box that keeps them starts ticked.</param>
     /// <returns>What was entered, or null if cancelled.</returns>
-    public Task<CredentialAnswer?> AskCredentialsAsync(string title, string note, IReadOnlyList<CredentialField> fields, bool offerRemember, bool remembered) => Enqueue<CredentialAnswer?>(null, result =>
+    public Task<CredentialAnswer?> AskCredentialsAsync(string title, string note, IReadOnlyList<CredentialField> fields, bool offerRemember, bool remembered, string? confirm = null) => Enqueue<CredentialAnswer?>(null, result =>
     {
         var body = new StackPanel { Spacing = 12, Children = { Paragraph(note) } };
         var inputs = new List<TextBox>();
@@ -39,7 +39,7 @@ public sealed partial class DialogHost
         remember.IsVisible = offerRemember;
         body.Children.Add(remember);
 
-        Button ok = MakeButton(L.T("Import"), primary: true);
+        Button ok = MakeButton(confirm ?? L.T("Import"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
         void Submit()

@@ -481,13 +481,17 @@ public sealed partial class DialogHost : Panel
         Button save = MakeButton(L.T("Save"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell") }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
+        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP" }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
 
         SerialSettings line = existing?.Serial ?? new SerialSettings();
         int[] dataBitChoices = [5, 6, 7, 8];
         ComboBox Choice(string[] items, int selected, string tag) => new() { ItemsSource = items, SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = tag };
         TextBox baud = Input(line.BaudRate.ToString(), tag: "baud");
-        TextBox folder = Input(existing?.Directory, tag: "folder");
+        TextBox folder = Input(existing?.Kind == HostKind.Rdp ? null : existing?.Directory, tag: "folder");
+
+        // A box of its own, so that the starting folder of a shell is never taken for a folder to share.
+        TextBox shared = Input(existing?.Kind == HostKind.Rdp ? existing.Directory : null, tag: "shared-folder");
+        Control sharedField = Field(L.T("Folder the remote desktop can see (empty for none)"), shared);
         TextBox variables = MultiLine(existing is null ? null : string.Join('\n', existing.Environment.Select(v => $"{v.Key}={v.Value}")), "environment");
         var local = new StackPanel
         {
@@ -593,7 +597,8 @@ public sealed partial class DialogHost : Panel
         {
             var chosen = (HostKind)kind.SelectedIndex;
             bool ssh = chosen == HostKind.Ssh;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet;
+            bool rdp = chosen == HostKind.Rdp;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp;
             string host = address.Text?.Trim() ?? string.Empty;
             string account = user.Text?.Trim() ?? string.Empty;
             int number = 0;
@@ -601,11 +606,12 @@ public sealed partial class DialogHost : Panel
             // A user name or a port left empty is fine where the identity or the group supplies one.
             ResolvedHost inherited = Inherited(withIdentity: true);
             bool portGiven = !string.IsNullOrWhiteSpace(port.Text);
-            if (host.Length == 0 || (ssh && account.Length == 0 && inherited.User.Length == 0) || (network && portGiven && (!int.TryParse(port.Text, out number) || number is < 1 or > 65535)))
+            if (host.Length == 0 || (ssh && account.Length == 0 && inherited.User.Length == 0) || (rdp && account.Length == 0) || (network && portGiven && (!int.TryParse(port.Text, out number) || number is < 1 or > 65535)))
             {
                 Fail(chosen switch
                 {
                     HostKind.Ssh => L.T("An address, a user name and a valid port are required."),
+                    HostKind.Rdp => L.T("An address, a user name and a valid port are required."),
                     HostKind.Telnet => L.T("An address and a valid port are required."),
                     HostKind.Serial => L.T("A port name is required."),
                     _ => L.T("A command to run is required."),
@@ -615,7 +621,7 @@ public sealed partial class DialogHost : Panel
 
             // Zero is "the group's port", and is only saved where a group really has one to give. Everywhere
             // else the usual port is written out, as it always was.
-            if (network && !portGiven) number = !ssh ? 23 : inherited.PortFrom is null ? ConnectionResolver.DefaultSshPort : 0;
+            if (network && !portGiven) number = rdp ? 3389 : !ssh ? 23 : inherited.PortFrom is null ? ConnectionResolver.DefaultSshPort : 0;
 
             ProxySettings? through = null;
             if (ssh && !proxy.TryRead(out through, out string proxyProblem))
@@ -644,6 +650,13 @@ public sealed partial class DialogHost : Panel
                     LfToCrLf = lineFeeds.IsChecked == true,
                     HexDump = hexDump.IsChecked == true,
                 };
+            }
+
+            string sharing = rdp ? shared.Text?.Trim() ?? string.Empty : string.Empty;
+            if (OperatingSystem.IsWindows() && sharing.Length > 0 && !System.IO.Directory.Exists(sharing))
+            {
+                Fail(L.T("That folder does not exist."), inAdvanced: false);
+                return;
             }
 
             var environment = new Dictionary<string, string>();
@@ -700,7 +713,7 @@ public sealed partial class DialogHost : Panel
                 Name = string.IsNullOrWhiteSpace(name.Text) ? host : name.Text.Trim(),
                 Address = host,
                 Port = network ? number : 0,
-                User = ssh ? account : string.Empty,
+                User = ssh || rdp ? account : string.Empty,
                 KeyPath = !ssh || string.IsNullOrWhiteSpace(key.Text) ? null : key.Text.Trim(),
                 IdentityId = ssh && identity.SelectedIndex > 0 ? identities[identity.SelectedIndex - 1].Id : null,
                 GroupId = group.SelectedIndex >= 0 ? groups[group.SelectedIndex].Id : null,
@@ -715,13 +728,13 @@ public sealed partial class DialogHost : Panel
                 Proxy = through,
 
                 // A shell that was closed has nothing to come back to.
-                AutoReconnect = chosen != HostKind.Local && reconnect.IsChecked == true,
+                AutoReconnect = chosen is not (HostKind.Local or HostKind.Rdp) && reconnect.IsChecked == true,
                 JumpHosts = jumpIds,
                 Forwards = parsedForwards,
                 LoginScript = string.IsNullOrWhiteSpace(script.Text) ? null : script.Text.Trim(),
                 RemoteCommand = !ssh || string.IsNullOrWhiteSpace(remote.Text) ? null : remote.Text.Trim(),
                 Serial = serialSettings,
-                Directory = chosen != HostKind.Local || string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(),
+                Directory = rdp ? (sharing.Length == 0 ? null : sharing) : chosen != HostKind.Local || string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(),
                 Environment = environment,
                 LogOutput = logOutput.IsChecked == true,
                 RecordSessions = recordSessions.IsChecked == true,
@@ -782,10 +795,11 @@ public sealed partial class DialogHost : Panel
             bool own = identity.SelectedIndex > 0;
 
             // An identity stands in for the key file and the password, and for the user name when it has one.
-            userField.IsVisible = ssh && !(own && identities[identity.SelectedIndex - 1].User.Length > 0);
+            bool rdp = (HostKind)kind.SelectedIndex == HostKind.Rdp;
+            userField.IsVisible = rdp || (ssh && !(own && identities[identity.SelectedIndex - 1].User.Length > 0));
             keyField.IsVisible = ssh && !own;
-            user.PlaceholderText = applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
-            port.PlaceholderText = ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
+            user.PlaceholderText = rdp ? "DOMAIN\\user" : applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
+            port.PlaceholderText = rdp ? "3389" : ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
             jumps.PlaceholderText = applies.JumpHosts.Count == 0 ? null : FromGroup(JumpHostNames(applies.JumpHosts, allHosts), applies.JumpHostsFrom);
             agent.ShowInherited(fromGroup.AgentFrom);
             mosh.ShowInherited(fromGroup.MoshFrom);
@@ -811,7 +825,12 @@ public sealed partial class DialogHost : Panel
         {
             var chosen = (HostKind)kind.SelectedIndex;
             bool ssh = chosen == HostKind.Ssh;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet;
+            bool rdp = chosen == HostKind.Rdp;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp;
+
+            // Nothing under Advanced means anything to a desktop yet.
+            toggleAdvanced.IsVisible = !rdp;
+            if (rdp) advanced.IsVisible = false;
 
             IReadOnlyList<string> ports = chosen == HostKind.Serial ? SerialTransport.PortNames() : [];
             ((TextBlock)addressField.Children[0]).Text = chosen switch
@@ -824,13 +843,15 @@ public sealed partial class DialogHost : Panel
             portField.IsVisible = network;
             identityField.IsVisible = ssh;
             serial.IsVisible = chosen == HostKind.Serial;
+            sharedField.IsVisible = rdp && OperatingSystem.IsWindows();
             local.IsVisible = chosen == HostKind.Local;
             agent.Box.IsVisible = forwardAgent.IsVisible = mcpCommands.IsVisible = mcpFiles.IsVisible = forwardX11.IsVisible = mosh.Box.IsVisible = jumpsField.IsVisible = forwardsField.IsVisible = remoteField.IsVisible = proxy.View.IsVisible = ssh;
             reconnect.IsVisible = chosen != HostKind.Local;
 
             // Follows the kind only while the port is still the other kind's usual one.
-            if (chosen == HostKind.Telnet && port.Text == "22") port.Text = "23";
-            else if (ssh && port.Text == "23") port.Text = "22";
+            if (chosen == HostKind.Telnet && port.Text is "22" or "3389") port.Text = "23";
+            else if (ssh && port.Text is "23" or "3389") port.Text = "22";
+            else if (rdp && port.Text is "22" or "23") port.Text = "3389";
 
             // The user name and key fields are shown or hidden there, by the kind and by the identity together.
             ShowInherited();
@@ -859,6 +880,7 @@ public sealed partial class DialogHost : Panel
                         keyField,
                         serial,
                         local,
+                        sharedField,
                         Field(L.T("Group"), group),
                         Field(L.T("Tags (separated by commas)"), tags),
                         toggleAdvanced,

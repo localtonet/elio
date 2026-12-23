@@ -23,6 +23,7 @@ public class Application(nint javaReference, JniHandleOwnership transfer) : Aval
         // constructor above, for the reason given there.
         AppServices.Authenticate = DeviceCheck.AuthenticateAsync;
         AppServices.KeepAwake = AiToolsService.KeepAwake;
+        RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
         base.OnCreate();
         Log.Info(LogTag, AppServices.Vault.IsAvailable ? "The vault is kept by the device's key store." : "The vault could not be set up; secrets last for this run only.");
     }

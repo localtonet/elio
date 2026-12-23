@@ -10,10 +10,13 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.iOS" />
+    <!-- Asked for here by name: what links the library into the app comes only to a project that does. -->
+    <PackageReference Include="Devolutions.IronRdp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Elio.UI\Elio.UI.csproj" />
     <ProjectReference Include="..\Elio.Core\Elio.Core.csproj" />
+    <ProjectReference Include="..\Elio.Rdp\Elio.Rdp.csproj" />
   </ItemGroup>
   <!--
     The terminal engine, built on a Mac by "sh build/native-apple.sh ios". An iPhone app cannot load a library

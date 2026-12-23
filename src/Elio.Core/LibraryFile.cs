@@ -12,9 +12,21 @@ public static class LibraryFile
     public const string Extension = ".elio.json";
 
     // Written list by list, so that nothing added to the library later ends up in a file without anyone deciding it should.
-    public static string Write(HostLibrary library) => JsonSerializer.Serialize(
-        new HostLibrary { Hosts = library.Hosts, Groups = library.Groups, Snippets = library.Snippets, Identities = library.Identities },
-        CoreJsonContext.Default.HostLibrary);
+    public static string Write(HostLibrary library)
+    {
+        // Older versions read such a file without looking at its version, so Remote Desktop goes where they do not look.
+        List<HostEntry> desktops = library.Hosts.Where(host => host.Kind == HostKind.Rdp).ToList();
+        return JsonSerializer.Serialize(
+            new HostLibrary
+            {
+                Hosts = desktops.Count == 0 ? library.Hosts : library.Hosts.Where(host => host.Kind != HostKind.Rdp).ToList(),
+                Desktops = desktops.Count == 0 ? null : desktops,
+                Groups = library.Groups,
+                Snippets = library.Snippets,
+                Identities = library.Identities,
+            },
+            CoreJsonContext.Default.HostLibrary);
+    }
 
     /// <summary>Reads such a file. Null if the text is not one.</summary>
     public static HostLibrary? Read(string text)
@@ -23,6 +35,9 @@ public static class LibraryFile
         {
             HostLibrary? library = JsonSerializer.Deserialize(text, CoreJsonContext.Default.HostLibrary);
             if (library is not { Hosts: not null, Groups: not null, Snippets: not null }) return null;
+
+            library.Hosts.AddRange(library.Desktops ?? []);
+            library.Desktops = null;
 
             // The file may have been written by anyone, and JSON can say null where the code expects a list.
             library.Hosts.RemoveAll(host => host is null);
@@ -66,7 +81,8 @@ public static class LibraryFile
 
     /// <summary>
     /// Whether an entry does more than connect: it starts a program on this computer, runs something on the
-    /// server, hands the server the SSH agent, lets AI tools run commands or move files, or opens a port to other computers.
+    /// server, hands the server the SSH agent, lets AI tools run commands or move files, opens a port to other computers,
+    /// or shows a Remote Desktop server a folder of this computer.
     /// A file from someone else can carry these, so they are asked about before it is taken in.
     /// </summary>
     public static bool ActsOnItsOwn(HostEntry host) =>
@@ -78,6 +94,7 @@ public static class LibraryFile
         || host.AllowMcpFiles
         || host.AllowMcpRemote
         || host.Proxy is { Kind: ProxyKind.Command }
+        || (host.Kind == HostKind.Rdp && !string.IsNullOrWhiteSpace(host.Directory))
         || host.Forwards.Any(OpensToOthers);
 
     /// <summary>
@@ -110,6 +127,7 @@ public static class LibraryFile
             host.AllowMcpCommands = false;
             host.AllowMcpFiles = false;
             host.AllowMcpRemote = false;
+            if (host.Kind == HostKind.Rdp) host.Directory = null;
             if (host.Proxy is { Kind: ProxyKind.Command }) host.Proxy = null;
             host.Forwards.RemoveAll(OpensToOthers);
         }

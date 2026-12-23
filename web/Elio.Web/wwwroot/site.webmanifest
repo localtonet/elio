@@ -1,7 +1,7 @@
 {
   "name": "Elio",
   "short_name": "Elio",
-  "description": "A fast, free and open-source terminal and SSH client.",
+  "description": "A fast, free and open-source terminal, SSH and remote desktop client.",
   "start_url": "./",
   "scope": "./",
   "display": "browser",

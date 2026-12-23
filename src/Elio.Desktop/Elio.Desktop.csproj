@@ -32,13 +32,22 @@
     Elio.Terminal ships ghostty-vt under runtimes/<rid>/native for every platform it was built for. A publish
     for one runtime keeps only that runtime's library and puts it beside the exe, where a single-file bundle
     picks it up and the loader finds it after extraction. Marking it as a native asset is what lets the bundle
-    take a library that is not a .dll.
+    take a library that is not a .dll. The Remote Desktop library goes the same way: its package hands over the
+    builds for both x64 and ARM64, whichever one is being published.
   -->
   <Target Name="ElioTidyPublish" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' != ''">
     <ItemGroup>
       <_ElioGhostty Include="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'ghostty-vt' or '%(Filename)' == 'libghostty-vt'" />
       <ResolvedFileToPublish Remove="@(_ElioGhostty)" />
       <ResolvedFileToPublish Include="@(_ElioGhostty)" Condition="$([System.String]::Copy('%(RelativePath)').Replace('\', '/').Contains('runtimes/$(RuntimeIdentifier)/native/'))" RelativePath="%(Filename)%(Extension)" AssetType="native" />
+    </ItemGroup>
+    <ItemGroup>
+      <_ElioRdp Include="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'DevolutionsIronRdp' or '%(Filename)' == 'libDevolutionsIronRdp'" />
+      <ResolvedFileToPublish Remove="@(_ElioRdp)" />
+      <!-- Told apart by where each file comes from: on a Mac it is listed by its bare name. -->
+      <_ElioRdpOwn Include="@(_ElioRdp)" Condition="$([System.String]::Copy('%(FullPath)').Replace('\', '/').Contains('runtimes/$(RuntimeIdentifier)/native/'))" />
+      <_ElioRdpOnce Include="@(_ElioRdpOwn->Distinct())" />
+      <ResolvedFileToPublish Include="@(_ElioRdpOnce)" RelativePath="%(Filename)%(Extension)" AssetType="native" />
     </ItemGroup>
     <ItemGroup Condition="'$(PublishSingleFile)' == 'true'">
       <_ElioSymbols Include="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
@@ -51,6 +60,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Elio.UI\Elio.UI.csproj" />
     <ProjectReference Include="..\Elio.Connections\Elio.Connections.csproj" />
+    <ProjectReference Include="..\Elio.Rdp\Elio.Rdp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Elio.Tests" />

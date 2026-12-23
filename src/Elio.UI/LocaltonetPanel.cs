@@ -22,6 +22,16 @@ public sealed class LocaltonetPanel : UserControl
 
     public event Action<HostEntry>? FilesRequested;
 
+    /// <summary>The user wants the Remote Desktop of this device.</summary>
+    public event Action<HostEntry>? DesktopRequested;
+
+    /// <summary>The same, asking which user to open it with.</summary>
+    public event Action<HostEntry>? DesktopAsRequested;
+
+    public event Action<HostEntry>? WindowsRemoteRequested;
+
+    public event Action<HostEntry>? ScreenRequested;
+
     /// <summary>The user wants this device's files beside those of another server, yet to be picked.</summary>
     public event Action<HostEntry>? FilesWithAnotherRequested;
 
@@ -250,24 +260,44 @@ public sealed class LocaltonetPanel : UserControl
             return item;
         }
 
-        row.ContextMenu = new ContextMenu
+        var menu = new List<MenuItem>
         {
-            ItemsSource = new[]
+            Item(L.T("Connect"), () => ConnectRequested?.Invoke(device)),
+            Item(L.T("Open files"), () => FilesRequested?.Invoke(device)),
+            Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(device)),
+            Item(L.T("Edit"), () => _ = EditAsync(device)),
+            Item(L.T("Enter access key…"), () => _ = EnterKeyAsync(device)),
+            Item(L.T("Delete access key"), () =>
             {
-                Item(L.T("Connect"), () => ConnectRequested?.Invoke(device)),
-                Item(L.T("Open files"), () => FilesRequested?.Invoke(device)),
-                Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(device)),
-                Item(L.T("Edit"), () => _ = EditAsync(device)),
-                Item(L.T("Enter access key…"), () => _ = EnterKeyAsync(device)),
-                Item(L.T("Delete access key"), () =>
-                {
-                    AppServices.Vault.Remove(device.Id);
-                    Show();
-                }),
-            },
+                AppServices.Vault.Remove(device.Id);
+                Show();
+            }),
         };
+
+        // Windows has a Remote Desktop of its own and Linux can have one. A Mac's screen is reached another way.
+        if (details?.Os is { Length: > 0 } os)
+        {
+            if (IsMac(os))
+            {
+                if (WorkspaceView.MacScreenAvailable) menu.Insert(1, Item(L.T("Open Mac screen"), () => ScreenRequested?.Invoke(device)));
+            }
+            else
+            {
+                if (OperatingSystem.IsWindows()) menu.Insert(1, Item(L.T("Open with Windows Remote Desktop"), () => WindowsRemoteRequested?.Invoke(device)));
+                if (RdpSupport.Connector is not null)
+                {
+                    menu.Insert(1, Item(L.T("Open remote desktop"), () => DesktopRequested?.Invoke(device)));
+                    menu.Insert(2, Item(L.T("Open remote desktop as…"), () => DesktopAsRequested?.Invoke(device)));
+                }
+            }
+        }
+
+        row.ContextMenu = new ContextMenu { ItemsSource = menu };
         return row;
     }
+
+    private static bool IsMac(string os) =>
+        os.Contains("Darwin", StringComparison.OrdinalIgnoreCase) || os.Contains("macOS", StringComparison.OrdinalIgnoreCase) || os.Contains("Mac OS", StringComparison.OrdinalIgnoreCase);
 
     private static Control Docked(Control control)
     {

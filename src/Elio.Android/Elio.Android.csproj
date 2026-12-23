@@ -19,6 +19,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Elio.UI\Elio.UI.csproj" />
     <ProjectReference Include="..\Elio.Connections\Elio.Connections.csproj" />
+    <ProjectReference Include="..\Elio.Rdp\Elio.Rdp.csproj" />
   </ItemGroup>
   <!-- Built by build/native.sh. -->
   <ItemGroup>

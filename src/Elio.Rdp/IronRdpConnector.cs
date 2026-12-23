@@ -1,0 +1,184 @@
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Devolutions.IronRdp;
+using Elio.Core;
+
+namespace Elio.Rdp;
+
+/// <summary>Connects with IronRDP.</summary>
+/// <remarks>
+/// The library has a one-call <c>Connection.Connect</c>, which accepts whatever certificate it is shown. The steps
+/// are taken one by one here instead, so that the certificate is checked before the password goes anywhere.
+/// </remarks>
+public sealed class IronRdpConnector : IRdpConnector
+{
+    public async Task<IRdpSession> ConnectAsync(RdpTarget target, Func<string, Task<bool>> trust, CancellationToken cancellation)
+    {
+        // Before anything is waited for, while still on the thread the caller came on.
+        SharedClipboard? clipboard = target.Clipboard ? SharedClipboard.Create() : null;
+        NativeAudio? audio = null;
+        var client = new TcpClient { NoDelay = true };
+        try
+        {
+            await client.ConnectAsync(target.Host, target.Port, cancellation);
+            audio = target.Sound ? Speakers() : null;
+            string? shared = OperatingSystem.IsWindows() && Directory.Exists(target.SharedFolder) ? target.SharedFolder : null;
+            var connector = ClientConnector.New(Configure(target, audio is not null, shared), client.Client.LocalEndPoint!.ToString()!);
+            connector.WithDynamicChannelDisplayControl();
+            if (audio is not null) connector.WithNativeAudio(audio);
+            clipboard?.Attach(connector);
+
+            var plain = new Framed<NetworkStream>(client.GetStream());
+            var buffer = WriteBuf.New();
+            try
+            {
+                while (!connector.ShouldPerformSecurityUpgrade()) await Connection.SingleSequenceStep(connector, buffer, plain, cancellation);
+            }
+            catch (Exception ex) when (ex is not (IronRdpException or OperationCanceledException or OutOfMemoryException))
+            {
+                // What the server answered and was not liked comes from the library. Anything else is no answer at all.
+                throw new RdpNoAnswerException(ex);
+            }
+
+            byte[]? certificate = null;
+            byte[]? publicKey = null;
+
+            // Every certificate passes the handshake, since a Remote Desktop server usually signs its own. What
+            // was shown is judged right after it, and nothing has been sent over the channel by then.
+            var secure = new SslStream(client.GetStream(), false, (_, shown, _, _) =>
+            {
+                certificate = shown?.GetRawCertData();
+                publicKey = shown?.GetPublicKey();
+                return shown is not null;
+            });
+            await secure.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { AllowTlsResume = false }, cancellation);
+
+            if (!await trust("SHA256:" + Convert.ToBase64String(SHA256.HashData(certificate!)).TrimEnd('=')))
+                throw new RdpCertificateRejectedException();
+
+            connector.MarkSecurityUpgradeAsDone();
+            var framed = new Framed<SslStream>(secure);
+
+            bool networkLevel = connector.ShouldPerformCredssp();
+            if (networkLevel) await LogInAsync(connector, target.Host, publicKey!, framed, cancellation);
+            while (!connector.DynState.IsTerminal()) await Connection.SingleSequenceStep(connector, buffer, framed, cancellation);
+
+            ClientConnectorState state = connector.ConsumeAndCastToClientConnectorState();
+            if (state.EnumType != ClientConnectorStateType.Connected)
+                throw new IOException(L.T("The server sent the connection elsewhere, which Elio cannot follow yet."));
+
+            return new IronRdpSession(client, secure, framed, state.GetConnectedResult(), clipboard, audio, shared is not null, networkLevel ? 1 : RdpSizes.XrdpStep);
+        }
+        catch (IronRdpException ex) when (ex.Inner?.Kind == IronRdpErrorKind.CredsspError)
+        {
+            Abandon();
+            throw new RdpLoginException(L.T("The server did not accept the user name and password."), ex);
+        }
+        catch
+        {
+            Abandon();
+            throw;
+        }
+
+        void Abandon()
+        {
+            client.Dispose();
+            clipboard?.Dispose();
+            audio?.Dispose();
+        }
+    }
+
+    // No library for it on Android, and a computer may have nothing to play through. Either way there is no sound.
+    private static NativeAudio? Speakers()
+    {
+        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) return null;
+
+        try
+        {
+            return NativeAudio.New(true, false, string.Empty, string.Empty, 0);
+        }
+        catch (IronRdpException)
+        {
+            return null;
+        }
+    }
+
+    private static Config Configure(RdpTarget target, bool sound, string? shared)
+    {
+        ConfigBuilder builder = ConfigBuilder.New();
+
+        // DOMAIN\user is how Windows writes it. A name with an @ in it goes through as it is.
+        int slash = target.User.IndexOf('\\');
+        builder.WithUsernameAndPassword(slash < 0 ? target.User : target.User[(slash + 1)..], target.Password);
+        if (slash > 0) builder.Domain = target.User[..slash];
+
+        // A server that may turn out to be xrdp is asked for a size it can show from the start.
+        (int width, int height) = RdpSizes.Fit(target.Width, target.Height, target.AllowWithoutNla ? RdpSizes.XrdpStep : 1);
+        builder.SetDesktopSize((ushort)height, (ushort)width);
+        builder.ClientName = "Elio";
+        builder.ClientDir = "C:\\";
+        builder.KeyboardType = KeyboardType.IbmEnhanced;
+        builder.KeyboardFunctionalKeysCount = 12;
+        builder.KeyboardLayout = (uint)(System.Globalization.CultureInfo.CurrentCulture.KeyboardLayoutId & 0xFFFF);
+        PerformanceFlags effects = PerformanceFlags.NewDefault();
+
+        // A tunnelled desktop often comes through a relay. A wallpaper and shadows are much of what there is to send.
+        if (target.AllowWithoutNla)
+        {
+            effects.AddFlag(PerformanceFlagsType.DisableWallpaper);
+            effects.AddFlag(PerformanceFlagsType.DisableCursorShadow);
+        }
+
+        builder.PerformanceFlags = effects;
+        builder.EnableServerPointer = true;
+        builder.PointerSoftwareRendering = false;
+        builder.Autologon = true;
+        if (target.AllowWithoutNla) builder.EnableTls = true;
+        if (!sound) builder.AudioPlaybackMode = AudioPlaybackMode.Disabled;
+        if (shared is not null)
+        {
+            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(shared));
+            builder.AddRedirectedDrive(name.Length == 0 ? "Elio" : name, shared, false);
+        }
+
+        return builder.Build();
+    }
+
+    // Network Level Authentication, with NTLM: it needs no domain controller, so there is nothing to ask elsewhere.
+    private static async Task LogInAsync(ClientConnector connector, string host, byte[] publicKey, Framed<SslStream> framed, CancellationToken cancellation)
+    {
+        CredsspSequenceInitResult start = CredsspSequence.Init(connector, host, publicKey, CredsspPackage.Ntlm, null);
+        CredsspSequence sequence = start.GetCredsspSequence();
+        TsRequest request = start.GetTsRequest();
+        var buffer = WriteBuf.New();
+
+        while (true)
+        {
+            ClientState state;
+            using (CredsspProcessGenerator generator = sequence.ProcessTsRequest(request))
+            {
+                GeneratorState step = generator.Start();
+                if (!step.IsCompleted()) throw new IOException(L.T("The server asks for a kind of login Elio cannot do yet."));
+                state = step.ClientStateIfCompleted;
+            }
+
+            buffer.Clear();
+            Written written = sequence.HandleProcessResult(state, buffer);
+            if (written.Size.IsSome())
+            {
+                var reply = new byte[(int)written.Size.Get()];
+                buffer.ReadIntoBuf(reply);
+                await framed.Write(reply);
+            }
+
+            PduHint? hint = sequence.NextPduHint();
+            if (hint is null) break;
+
+            TsRequest? next = sequence.DecodeServerMessage(await framed.ReadByHint(hint, cancellation));
+            if (next is null) break;
+            request = next;
+        }
+    }
+}

@@ -83,6 +83,9 @@ internal static partial class Program
             if (OperatingSystem.IsWindows()) TaskbarAttention.Ask(window);
         };
 
+        // Only the desktop builds carry the Remote Desktop library.
+        RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
+
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

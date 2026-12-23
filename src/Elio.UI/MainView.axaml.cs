@@ -39,6 +39,10 @@ public partial class MainView : UserControl
         HostList.FilesRequested += host => _ = Workspace.OpenFilesAsync(host);
         HostList.Localtonet.ConnectRequested += host => _ = Workspace.OpenAsync(host);
         HostList.Localtonet.FilesRequested += host => _ = Workspace.OpenFilesAsync(host);
+        HostList.DesktopRequested += host => _ = Workspace.OpenDesktopAsync(host);
+        HostList.Localtonet.DesktopRequested += host => _ = Workspace.OpenDesktopAsync(host);
+        HostList.DesktopAsRequested += host => _ = Workspace.OpenDesktopAsync(host, askLogin: true);
+        HostList.Localtonet.DesktopAsRequested += host => _ = Workspace.OpenDesktopAsync(host, askLogin: true);
         HostList.FilesWithAnotherRequested += host => _ = OpenFilesWithAnotherAsync(host);
         HostList.Localtonet.FilesWithAnotherRequested += host => _ = OpenFilesWithAnotherAsync(host);
         HostList.OpenManyRequested += hosts =>
@@ -49,6 +53,10 @@ public partial class MainView : UserControl
         HostList.RunManyRequested += (hosts, command) => _ = RunOnManyFilledAsync(hosts, command);
         HostList.SnippetRequested += snippet => _ = RunSnippetAsync(snippet);
         HostList.DockerRequested += host => _ = ShowRemoteDockerAsync(host);
+        HostList.ScreenRequested += host => _ = Workspace.OpenMacScreenAsync(host);
+        HostList.WindowsRemoteRequested += host => _ = Workspace.OpenWindowsRemoteAsync(host);
+        HostList.Localtonet.WindowsRemoteRequested += host => _ = Workspace.OpenWindowsRemoteAsync(host);
+        HostList.Localtonet.ScreenRequested += host => _ = Workspace.OpenMacScreenAsync(host);
         OpenServerCopy = (original, copy) => Workspace.OpenCopyAsync(original, copy);
         HostList.Localtonet.OpenSync = ShowSyncAsync;
         AppServices.LaunchRequested += HandleLaunch;
@@ -150,6 +158,14 @@ public partial class MainView : UserControl
         HostList.OpenManyRequested += _ => Show(false);
         HostList.Localtonet.ConnectRequested += _ => Show(false);
         HostList.Localtonet.FilesRequested += _ => Show(false);
+        HostList.DesktopRequested += _ => Show(false);
+        HostList.ScreenRequested += _ => Show(false);
+        HostList.WindowsRemoteRequested += _ => Show(false);
+        HostList.Localtonet.WindowsRemoteRequested += _ => Show(false);
+        HostList.Localtonet.ScreenRequested += _ => Show(false);
+        HostList.Localtonet.DesktopRequested += _ => Show(false);
+        HostList.DesktopAsRequested += _ => Show(false);
+        HostList.Localtonet.DesktopAsRequested += _ => Show(false);
         HostList.FilesWithAnotherRequested += _ => Show(false);
         HostList.Localtonet.FilesWithAnotherRequested += _ => Show(false);
 

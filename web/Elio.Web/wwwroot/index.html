@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Elio: a fast, free, open-source terminal and SSH client</title>
-  <meta name="description" content="Elio is a fast, free and open-source terminal and SSH client for Windows, macOS, Linux, iOS and Android. One native app, end-to-end encrypted sync, no account and no telemetry.">
+  <title>Elio: a free, open-source terminal, SSH and remote desktop client</title>
+  <meta name="description" content="Elio is a fast, free and open-source terminal, SSH and remote desktop client for Windows, macOS, Linux, iOS and Android. Terminals and the desktops of Windows, Linux and Mac computers, end-to-end encrypted sync, no account and no telemetry.">
   <link rel="canonical" href="https://elio.sh/">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0E1116" media="(prefers-color-scheme: dark)">
@@ -12,16 +12,16 @@
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Elio">
-  <meta property="og:title" content="Elio: a fast, free, open-source terminal and SSH client">
-  <meta property="og:description" content="One native app for Windows, macOS, Linux, iOS and Android. End-to-end encrypted sync, no account, no telemetry.">
+  <meta property="og:title" content="Elio: a free, open-source terminal, SSH and remote desktop client">
+  <meta property="og:description" content="Terminals and the desktops of Windows, Linux and Mac computers, in one native app. End-to-end encrypted sync, no account, no telemetry.">
   <meta property="og:url" content="https://elio.sh/">
   <meta property="og:image" content="img/social.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Elio logo, a prompt chevron and a rising sun, with the words: a fast, free and open-source terminal and SSH client.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Elio: a fast, free, open-source terminal and SSH client">
-  <meta name="twitter:description" content="One native app for Windows, macOS, Linux, iOS and Android. End-to-end encrypted sync, no account, no telemetry.">
+  <meta name="twitter:title" content="Elio: a free, open-source terminal, SSH and remote desktop client">
+  <meta name="twitter:description" content="Terminals and the desktops of Windows, Linux and Mac computers, in one native app. End-to-end encrypted sync, no account, no telemetry.">
   <meta name="twitter:image" content="img/social.png">
 
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -94,7 +94,7 @@
           <a class="button" href="https://play.google.com/store/apps/details?id=sh.elio.app" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>Google Play</a>
           <a class="button" href="https://github.com/localtonet/elio"><svg class="icon" aria-hidden="true"><use href="#i-code"/></svg>View source</a>
         </div>
-        <p class="hero-note">Free and open source under Apache-2.0. No account, no paid tier, no telemetry. New: <a href="#ai">work on your servers from Claude or ChatGPT</a>.</p>
+        <p class="hero-note">Free and open source under Apache-2.0. No account, no paid tier, no telemetry. New: <a href="#desktops">the desktops of your Windows, Linux and Mac computers</a>, and <a href="#ai">work on your servers from Claude or ChatGPT</a>.</p>
 
         <figure class="shot hero-shot">
           <picture>
@@ -140,7 +140,30 @@
       <div class="wrap">
         <p class="eyebrow">features</p>
         <h2 id="features-title">Everything a day on servers asks for.</h2>
-        <p class="section-lead">The same app, with the same features, on a desktop and on a phone.</p>
+        <p class="section-lead">The same app on a desktop and on a phone.</p>
+
+        <article class="feature flip" id="desktops">
+          <div class="feature-text">
+            <h3><svg class="icon" aria-hidden="true"><use href="#i-desktop"/></svg>Remote desktops</h3>
+            <p class="feature-lead">Windows, Linux and Mac screens beside your terminals, with no port to open.</p>
+            <ul class="ticks">
+              <li>Right-click a server you reach by SSH, or a Localtonet device, and open its <strong>desktop</strong>. It travels inside the SSH connection, so nothing new is exposed to the network.</li>
+              <li><strong>Windows</strong>: turn Remote Desktop on there (Windows Home does not have it).</li>
+              <li><strong>Linux</strong>: install <code>xrdp</code> and a desktop such as GNOME or Xfce. The screen sharing built into GNOME and KDE is not supported.</li>
+              <li><strong>Mac</strong>: nothing to install by hand. Elio sends its own small helper over SSH and shows the screen as H.264 video; you allow it once on the Mac. Opened from Elio on Windows, so far.</li>
+              <li><strong>Remote Desktop (RDP) servers</strong> can be added and connected to directly, too.</li>
+              <li>Copied text goes both ways. On Windows the same desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
+              <li>On Android a finger moves the pointer, with a touchpad and a key row when you want them.</li>
+            </ul>
+          </div>
+          <div class="feature-media">
+            <figure class="shot">
+              <img src="img/desktop-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
+                   alt="A Linux desktop open in an Elio tab: the server list on the left, and a GNOME desktop with its file manager in the pane.">
+              <figcaption>A Linux desktop, reached through its SSH login.</figcaption>
+            </figure>
+          </div>
+        </article>
 
         <article class="feature" id="terminal">
           <div class="feature-text">
@@ -461,6 +484,7 @@
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Windows Hello, if you want it</h3><p>On Windows the vault can also be put behind Windows Hello, so saved passwords are only used after a fingerprint, a face or a PIN.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Sync the server cannot read</h3><p>Sync is end-to-end encrypted. The server cannot read what it stores, and without the passphrase or the recovery key nobody can.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Host keys are pinned</h3><p>A server's key is pinned on first use. If it ever changes, Elio stops and asks before sending anything.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Desktops inside SSH</h3><p>A desktop opened through SSH travels inside that connection, after the server's key was checked. A Mac's helper listens on the Mac alone and needs a one-time token.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>End to end to your devices</h3><p>Connections to Localtonet devices go end to end, and the device's key is checked against the one recorded when it was paired.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>A sign-in that cannot open a shell</h3><p>The key Elio receives from Localtonet can only list devices and prove your identity to the sync server. It can be revoked from your Localtonet account at any time.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Shells need their own approval</h3><p>Opening a shell on a device takes that device's access key, or your approval in the browser. Access keys stay in the vault on your computer and can be revoked from each device's page.</p></div></li>

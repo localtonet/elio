@@ -12,6 +12,7 @@ public static class Program
         VaultKeys.Platform = new IosKeyProtector();
         AppServices.ScanQrCode = QrScanner.ScanAsync;
         AppServices.Authenticate = DeviceCheck.AuthenticateAsync;
+        Elio.Core.RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
         DeviceCheck.WatchForLeaving();
         UIApplication.Main(args, null, typeof(AppDelegate));
     }

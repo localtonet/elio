@@ -135,6 +135,18 @@ public sealed class HostListView : UserControl
 
     public event Action<HostEntry>? FilesRequested;
 
+    /// <summary>The user wants to see the screen of this server, a Mac.</summary>
+    public event Action<HostEntry>? ScreenRequested;
+
+    /// <summary>The user wants the Remote Desktop of this server, through its SSH connection.</summary>
+    public event Action<HostEntry>? DesktopRequested;
+
+    /// <summary>The same, asking which user to open it with.</summary>
+    public event Action<HostEntry>? DesktopAsRequested;
+
+    /// <summary>The same desktop in the window of Windows' own client.</summary>
+    public event Action<HostEntry>? WindowsRemoteRequested;
+
     /// <summary>The user wants a shell in one of the Docker containers running on this server.</summary>
     public event Action<HostEntry>? DockerRequested;
 
@@ -423,6 +435,7 @@ public sealed class HostListView : UserControl
         _selected.Remove(host.Id);
         AppServices.Vault.Remove(host.Id);
         AppServices.Vault.Remove(ProxySettings.SecretId(host.Id));
+        AppServices.Vault.Remove(DesktopLogin.SecretId(host.Id));
         Commit();
     }
 
@@ -770,6 +783,7 @@ public sealed class HostListView : UserControl
         HostKind.Telnet => $"Telnet · {host.Address}" + (host.Port == 23 ? string.Empty : $":{host.Port}"),
         HostKind.Serial => $"{L.T("Serial")} · {host.Address} · {host.Serial?.BaudRate ?? new SerialSettings().BaudRate}",
         HostKind.Local => $"{L.T("Local")} · {host.Address}",
+        HostKind.Rdp => $"RDP · {host.User}@{host.Address}" + (host.Port == 3389 ? string.Empty : $":{host.Port}"),
         _ => DescribeSsh(host),
     };
 
@@ -790,6 +804,10 @@ public sealed class HostListView : UserControl
         menu.Add(Item(L.T("Open selected side by side"), () => OpenManyRequested?.Invoke(ActedOn(host))));
         if (ssh) menu.Add(Item(L.T("Run a command on selected"), () => RunManyRequested?.Invoke(ActedOn(host), null)));
         if (ssh) menu.Add(Item(L.T("Docker containers…"), () => DockerRequested?.Invoke(host)));
+        if (ssh && RdpSupport.Connector is not null) menu.Add(Item(L.T("Open remote desktop"), () => DesktopRequested?.Invoke(host)));
+        if (ssh && RdpSupport.Connector is not null) menu.Add(Item(L.T("Open remote desktop as…"), () => DesktopAsRequested?.Invoke(host)));
+        if (ssh && OperatingSystem.IsWindows()) menu.Add(Item(L.T("Open with Windows Remote Desktop"), () => WindowsRemoteRequested?.Invoke(host)));
+        if (ssh && WorkspaceView.MacScreenAvailable) menu.Add(Item(L.T("Open Mac screen"), () => ScreenRequested?.Invoke(host)));
         menu.Add(Item(L.T("Edit"), () => _ = EditAsync(host)));
         menu.Add(Item(L.T("Delete"), () => _ = RemoveAsync(host)));
         var row = new Border

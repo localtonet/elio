@@ -1,0 +1,428 @@
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Threading.Channels;
+using Devolutions.IronRdp;
+using Elio.Core;
+using DecodedPixels = Devolutions.IronRdp.PixelFormat;
+
+namespace Elio.Rdp;
+
+/// <summary>One logged-in Remote Desktop session.</summary>
+/// <remarks>
+/// The library's state is not safe to use from two threads, so everything that touches it holds one lock. Writes go
+/// through a queue: the TLS stream takes one at a time, and typing must not wait for the screen.
+/// </remarks>
+internal sealed class IronRdpSession : IRdpSession
+{
+    private readonly object _gate = new();
+    private readonly TcpClient _client;
+    private readonly SslStream _stream;
+    private readonly Framed<SslStream> _framed;
+    private readonly ActiveStage _stage;
+    private readonly InputDatabase _input = InputDatabase.New();
+    private readonly Channel<byte[]> _outgoing = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly CancellationTokenSource _closed = new();
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly HashSet<int> _keys = [];
+    private readonly HashSet<RdpPointerButton> _buttons = [];
+    private readonly SharedClipboard? _clipboard;
+    private readonly NativeAudio? _audio;
+    private readonly bool _drive;
+
+    private DecodedImage _image;
+    private byte[] _pixels;
+    private int _width;
+    private int _height;
+    private RdpRect? _changed;
+    private (int Width, int Height)? _wanted;
+    private (int X, int Y) _pointer;
+    private Task _reading = Task.CompletedTask;
+    private Task _writing = Task.CompletedTask;
+    private Task _tending = Task.CompletedTask;
+    private bool _started;
+    private bool _disposed;
+    private readonly int _sizeStep;
+
+    public IronRdpSession(TcpClient client, SslStream stream, Framed<SslStream> framed, ConnectionResult result, SharedClipboard? clipboard, NativeAudio? audio, bool drive, int sizeStep = 1)
+    {
+        _clipboard = clipboard;
+        _audio = audio;
+        _drive = drive;
+        _client = client;
+        _stream = stream;
+        _framed = framed;
+        _sizeStep = sizeStep;
+        _width = result.DesktopSize.Width;
+        _height = result.DesktopSize.Height;
+        _image = DecodedImage.New(DecodedPixels.RgbA32, (ushort)_width, (ushort)_height);
+        _pixels = new byte[_width * _height * 4];
+        _stage = ActiveStage.New(result);
+    }
+
+    public event System.Action? FrameChanged;
+    public event System.Action<RdpCursorKind, RdpCursor?>? CursorChanged;
+
+    public Task Completion => _completion.Task;
+
+    public void Start()
+    {
+        _writing = Task.Run(WriteAsync);
+        _reading = Task.Run(ReadAsync);
+        if (_audio is not null || _drive) _tending = Task.Run(TendAsync);
+        _clipboard?.Start(Share, ExpireShared, _closed.Token);
+        _started = true;
+    }
+
+    // Sound and the shared folder have things to send while the screen is quiet.
+    private async Task TendAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(50, _closed.Token);
+                lock (_gate)
+                {
+                    if (_disposed) return;
+                    if (_audio is not null) SendAll(_stage.PollAudio(_audio));
+                    if (_drive) SendAll(_stage.PollRdpdrDeferred());
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (IronRdpException)
+        {
+            // Without sound or files the desktop still works.
+        }
+    }
+
+    private void Share(ClipboardMessage message)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _completion.Task.IsCompleted) return;
+
+            try
+            {
+                Send(_stage.SubmitClipboardMessage(message));
+            }
+            catch (IronRdpException)
+            {
+                // A clipboard the server would not take is not worth the session.
+            }
+        }
+    }
+
+    private void ExpireShared()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _completion.Task.IsCompleted) return;
+
+            try
+            {
+                Send(_stage.DriveClipboardTimeouts());
+            }
+            catch (IronRdpException)
+            {
+            }
+        }
+    }
+
+    private void SendAll(ActiveStageOutputIterator outputs)
+    {
+        using (outputs)
+        {
+            while (!outputs.IsEmpty())
+            {
+                using ActiveStageOutput output = outputs.Next()!;
+                if (output.EnumType == ActiveStageOutputType.ResponseFrame) Send(output.ResponseFrame);
+            }
+        }
+    }
+
+    public void ReadFrame(RdpFrameReader reader)
+    {
+        lock (_gate)
+        {
+            if (_changed is not { } changed) return;
+            _changed = null;
+            reader(_pixels, _width, _height, changed);
+        }
+    }
+
+    private async Task ReadAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                var (action, payload) = await _framed.ReadPdu(_closed.Token);
+                ActiveStageOutputIterator outputs;
+                lock (_gate) outputs = _stage.Process(_image, action, payload);
+                using (outputs)
+                {
+                    if (!await HandleAsync(outputs)) break;
+                }
+
+                // A size asked for before the server was ready to hear it.
+                lock (_gate) SendResize();
+            }
+
+            _completion.TrySetResult();
+        }
+        catch (Exception) when (_closed.IsCancellationRequested)
+        {
+            _completion.TrySetResult();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _completion.TrySetException(ex);
+        }
+    }
+
+    // False when the server has ended the session.
+    private async Task<bool> HandleAsync(ActiveStageOutputIterator outputs)
+    {
+        while (!outputs.IsEmpty())
+        {
+            using ActiveStageOutput output = outputs.Next()!;
+            switch (output.EnumType)
+            {
+                case ActiveStageOutputType.ResponseFrame:
+                    Send(output.ResponseFrame);
+                    break;
+                case ActiveStageOutputType.GraphicsUpdate:
+                    Take(output.GraphicsUpdate);
+                    FrameChanged?.Invoke();
+                    break;
+                case ActiveStageOutputType.PointerDefault:
+                    CursorChanged?.Invoke(RdpCursorKind.Default, null);
+                    break;
+                case ActiveStageOutputType.PointerHidden:
+                    CursorChanged?.Invoke(RdpCursorKind.Hidden, null);
+                    break;
+                case ActiveStageOutputType.PointerBitmap:
+                    DecodedPointer pointer = output.PointerBitmap!;
+                    CursorChanged?.Invoke(RdpCursorKind.Custom, new RdpCursor(Bytes(pointer.Data), pointer.Width, pointer.Height, pointer.HotspotX, pointer.HotspotY));
+                    break;
+                case ActiveStageOutputType.DeactivateAll:
+                    await ReactivateAsync();
+                    break;
+                case ActiveStageOutputType.Terminate:
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void Take(InclusiveRectangle area)
+    {
+        lock (_gate)
+        {
+            _image.CopyRectInto(area, _pixels, (nuint)(_width * 4));
+            var rect = new RdpRect(area.Left, area.Top, area.Right - area.Left + 1, area.Bottom - area.Top + 1);
+            _changed = _changed?.Union(rect) ?? rect;
+        }
+    }
+
+    // What a server does when the desktop's size changes: it takes the session down to this point and builds it up again.
+    private async Task ReactivateAsync()
+    {
+        ConnectionActivationSequence sequence;
+        lock (_gate) sequence = _stage.CreateConnectionActivation();
+        var buffer = WriteBuf.New();
+
+        while (true)
+        {
+            buffer.Clear();
+            PduHint? hint = sequence.NextPduHint();
+            Written written = hint is null
+                ? sequence.StepNoInput(buffer)
+                : sequence.Step(await _framed.ReadByHint(hint, _closed.Token), buffer);
+            if (written.WrittenType != WrittenType.Nothing)
+            {
+                var reply = new byte[(int)written.Size.Get()];
+                buffer.ReadIntoBuf(reply);
+                _outgoing.Writer.TryWrite(reply);
+            }
+
+            ConnectionActivationState state = sequence.State;
+            if (state.Type == ConnectionActivationStateType.Redirected) throw new IOException(L.T("The server sent the connection elsewhere, which Elio cannot follow yet."));
+            if (state.Type != ConnectionActivationStateType.Finalized) continue;
+
+            ConnectionActivationStateFinalized done = state.Finalized;
+            DesktopSize size = done.DesktopSize;
+            lock (_gate)
+            {
+                _image.Dispose();
+                _width = size.Width;
+                _height = size.Height;
+                _image = DecodedImage.New(DecodedPixels.RgbA32, size.Width, size.Height);
+                _pixels = new byte[_width * _height * 4];
+                _changed = null;
+                _stage.Reactivate(sequence.IoChannelId, sequence.UserChannelId, done.ShareId, done.EnableServerPointer, done.PointerSoftwareRendering, done.StaticChannelChunkSize, done.WindowSupportLevel);
+                _stage.EnableServerPointer = done.EnableServerPointer;
+            }
+
+            return;
+        }
+    }
+
+    public void Resize(int width, int height)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+
+            _wanted = RdpSizes.Fit(width, height, _sizeStep);
+            SendResize();
+        }
+    }
+
+    private void SendResize()
+    {
+        if (_disposed || _wanted is not { } wanted || _stage.DisplayControlState != DisplayControlState.Ready) return;
+        _wanted = null;
+        if (wanted == (_width, _height)) return;
+
+        ActiveStageOutputIterator? outputs = _stage.EncodedResize((uint)wanted.Width, (uint)wanted.Height);
+        if (outputs is not null) SendAll(outputs);
+    }
+
+    public void MouseMove(int x, int y)
+    {
+        lock (_gate)
+        {
+            var at = (Math.Clamp(x, 0, _width - 1), Math.Clamp(y, 0, _height - 1));
+            if (at == _pointer) return;
+            _pointer = at;
+            Apply(MousePosition.New((ushort)at.Item1, (ushort)at.Item2).AsMoveOperation());
+        }
+    }
+
+    public void MouseButton(RdpPointerButton button, bool pressed)
+    {
+        lock (_gate)
+        {
+            if (pressed ? !_buttons.Add(button) : !_buttons.Remove(button)) return;
+            var which = Devolutions.IronRdp.MouseButton.New(button switch
+            {
+                RdpPointerButton.Left => MouseButtonType.Left,
+                RdpPointerButton.Middle => MouseButtonType.Middle,
+                RdpPointerButton.Right => MouseButtonType.Right,
+                RdpPointerButton.X1 => MouseButtonType.X1,
+                _ => MouseButtonType.X2,
+            });
+            Apply(pressed ? which.AsOperationMouseButtonPressed() : which.AsOperationMouseButtonReleased());
+        }
+    }
+
+    public void Wheel(bool vertical, int units)
+    {
+        if (units == 0) return;
+        lock (_gate) Apply(WheelRotations.New(vertical, (short)Math.Clamp(units, short.MinValue, short.MaxValue)).AsOperation());
+    }
+
+    public void Key(int scancode, bool pressed)
+    {
+        lock (_gate)
+        {
+            // A key held down repeats its press. A release is only sent for a press the server was told of.
+            if (pressed) _keys.Add(scancode);
+            else if (!_keys.Remove(scancode)) return;
+
+            Scancode code = Scancode.FromU16((ushort)scancode);
+            Apply(pressed ? code.AsOperationKeyPressed() : code.AsOperationKeyReleased());
+        }
+    }
+
+    public void Text(string text)
+    {
+        lock (_gate)
+        {
+            foreach (System.Text.Rune rune in text.EnumerateRunes())
+            {
+                var character = Devolutions.IronRdp.Char.New((uint)rune.Value);
+                Apply(character.AsOperationUnicodeKeyPressed());
+                Apply(character.AsOperationUnicodeKeyReleased());
+            }
+        }
+    }
+
+    public void ReleaseAll()
+    {
+        lock (_gate)
+        {
+            foreach (int key in _keys.ToArray()) Key(key, pressed: false);
+            foreach (RdpPointerButton button in _buttons.ToArray()) MouseButton(button, pressed: false);
+        }
+    }
+
+    private void Apply(Operation operation)
+    {
+        if (_disposed || _completion.Task.IsCompleted) return;
+        FastPathInputEventIterator events = _input.Apply(operation);
+        Send(events.Encode());
+    }
+
+    private static byte[] Bytes(VecU8 data)
+    {
+        var bytes = new byte[(int)data.Size];
+        data.Fill(bytes);
+        return bytes;
+    }
+
+    private void Send(VecU8 frame)
+    {
+        using (frame)
+        {
+            if (frame.Size > 0) _outgoing.Writer.TryWrite(Bytes(frame));
+        }
+    }
+
+    private async Task WriteAsync()
+    {
+        try
+        {
+            await foreach (byte[] frame in _outgoing.Reader.ReadAllAsync(_closed.Token))
+                await _framed.Write(frame);
+        }
+        catch (Exception) when (_closed.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            _completion.TrySetException(ex);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
+
+        await _closed.CancelAsync();
+        _outgoing.Writer.TryComplete();
+        await _stream.DisposeAsync();
+        _client.Dispose();
+        await Task.WhenAll(_reading, _writing, _tending);
+        _completion.TrySetResult();
+
+        // Once started, the clipboard lets itself go, on the thread it has to be let go on.
+        if (!_started) _clipboard?.Dispose();
+
+        lock (_gate)
+        {
+            _image.Dispose();
+            _stage.Dispose();
+            _audio?.Dispose();
+        }
+    }
+}

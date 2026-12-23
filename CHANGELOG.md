@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Remote desktops in a pane: connect to a Remote Desktop (RDP) server, with clipboard, sound, a shared folder on Windows, and touch controls on Android.
+- The desktop of a computer reached by SSH, including a Localtonet device, with no port to open: Windows through Remote Desktop, Linux through xrdp.
+- On Windows, **Open with Windows Remote Desktop** opens the same desktop in Windows' own client, which also takes video.
+- A Mac's screen over SSH, from Elio on Windows: H.264 video, mouse and keyboard, copied text and files. Elio sends its helper to the Mac itself.
+
 ### Changed
 
 - The notice that a newer version is available comes back once a day until the version is installed. It used to be shown only once for each version, so closing or missing it meant not hearing of that version again.
@@ -222,7 +229,8 @@ The first release: a terminal and SSH client for Windows, macOS, Linux, iOS and 
 - Localtonet devices in the sidebar, reached without opening a port.
 - An MCP server (`elio --mcp`) for AI tools, plugins, 20 languages, keyboard shortcuts that can be changed, and a layout for phones with an app lock.
 
-[Unreleased]: https://github.com/localtonet/elio/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/localtonet/elio/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/localtonet/elio/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/localtonet/elio/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/localtonet/elio/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/localtonet/elio/compare/v0.2.1...v0.2.2

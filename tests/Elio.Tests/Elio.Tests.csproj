@@ -16,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Elio.Core\Elio.Core.csproj" />
+    <ProjectReference Include="..\..\src\Elio.Rdp\Elio.Rdp.csproj" />
     <ProjectReference Include="..\..\src\Elio.Sync\Elio.Sync.csproj" />
     <ProjectReference Include="..\..\src\Elio.UI\Elio.UI.csproj" />
     <!-- The sync server, run in the tests on this computer's loopback address. -->

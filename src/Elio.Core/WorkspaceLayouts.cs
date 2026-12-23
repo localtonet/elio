@@ -61,6 +61,6 @@ public static class WorkspaceLayouts
 
         // The name of a shell that was left running is not kept: it belongs to the session that started it, and
         // a workspace opened twice must get two shells, not the same one twice.
-        return new PaneLayout { HostId = id, Files = pane.Files, OtherHostId = otherHere ? pane.OtherHostId : null, Directory = pane.Directory };
+        return new PaneLayout { HostId = id, Files = pane.Files, Screen = pane.Screen, Desktop = pane.Desktop, OtherHostId = otherHere ? pane.OtherHostId : null, Directory = pane.Directory };
     }
 }

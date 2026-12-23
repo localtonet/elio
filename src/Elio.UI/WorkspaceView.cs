@@ -1053,6 +1053,14 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (!await EnsureSecretsAsync(host)) return null;
 
+        // Null for a desktop: what callers do with the answer is only meant for a terminal.
+        if (host.Kind == HostKind.Rdp)
+        {
+            AddTab(CreateRdpPane(host, interactive: true));
+            LayoutChanged();
+            return null;
+        }
+
         TerminalPane pane = CreatePane(host, interactive: true);
         AddTab(pane);
         LayoutChanged();
@@ -1067,11 +1075,11 @@ public sealed partial class WorkspaceView : UserControl
             if (await EnsureSecretsAsync(host)) ready.Add(host);
         if (ready.Count == 0) return;
 
-        AddTab(BuildGrid(ready.Select(h => CreatePane(h, interactive: true)).ToList(), horizontal: true));
+        AddTab(BuildGrid(ready.Select(h => CreateSessionPane(h, interactive: true)).ToList(), horizontal: true));
         LayoutChanged();
     }
 
-    private static PaneNode BuildGrid(List<TerminalPane> panes, bool horizontal)
+    private static PaneNode BuildGrid(List<ContentPane> panes, bool horizontal)
     {
         if (panes.Count == 1) return panes[0];
 
@@ -1341,7 +1349,7 @@ public sealed partial class WorkspaceView : UserControl
         if (_current is not WorkspaceTab tab || TmuxSplits(tab.Active, orientation)) return;
 
         // A second shell beside the first starts where the first one is working.
-        ContentPane added = CreatePane(tab.Active.Host, interactive: true, (tab.Active as TerminalPane)?.CurrentDirectory);
+        ContentPane added = CreateSessionPane(tab.Active.Host, interactive: true, (tab.Active as TerminalPane)?.CurrentDirectory);
         InsertBeside(tab, added, orientation);
     }
 
@@ -1465,7 +1473,7 @@ public sealed partial class WorkspaceView : UserControl
 
     private async Task<bool> CanCloseAsync(IEnumerable<ContentPane> panes)
     {
-        int running = panes.OfType<FilesPane>().SelectMany(p => p.View.Queue.Jobs).Count(j => !j.IsFinished);
+        int running = panes.Select(p => p is FilesPane files ? files.View.Queue : (p as RdpPane)?.Transfers).OfType<TransferQueue>().SelectMany(q => q.Jobs).Count(j => !j.IsFinished);
         if (running > 0 && !await _dialogs.ConfirmAsync(L.T("Transfer in progress"), L.T("{0} transfers will be stopped. Unfinished files can be resumed later.", running), L.T("Close"), danger: true)) return false;
 
         // A file open in the editor with changes that were not saved is lost with the pane.
@@ -1598,7 +1606,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         SplitNode split => new PaneLayout { Horizontal = split.Orientation == Orientation.Horizontal, Ratio = split.Ratio, First = Export(split.First), Second = Export(split.Second) },
         TerminalPane { OpenTransport: not null } => new PaneLayout(),
-        ContentPane pane => new PaneLayout { HostId = pane.Host.Id, Files = pane is FilesPane, OtherHostId = (pane as FilesPane)?.Other?.Id, Directory = (pane as TerminalPane)?.CurrentDirectory, ShellId = (pane as TerminalPane)?.ShellId },
+        ContentPane pane => new PaneLayout { HostId = pane.Host.Id, Files = pane is FilesPane, Screen = pane is RdpPane { MacScreen: true }, Desktop = pane is RdpPane { Tunneled: true }, OtherHostId = (pane as FilesPane)?.Other?.Id, Directory = (pane as TerminalPane)?.CurrentDirectory, ShellId = (pane as TerminalPane)?.ShellId },
         _ => new PaneLayout(),
     };
 
@@ -1647,7 +1655,9 @@ public sealed partial class WorkspaceView : UserControl
         if (saved.First is null || saved.Second is null)
         {
             HostEntry? host = saved.HostId is Guid id ? findHost(id) : null;
-            if (!saved.Files) return host is null ? null : CreatePane(host, interactive: false, saved.Directory, shellId: saved.ShellId);
+            if (saved.Screen && host is { Kind: HostKind.Ssh } && MacScreenAvailable) return CreateMacScreenPane(host, interactive: false);
+            if (saved.Desktop && host is { Kind: HostKind.Ssh } && RdpSupport.Connector is not null) return CreateDesktopPane(host, interactive: false);
+            if (!saved.Files) return host is null ? null : CreateSessionPane(host, interactive: false, saved.Directory, saved.ShellId);
 
             // Of two servers' files, one may have been deleted since. The other's then open the usual way.
             HostEntry? other = saved.OtherHostId is Guid otherId && findHost(otherId) is { Kind: HostKind.Ssh } found ? found : null;
@@ -1783,7 +1793,7 @@ public sealed partial class WorkspaceView : UserControl
         return true;
     }
 
-    private bool NeedsSecret(HostEntry host) => host.Kind == HostKind.Ssh && !host.Localtonet && LoginOf(host).NeedsSecret;
+    private bool NeedsSecret(HostEntry host) => host.Kind is HostKind.Ssh or HostKind.Rdp && !host.Localtonet && LoginOf(host).NeedsSecret;
 
     private async Task<CommandResult> RunOnDeviceAsync(HostEntry device, string command, CancellationToken cancellation)
     {
@@ -2371,7 +2381,8 @@ public sealed partial class WorkspaceView : UserControl
             {
                 HostKind.Telnet => await TelnetTransport.ConnectAsync(host.Address, host.Port, columns, rows, cancellation),
                 HostKind.Serial => await SerialTransport.OpenAsync(host.Address, host.Serial ?? new SerialSettings(), cancellation),
-                _ => await OpenLocalShellAsync(pane, columns, rows, cancellation),
+                HostKind.Local => await OpenLocalShellAsync(pane, columns, rows, cancellation),
+                _ => throw new NotSupportedException(L.T("This version of Elio cannot open this kind of connection.")),
             };
             pane.ForwardProblems = [];
             pane.ShellProcessId = (opened as LocalShellTransport)?.ProcessId ?? pane.Hosted?.ProcessId ?? 0;
@@ -2567,6 +2578,7 @@ public sealed partial class WorkspaceView : UserControl
                 ? ElioColors.Danger
                 : marked ? ElioColors.AccentRing : ElioColors.Border;
             pane.Frame.BoxShadow = marked ? ElioStyle.PaneRing : ElioStyle.NoShadow;
+            (pane as RdpPane)?.ShowHeader(several);
         }
 
         if (tab != _current) return;

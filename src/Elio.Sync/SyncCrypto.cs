@@ -208,7 +208,7 @@ public static class SyncCrypto
     {
         using var compressed = new MemoryStream();
         using (var brotli = new BrotliStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
-            JsonSerializer.Serialize(brotli, document, SyncJson.Default.SyncDocument);
+            JsonSerializer.Serialize(brotli, document.ForTheServer(), SyncJson.Default.SyncDocument);
 
         byte[] plain = compressed.ToArray();
         byte[] result = new byte[NonceSize + TagSize + plain.Length];
@@ -234,6 +234,6 @@ public static class SyncCrypto
         }
 
         using var brotli = new BrotliStream(new MemoryStream(plain), CompressionMode.Decompress);
-        return JsonSerializer.Deserialize(brotli, SyncJson.Default.SyncDocument) ?? new SyncDocument();
+        return JsonSerializer.Deserialize(brotli, SyncJson.Default.SyncDocument)?.FromTheServer() ?? new SyncDocument();
     }
 }

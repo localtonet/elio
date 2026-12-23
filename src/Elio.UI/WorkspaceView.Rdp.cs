@@ -1,0 +1,266 @@
+using System.Net.Sockets;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Elio.Connections;
+using Elio.Core;
+using Elio.UI.Rdp;
+
+namespace Elio.UI;
+
+/// <summary>One Remote Desktop session in a tab.</summary>
+public sealed class RdpPane : ContentPane
+{
+    private readonly Button _action = new() { Padding = new Avalonia.Thickness(14, 5), CornerRadius = new Avalonia.CornerRadius(ElioStyle.ControlRadius), HorizontalAlignment = HorizontalAlignment.Center, Background = ElioColors.Accent, Foreground = ElioColors.AccentText, Classes = { "primary" }, Tag = "pane-action" };
+    private readonly TextBlock _statusText = new() { Foreground = ElioColors.Text, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, LineHeight = 19, TextAlignment = TextAlignment.Center };
+    private readonly Border _status;
+    private readonly Grid _header;
+    private readonly Grid _layout;
+    private Action? _onAction;
+
+    public RdpView View { get; } = new();
+    internal Button CloseButton { get; }
+    internal override Border Frame { get; }
+
+    /// <summary>What the pane is showing over the desktop, if anything.</summary>
+    public string? StatusMessage => _status.IsVisible ? _statusText.Text : null;
+
+    internal IRdpSession? Session { get; set; }
+    internal CancellationTokenSource? ConnectCancel { get; set; }
+
+    /// <summary>The pane shows a Mac's screen, reached over SSH, rather than a Remote Desktop session.</summary>
+    internal bool MacScreen { get; init; }
+
+    /// <summary>The session goes through an SSH connection to the computer: <see cref="Tunnel"/>.</summary>
+    internal bool Tunneled { get; init; }
+
+    internal IDisposable? Tunnel { get; set; }
+
+    /// <summary>Files on their way to the Mac whose screen this is.</summary>
+    internal TransferQueue? Transfers { get; private set; }
+
+    internal void AddTransfers(TransferQueue queue, Control list)
+    {
+        Transfers = queue;
+        Grid.SetRow(list, 3);
+        _layout.Children.Add(list);
+    }
+
+    internal RdpPane(HostEntry host) : base(host)
+    {
+        _action.Click += (_, _) => _onAction?.Invoke();
+        _status = new Border
+        {
+            Background = ElioColors.Elevated,
+            BorderBrush = ElioColors.Border,
+            BorderThickness = new Avalonia.Thickness(1),
+            CornerRadius = new Avalonia.CornerRadius(12),
+            BoxShadow = ElioStyle.PopoverShadow,
+            Padding = new Avalonia.Thickness(22, 16),
+            Margin = new Avalonia.Thickness(16),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
+            Child = new StackPanel { Spacing = 12, Children = { _statusText, _action } },
+        };
+
+        // Nothing of ours lies over the desktop: the close button of a maximized window is in that very corner.
+        CloseButton = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconClose, ElioColors.TextMuted, 12, 1.8), L.T("Close pane"), 20);
+        CloseButton.Focusable = false;
+        CloseButton.Tag = "pane-close";
+        var name = new TextBlock
+        {
+            Text = host.Name,
+            Foreground = ElioColors.TextMuted,
+            FontSize = 12,
+            Margin = new Avalonia.Thickness(10, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        _header = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Height = 24,
+            Background = ElioColors.Chrome,
+            IsVisible = false,
+            Children = { name, CloseButton },
+        };
+        Grid.SetColumn(CloseButton, 1);
+
+        var desktop = new Grid { Children = { View, _status } };
+        Grid.SetRow(desktop, 1);
+        var layout = _layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), Children = { _header, desktop } };
+        if (AppServices.MobileLayout)
+        {
+            var pad = new RdpTouchpad(View) { IsVisible = false };
+            Grid.SetRow(pad, 2);
+            var keys = new RdpKeyRow(View, () =>
+            {
+                View.FitAgain();
+                return pad.IsVisible = !pad.IsVisible;
+            });
+            Grid.SetRow(keys, 3);
+            layout.Children.Add(pad);
+            layout.Children.Add(keys);
+
+            // A third of the pane, so that a phone held sideways keeps most of its height for the desktop.
+            layout.SizeChanged += (_, e) => pad.Height = Math.Clamp(e.NewSize.Height * 0.34, 120, 240);
+        }
+
+        Frame = MakeFrame(layout, Brushes.Black);
+    }
+
+    /// <summary>With several panes in a tab each has a bar to be closed by. Alone, the tab's own close button does.</summary>
+    internal void ShowHeader(bool shown) => _header.IsVisible = shown;
+
+    internal void ShowStatus(string text, string? action = null, Action? onAction = null)
+    {
+        _statusText.Text = text;
+        _action.Content = action;
+        _action.IsVisible = action is not null;
+        _onAction = onAction;
+        _status.IsVisible = true;
+    }
+
+    internal void HideStatus() => _status.IsVisible = false;
+
+    internal override void FocusContent() => View.Focus();
+
+    internal override async Task ShutAsync()
+    {
+        await EndSessionAsync();
+        if (Transfers is { } transfers) await transfers.DisposeAsync();
+    }
+
+    /// <summary>Ends the connection and keeps the pane, to connect again in it.</summary>
+    internal async Task EndSessionAsync()
+    {
+        ConnectCancel?.Cancel();
+        View.Detach();
+        if (Session is { } session)
+        {
+            Session = null;
+            await session.DisposeAsync();
+        }
+
+        Tunnel?.Dispose();
+        Tunnel = null;
+    }
+}
+
+public partial class WorkspaceView
+{
+    private RdpPane CreateRdpPane(HostEntry host, bool interactive)
+    {
+        var pane = new RdpPane(host) { Owner = this };
+        pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
+        pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
+
+        // A restored tab asks for nothing by itself.
+        if (interactive || KnownSecret(host) is not null) _ = ConnectRdpAsync(pane, interactive);
+        else pane.ShowStatus(L.T("A password is needed for {0}.", host.Name), L.T("Connect"), () => _ = pane.Owner.ConnectRdpAsync(pane, interactive: true));
+        return pane;
+    }
+
+    // Terminals and Remote Desktop sessions open the same ways: a new tab, a grid, a split, a restored tab.
+    private ContentPane CreateSessionPane(HostEntry host, bool interactive, string? directory = null, string? shellId = null) =>
+        host.Kind == HostKind.Rdp ? CreateRdpPane(host, interactive) : CreatePane(host, interactive, directory, shellId: shellId);
+
+    private async Task ConnectRdpAsync(RdpPane pane, bool interactive)
+    {
+        HostEntry host = pane.Host;
+        void Offer(string message) => pane.ShowStatus(message, L.T("Reconnect"), () => _ = pane.Owner.ConnectRdpAsync(pane, interactive: true));
+
+        await pane.EndSessionAsync();
+        if (RdpSupport.Connector is not { } connector)
+        {
+            pane.ShowStatus(L.T("Remote Desktop is not available on this device yet."));
+            return;
+        }
+
+        if (KnownSecret(host) is null)
+        {
+            if (!interactive || !await AskSecretAsync(host, L.T("Password")))
+            {
+                Offer(L.T("A password is needed for {0}.", host.Name));
+                return;
+            }
+        }
+
+        var cancel = new CancellationTokenSource();
+        pane.ConnectCancel = cancel;
+        pane.ShowStatus(L.T("Connecting to {0}...", host.Address), L.T("Give up"), () => cancel.Cancel());
+
+        try
+        {
+            ResolvedLogin login = LoginOf(host);
+
+            // A pane not yet laid out has no size. The view asks for its real one once it has.
+            (int width, int height) = pane.View.Bounds is { Width: >= 200, Height: >= 200 } bounds ? RdpView.DesktopSize(bounds.Size, AppServices.MobileLayout) : (1280, 800);
+            width &= ~1;
+            var target = new RdpTarget(host.Address, host.Port, login.User, login.Password ?? string.Empty, width, height)
+            {
+                Clipboard = true,
+                Sound = true,
+                SharedFolder = host.Directory,
+            };
+
+            IRdpSession session = await connector.ConnectAsync(target, fingerprint => pane.Owner.TrustRdpAsync(host, fingerprint), cancel.Token);
+            if (cancel.IsCancellationRequested)
+            {
+                await session.DisposeAsync();
+                return;
+            }
+
+            pane.Session = session;
+            pane.View.Attach(session);
+            session.Start();
+            pane.HideStatus();
+            if (pane.Tab?.Active == pane) pane.View.Focus();
+            _ = WatchRdpAsync(pane, session, Offer);
+        }
+        catch (RdpLoginException ex)
+        {
+            Forget(host);
+            Offer(ex.Message);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            // Given up, or the pane was closed.
+            Offer(L.T("Connection closed."));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Offer(L.T("Could not open: {0}", ErrorText.Of(ex)));
+        }
+    }
+
+    private static async Task WatchRdpAsync(RdpPane pane, IRdpSession session, Action<string> offer)
+    {
+        string message;
+        try
+        {
+            await session.Completion;
+            message = L.T("Connection closed.");
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            message = L.T("Connection lost: {0}", ErrorText.Of(ex));
+        }
+
+        // Closed from here, or replaced by a newer connection: there is nothing to say about it.
+        if (pane.Session != session) return;
+        pane.View.Detach();
+        pane.Session = null;
+        IDisposable? tunnel = pane.Tunnel;
+        pane.Tunnel = null;
+        await session.DisposeAsync();
+        tunnel?.Dispose();
+        offer(message);
+    }
+
+    // The certificate is remembered like an SSH host key, and a changed one is asked about the same way.
+    private Task<bool> TrustRdpAsync(HostEntry host, string fingerprint) =>
+        Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => ConfirmHostKeyOnceAsync(
+            new Connections.SshEndpoint(host.Address, host.Port, host.User), new Connections.HostKeyInfo("rdp-tls", fingerprint)));
+}

@@ -10,6 +10,15 @@ public sealed class SyncDocument
 {
     public int Format { get; set; } = 1;
     public List<HostEntry> Hosts { get; set; } = [];
+
+    /// <summary>
+    /// Remote Desktop servers as they are sent to the server, apart from <see cref="Hosts"/>: a version of Elio from
+    /// before there were any would run the address of one as a local command. It does not know this list and so never
+    /// sees them. Empty everywhere but on the way there and back.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? Desktops { get; set; }
+
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 
@@ -29,6 +38,27 @@ public sealed class SyncDocument
 
     /// <summary>When each workspace was removed.</summary>
     public Dictionary<Guid, DateTime>? WorkspacesDeleted { get; set; }
+
+    /// <summary>The document as it is written for the server.</summary>
+    public SyncDocument ForTheServer()
+    {
+        if (!Hosts.Exists(host => host.Kind == HostKind.Rdp)) return this;
+
+        var sent = (SyncDocument)MemberwiseClone();
+        sent.Desktops = Hosts.Where(host => host.Kind == HostKind.Rdp).ToList();
+        sent.Hosts = Hosts.Where(host => host.Kind != HostKind.Rdp).ToList();
+        return sent;
+    }
+
+    /// <summary>Puts a document that came from the server back together.</summary>
+    public SyncDocument FromTheServer()
+    {
+        if (Desktops is null) return this;
+
+        Hosts = [.. Hosts, .. Desktops];
+        Desktops = null;
+        return this;
+    }
 
     /// <summary>A copy that shares nothing with the original, so the live library can't change under a sync.</summary>
     public SyncDocument Clone() => JsonSerializer.Deserialize(ToBytes(), SyncJson.Default.SyncDocument)!;
@@ -65,7 +95,8 @@ public static class SyncMerge
 
         return new SyncDocument
         {
-            Hosts = MergeItems(local.Hosts, remote.Hosts, h => h.Id, h => h.ModifiedUtc, deleted, SyncJson.Default.HostEntry),
+            // Remote Desktop last, the order they come back from the server in, so that a round trip changes nothing.
+            Hosts = [.. MergeItems(local.Hosts, remote.Hosts, h => h.Id, h => h.ModifiedUtc, deleted, SyncJson.Default.HostEntry).OrderBy(h => h.Kind == HostKind.Rdp)],
             Groups = MergeItems(local.Groups, remote.Groups, g => g.Id, g => g.ModifiedUtc, deleted, SyncJson.Default.HostGroup),
             Snippets = MergeItems(local.Snippets, remote.Snippets, s => s.Id, s => s.ModifiedUtc, deleted, SyncJson.Default.Snippet),
 
