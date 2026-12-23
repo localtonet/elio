@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 
 - Remote desktops in a pane: connect to a Remote Desktop (RDP) server, with clipboard, sound, a shared folder on Windows, and touch controls on Android.
@@ -229,7 +231,8 @@ The first release: a terminal and SSH client for Windows, macOS, Linux, iOS and 
 - Localtonet devices in the sidebar, reached without opening a port.
 - An MCP server (`elio --mcp`) for AI tools, plugins, 20 languages, keyboard shortcuts that can be changed, and a layout for phones with an app lock.
 
-[Unreleased]: https://github.com/localtonet/elio/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/localtonet/elio/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/localtonet/elio/compare/v0.2.5...v0.3.0
 [0.2.5]: https://github.com/localtonet/elio/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/localtonet/elio/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/localtonet/elio/compare/v0.2.2...v0.2.3
