@@ -246,6 +246,7 @@ public sealed partial class DialogHost
                 Command = body,
                 Folder = string.IsNullOrWhiteSpace(folder.Text) ? null : folder.Text.Trim(),
                 For = ids,
+                Unknown = existing?.Unknown,
             });
         };
         cancel.Click += (_, _) => result.TrySetResult(null);

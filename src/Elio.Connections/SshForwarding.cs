@@ -10,7 +10,8 @@ namespace Elio.Connections;
 /// <param name="ForwardX11">Graphical programs on the server open their windows on this computer.</param>
 /// <param name="Environment">Variables to ask the server to set before the shell starts, as OpenSSH's SetEnv does. A server only takes the names its AcceptEnv allows.</param>
 /// <param name="ShareConnection">Whether the shell opens over the connection already open to the same server, if there is one. See <see cref="SshConnectionPool"/>.</param>
-public sealed record SshShellOptions(bool ForwardAgent = false, bool ForwardX11 = false, IReadOnlyDictionary<string, string>? Environment = null, bool ShareConnection = false);
+/// <param name="TerminalType">What the terminal calls itself to the server, which puts it in TERM. Null, or anything <see cref="Elio.Core.TerminalTypes"/> does not take, means the usual name.</param>
+public sealed record SshShellOptions(bool ForwardAgent = false, bool ForwardX11 = false, IReadOnlyDictionary<string, string>? Environment = null, bool ShareConnection = false, string? TerminalType = null);
 
 /// <summary>Answers the server's requests to the SSH agent by passing them to the agent on this computer.</summary>
 internal static class AgentRelay

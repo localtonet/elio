@@ -1,8 +1,13 @@
-# Builds what a pull request can break: the desktop app, the sync server and the website, on Linux, Windows and macOS.
-# The terminal engine comes from native/out in the repository; a release rebuilds it from source.
+# Builds what a pull request can break: the desktop app, the sync server and the website, on Linux, Windows and macOS,
+# and the Android app on Linux. The terminal engine comes from native/out in the repository; a release rebuilds it from
+# source.
 #
 # The tests run on all three. native/out in the repository has only the Linux and Windows engine, so on macOS the tests
 # that drive the real terminal engine ([EngineFact], [EngineTheory]) are skipped and say why; the rest run everywhere.
+# Those that start the window and click through it (WindowTests) use Avalonia without a screen, so no runner needs a
+# display for them.
+#
+# The iPhone and iPad app is not built here: so far only a release builds it (release.yml), on a Mac.
 name: CI
 
 on:
@@ -39,6 +44,11 @@ jobs:
       - run: dotnet build server/Elio.SyncServer -c Release
       - run: dotnet build web/Elio.Web -c Release
 
+      # What Xmodem and Ymodem are tried against. On the other systems the tests that need it are skipped and say why.
+      - name: Install lrzsz
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y lrzsz
+
       - run: dotnet test tests/Elio.Tests -c Release
 
       # The last two run on Linux only, because they would find the same on every system.
@@ -52,3 +62,25 @@ jobs:
           dotnet list src/Elio.Desktop package --vulnerable --include-transitive | tee vulnerable.txt
           dotnet list server/Elio.SyncServer package --vulnerable --include-transitive | tee -a vulnerable.txt
           ! grep -q 'has the following vulnerable packages' vulnerable.txt
+
+  # The Android app has code of its own that no desktop build compiles: the activity, its services, the QR code reader,
+  # and what they call in the app. Without this job a change that breaks them is only seen when a release is made.
+  # A Debug build compiles all of it and puts a package together. It needs no terminal engine, which native/out does
+  # not have for Android, and no signing key; the package that ships is built by release.yml.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: dotnet workload install android
+
+      - run: dotnet build src/Elio.Android -c Debug

@@ -26,7 +26,7 @@ public partial class WorkspaceView
 
         // A restored tab asks for nothing by itself.
         bool approval = host.Localtonet && KnownSecret(host) is null;
-        if (interactive || (DesktopLoginOf(host) is not null && !approval && !MissingSecrets(host).Any())) _ = ConnectDesktopAsync(pane, interactive, askLogin);
+        if (interactive || (DesktopLoginOf(host) is not null && !approval && !MissingSecrets(host).Any())) _ = ConnectDesktopAsync(pane, interactive, askLogin ? DesktopLoginOf(host) : null);
         else pane.ShowStatus(
             approval ? L.T("The connection to {0} needs approval in the browser.", host.Name) : L.T("A password is needed for {0}.", host.Name),
             L.T("Connect"),
@@ -34,11 +34,11 @@ public partial class WorkspaceView
         return pane;
     }
 
-    /// <param name="askAgain">The port and the login are shown, to be changed or put right.</param>
-    private async Task ConnectDesktopAsync(RdpPane pane, bool interactive, bool askAgain = false)
+    /// <param name="change">The login and the port to show, to be changed or put right. Null asks only where none are known.</param>
+    private async Task ConnectDesktopAsync(RdpPane pane, bool interactive, DesktopLogin? change = null)
     {
         HostEntry host = pane.Host;
-        void Offer(string message, bool ask = false) => pane.ShowStatus(message, L.T("Reconnect"), () => _ = pane.Owner.ConnectDesktopAsync(pane, interactive: true, ask));
+        void Offer(string message, DesktopLogin? change = null) => pane.ShowStatus(message, L.T("Reconnect"), () => _ = pane.Owner.ConnectDesktopAsync(pane, interactive: true, change));
 
         await pane.EndSessionAsync();
         if (RdpSupport.Connector is not { } connector)
@@ -47,8 +47,9 @@ public partial class WorkspaceView
             return;
         }
 
+        Guid id = DesktopLogin.SecretId(host.Id);
         DesktopLogin? login = DesktopLoginOf(host);
-        if ((interactive && !await EnsureSecretsAsync(host)) || ((login is null || askAgain) && (!interactive || (login = await AskDesktopLoginAsync(host, login)) is null)))
+        if ((interactive && !await EnsureSecretsAsync(host)) || ((login is null || change is not null) && (!interactive || (login = await AskDesktopLoginAsync(host, change ?? DesktopLogin.Read(KeptUnder(id)))) is null)))
         {
             Offer(L.T("A password is needed for {0}.", host.Name));
             return;
@@ -65,7 +66,7 @@ public partial class WorkspaceView
         bool answered = false;
         try
         {
-            if (await PasswordManagers.ResolveStoredAsync(login!.Password, cancel.Token) is string fetched) login = login with { Password = fetched };
+            string password = await PasswordManagers.ResolveStoredAsync(login.Password, cancel.Token) ?? login.Password;
 
             tunnel = await WithLoginChecksAsync(
                 host,
@@ -76,8 +77,9 @@ public partial class WorkspaceView
 
             // A pane not yet laid out has no size. The view asks for its real one once it has.
             (int width, int height) = pane.View.Bounds is { Width: >= 200, Height: >= 200 } bounds ? RdpView.DesktopSize(bounds.Size, AppServices.MobileLayout) : (1280, 800);
-            var target = new RdpTarget("127.0.0.1", tunnel.LocalPort, login.User, login.Password, width & ~1, height)
+            var target = new RdpTarget("127.0.0.1", tunnel.LocalPort, login.User, password, width & ~1, height)
             {
+                Connect = tunnel.ConnectAsync,
                 Clipboard = true,
                 Sound = true,
 
@@ -93,6 +95,7 @@ public partial class WorkspaceView
                     return pane.Owner.TrustDesktopAsync(host, login.Port, fingerprint);
                 },
                 cancel.Token);
+            Store(id);
             if (cancel.IsCancellationRequested)
             {
                 await session.DisposeAsync();
@@ -110,8 +113,7 @@ public partial class WorkspaceView
         }
         catch (RdpLoginException ex)
         {
-            ForgetDesktopLogin(host);
-            Offer(ex.Message);
+            Offer(ex.Message, change: RefusedDesktop(id, login));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -125,7 +127,7 @@ public partial class WorkspaceView
                 : L.T("Could not open: {0}", ErrorText.Of(ex)),
 
                 // Failed before the desktop showed who it is: the port or the login may be what is wrong.
-                ask: tunnel is not null && !answered);
+                change: tunnel is not null && !answered ? login : null);
         }
         finally
         {
@@ -141,11 +143,12 @@ public partial class WorkspaceView
 
     private DesktopLogin? DesktopLoginOf(HostEntry host) => DesktopLogin.Read(SecretOf(DesktopLogin.SecretId(host.Id)));
 
-    private void ForgetDesktopLogin(HostEntry host)
+    // What the form holds after a desktop has turned down its login: the port and the user as they were, with the password
+    // that is saved.
+    private DesktopLogin RefusedDesktop(Guid id, DesktopLogin login)
     {
-        Guid id = DesktopLogin.SecretId(host.Id);
-        _sessionSecrets.Remove(id);
-        AppServices.Vault.Remove(id);
+        Refuse(id, login.Write());
+        return login with { Password = DesktopLogin.Read(KeptUnder(id))?.Password ?? string.Empty };
     }
 
     // The desktop has its own login, apart from the one that opened the way to it.
@@ -178,9 +181,7 @@ public partial class WorkspaceView
             else fields = [.. fields.Select((field, i) => field with { Value = answer.Values[i] })];
         }
 
-        Guid id = DesktopLogin.SecretId(host.Id);
-        _sessionSecrets[id] = login.Write();
-        if (answer!.Remember && AppServices.Vault.IsAvailable) AppServices.Vault.Set(id, login.Write());
+        Remember(DesktopLogin.SecretId(host.Id), login.Write(), answer!.Remember);
         return login;
     }
 }

@@ -144,11 +144,12 @@ namespace Renci.SshNet.Sftp
         /// <param name="path">The path.</param>
         /// <param name="flags">The flags.</param>
         /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+        /// <param name="permissions">Elio: the permission bits of a file that is created, or <see langword="null"/> to leave them to the server.</param>
         /// <returns>
         /// A task the represents the asynchronous <c>SSH_FXP_OPEN</c> request. The value of its
         /// <see cref="Task{Task}.Result"/> contains the file handle of the specified path.
         /// </returns>
-        Task<byte[]> RequestOpenAsync(string path, Flags flags, CancellationToken cancellationToken);
+        Task<byte[]> RequestOpenAsync(string path, Flags flags, CancellationToken cancellationToken, uint? permissions = null);
 
         /// <summary>
         /// Performs a <c>SSH_FXP_OPENDIR</c> request.

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Elio.Connections;
 using Elio.Core;
 
 namespace Elio.UI.Rdp;
@@ -32,6 +34,9 @@ public sealed class RdpView : Control
     private bool _typing;
     private bool _holdControl;
     private bool _holdAlt;
+
+    // Whether the last key that types something was left to come as text.
+    private bool _leftToText;
     private double _zoom = 1;
     private Vector _pan;
     private double _askedWidth;
@@ -64,6 +69,10 @@ public sealed class RdpView : Control
                 if (_typing) e.Client = _keyboard;
             });
         }
+
+        // The picture comes laid out from the other computer. In a window that reads from right to left it would be drawn
+        // as its mirror image, letters and all.
+        FlowDirection = FlowDirection.LeftToRight;
 
         Focusable = true;
         ClipToBounds = true;
@@ -146,6 +155,9 @@ public sealed class RdpView : Control
 
     public bool HasPicture => _picture is not null;
 
+    /// <summary>Whether a session is being shown, as opposed to the last picture of one that is over.</summary>
+    public bool IsAttached => _session is not null;
+
     /// <summary>Shows a session from here on. Call before the session is started.</summary>
     public void Attach(IRdpSession session)
     {
@@ -157,6 +169,7 @@ public sealed class RdpView : Control
         session.FrameChanged += OnFrameChanged;
         session.CursorChanged += OnCursorChanged;
         _resize.Start();
+        AppServices.RaiseConnectionsChanged();
     }
 
     /// <summary>Stops using the session. The last picture stays on screen.</summary>
@@ -170,6 +183,7 @@ public sealed class RdpView : Control
         session.FrameChanged -= OnFrameChanged;
         session.CursorChanged -= OnCursorChanged;
         ShowCursor(RdpCursorKind.Default, null);
+        AppServices.RaiseConnectionsChanged();
     }
 
     // Many updates can come between two passes of the UI thread. One pull takes them all.
@@ -450,7 +464,11 @@ public sealed class RdpView : Control
         if (_phone && e.KeySymbol is { Length: > 0 } symbol && !char.IsControl(symbol[0]) && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == 0) return;
 
         if (Code(e) is not { } code) return;
-        _session.Key(code, pressed: true);
+
+        // A VNC server knows a key by what it types, the others by its place alone.
+        string? types = _session is VncSession ? KeySymbols.Of(e, code) : null;
+        if (KeySymbols.ComesAsText(types, e.KeyModifiers, ref _leftToText)) return;
+        _session.Key(code, types, pressed: true);
         e.Handled = true;
     }
 
@@ -497,15 +515,16 @@ public sealed class RdpView : Control
         if (_session is { } session && !string.IsNullOrEmpty(text)) TypeText(session, text.Replace("\r\n", "\n").Replace('\r', '\n'));
     }
 
-    // Line breaks and tabs are keys to the server, everything else is text.
+    // Line breaks and tabs are keys to the server, everything else is text. What stands between them goes in one piece:
+    // a character like an emoji is made of two halves here, and a half by itself is no character to anyone.
     private void TypeText(IRdpSession session, string text)
     {
-        foreach (string part in text.Split('\n', '\b', '\t') is { Length: 1 } ? [text] : text.Select(c => c.ToString()))
+        foreach (string part in Regex.Split(text, "([\n\b\t])"))
         {
             if (part == "\n") PressKey(0x1C);
             else if (part == "\b") PressKey(0x0E);
             else if (part == "\t") PressKey(0x0F);
-            else session.Text(part);
+            else if (part.Length > 0) session.Text(part);
         }
     }
 

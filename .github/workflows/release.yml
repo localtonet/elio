@@ -3,6 +3,9 @@
 # Push a tag such as v1.2.3 to release. A tag with a hyphen (v1.2.3-beta.1) is published as a pre-release.
 # Running the workflow by hand builds everything and keeps the files as workflow artifacts, without a release.
 #
+# Before anything is built, the "languages" job checks that every text in the code is in every language file. A release
+# that lacks one stops there, with the list of what is missing. A run by hand goes on, with a warning.
+#
 # After a release, build/package-managers.sh feeds Homebrew and Scoop: see the "packages" job at the end. Submitting to
 # winget is switched off for now (the commented-out "winget" job).
 #
@@ -48,8 +51,35 @@ env:
   RAW_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
 
 jobs:
+  # Every text Elio shows is written in the code in English, and src/Elio.Core/Languages has it in each of the other
+  # languages. A pull request may add a text without translating it, so until here nothing has looked whether a
+  # language file lacks one, and such a text would go out in English. The check is a test that runs only when
+  # ELIO_CHECK_LANGUAGES is set (tests/Elio.Tests/LanguageFilesTests.cs). The jobs that start the builds wait for this
+  # one, so a release that lacks a text stops within minutes, with the list of what is missing, and builds nothing.
+  languages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Only a release stops here. A run by hand is for trying the builds, so it goes on and says what it found.
+      - name: Check that no text is missing from a language file
+        id: check
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        env:
+          ELIO_CHECK_LANGUAGES: 1
+        run: dotnet test tests/Elio.Tests -c Release --filter "FullyQualifiedName~LanguageFilesTests" --logger "console;verbosity=detailed"
+
+      - name: Warn that texts are missing
+        if: ${{ steps.check.outcome == 'failure' }}
+        run: echo "::warning::Texts are missing from language files, and the step before this one lists them. A release would have stopped here."
+
   # libghostty-vt, built from pinned and checksummed sources rather than taken from the repository.
   native:
+    needs: languages
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -77,6 +107,7 @@ jobs:
   # Elio's screen helper for a Mac, which the Windows builds carry and send to the Mac over SSH. It is not installed
   # from a download, so it needs a signature but no notarization.
   mac-helper:
+    needs: languages
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -219,6 +250,7 @@ jobs:
   #   MACOS_SIGN_IDENTITY ("Developer ID Application: Name (TEAMID)"),
   #   and to notarize: MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_PASSWORD (an app-specific password), MACOS_NOTARY_TEAM_ID
   macos:
+    needs: languages
     runs-on: macos-latest
     strategy:
       fail-fast: false
@@ -340,6 +372,7 @@ jobs:
   # Whether the iOS app can be signed and sent: secrets cannot decide whether a job runs, so this small job looks at
   # them, and the Mac is only started when all of them are there (see the top of this file).
   ios-secrets:
+    needs: languages
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.check.outputs.ready }}

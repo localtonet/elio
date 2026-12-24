@@ -11,7 +11,7 @@ namespace Elio.UI;
 public partial class MainView
 {
     // Names of products, the same in every language. They are what someone types into the palette to find the import.
-    private const string ImportSources = "OpenSSH · PuTTY · Ansible · CSV · DigitalOcean · AWS · Azure · Google Cloud · Hetzner · Linode · Vultr · Tailscale · Proxmox";
+    private const string ImportSources = "OpenSSH · PuTTY · WinSCP · FileZilla · mRemoteNG · MobaXterm · RDP · Ansible · CSV · DigitalOcean · AWS · Azure · Google Cloud · Hetzner · Linode · Vultr · Tailscale · Proxmox";
 
     // Where the vault keeps cloud credentials, for those who asked it to. They are this device's own and never synced.
     private const string DigitalOceanVaultName = "import.digitalocean";
@@ -31,7 +31,18 @@ public partial class MainView
         {
             new(L.T("Import OpenSSH config"), "~/.ssh/config", () => ShowImportResult(L.T("OpenSSH import"), HostList.ImportSshConfig)),
         };
-        if (OperatingSystem.IsWindows()) items.Add(new(L.T("Import PuTTY sessions"), null, () => ShowImportResult(L.T("PuTTY import"), HostList.ImportPutty)));
+        if (OperatingSystem.IsWindows())
+        {
+            items.Add(new(L.T("Import PuTTY sessions"), null, () => ShowImportResult(L.T("PuTTY import"), HostList.ImportPutty)));
+            items.Add(new(L.T("Import sites from WinSCP"), null, () => ShowImportResult(L.T("WinSCP import"), HostList.ImportWinScp)));
+        }
+
+        // Beside each of the next five stands the file to pick, under the name its own program gives it.
+        items.Add(new(L.T("Import sites from a WinSCP file"), "WinSCP.ini", () => _ = ImportTextFileAsync(L.T("Import sites from a WinSCP file"), (text, _) => HostImport.FromWinScpIni(text))));
+        items.Add(new(L.T("Import sites from FileZilla"), "sitemanager.xml", () => _ = ImportTextFileAsync(L.T("Import sites from FileZilla"), (text, _) => HostImport.FromFileZilla(text))));
+        items.Add(new(L.T("Import connections from mRemoteNG"), "confCons.xml", () => _ = ImportTextFileAsync(L.T("Import connections from mRemoteNG"), (text, _) => HostImport.FromMRemoteNg(text))));
+        items.Add(new(L.T("Import sessions from MobaXterm"), "MobaXterm.ini · .mxtsessions", () => _ = ImportTextFileAsync(L.T("Import sessions from MobaXterm"), (text, _) => HostImport.FromMobaXterm(text))));
+        items.Add(new(L.T("Import Remote Desktop files"), ".rdp", () => _ = ImportTextFileAsync(L.T("Import Remote Desktop files"), HostImport.FromRdpFile, many: true)));
         items.Add(new(L.T("Import an Ansible inventory"), "INI · YAML", () => _ = ImportTextFileAsync(L.T("Import an Ansible inventory"), HostImport.FromAnsibleInventory)));
         items.Add(new(L.T("Import a CSV or TSV file"), L.T("Columns: name, host, port, user, group, tags"), () => _ = ImportTextFileAsync(L.T("Import a CSV or TSV file"), (text, _) => HostImport.FromCsv(text))));
         items.Add(new(L.T("Import droplets from DigitalOcean"), L.T("With an API token"), () => _ = ImportFromDigitalOceanAsync()));
@@ -53,31 +64,70 @@ public partial class MainView
 
     /// <summary>Asks for a file, reads servers out of its text, and adds the ones that are not here yet.</summary>
     /// <param name="read">Turns the file's text into servers and groups. It is given the file's name as well.</param>
-    private async Task ImportTextFileAsync(string title, Func<string, string, HostLibrary> read)
+    /// <param name="many">Whether several files may be picked at once, for a kind of file that holds one server each.</param>
+    private async Task ImportTextFileAsync(string title, Func<string, string, HostLibrary> read, bool many = false)
     {
         if (TopLevel.GetTopLevel(this)?.StorageProvider is not { CanOpen: true } storage) return;
 
         // No filter by type: an inventory is as often called "hosts" as anything with an extension.
-        IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = false });
+        IReadOnlyList<IStorageFile> files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = many });
         if (files.Count == 0) return;
 
-        string note;
-        try
+        HostLibrary? all = null;
+        var refused = new List<string>();
+        string? failure = null;
+        foreach (IStorageFile file in files)
         {
-            await using Stream stream = await files[0].OpenReadAsync();
-            if (stream.CanSeek && stream.Length > LargestImportFile) throw new IOException(L.T("That file is too large to be a list of servers."));
+            try
+            {
+                HostLibrary found = read(HostImport.TextOf(await ReadImportFileAsync(file)), file.Name);
 
-            using var reader = new StreamReader(stream);
-            HostLibrary found = read(await reader.ReadToEndAsync(), files[0].Name);
-            note = L.T("{0} new servers added.", HostList.Merge(found));
+                // Any of these files may have been written by someone else.
+                LibraryFile.LeaveOutKeysElsewhere(found);
+                if (all is null)
+                {
+                    all = found;
+                }
+                else
+                {
+                    // The kinds of file that are picked several at a time hold servers and their groups, and nothing else.
+                    all.Hosts.AddRange(found.Hosts);
+                    all.Groups.AddRange(found.Groups);
+                }
+            }
+            catch (Exception ex) when (ex is ImportFormatException or IOException or UnauthorizedAccessException)
+            {
+                // A file that is not understood adds nothing at all, and the message says which line stopped it.
+                failure = ErrorText.Of(ex);
+                refused.Add(file.Name);
+            }
         }
-        catch (Exception ex) when (ex is ImportFormatException or IOException or UnauthorizedAccessException)
-        {
-            // A file that is not understood adds nothing at all, and the message says which line stopped it.
-            note = ErrorText.Of(ex);
-        }
+
+        // One file that was refused is explained. Among several, the ones that were read are what matters, and the rest are named.
+        string note = files.Count == 1 && failure is not null ? failure : L.T("{0} new servers added.", all is null ? 0 : HostList.Merge(all));
+        if (files.Count > 1 && refused.Count > 0) note += " " + L.T("Not read: {0}.", string.Join(", ", refused));
 
         await Dialogs.ShowMessageAsync(title, note);
+    }
+
+    /// <summary>What a picked file holds, as long as it is no larger than a list of servers can be.</summary>
+    /// <exception cref="IOException">The file is larger than that, or could not be read.</exception>
+    private static async Task<byte[]> ReadImportFileAsync(IStorageFile file)
+    {
+        await using Stream stream = await file.OpenReadAsync();
+        if (stream.CanSeek && stream.Length > LargestImportFile) throw new IOException(L.T("That file is too large to be a list of servers."));
+
+        // Not every place a file is picked from says how long it is, so the limit is kept while reading as well.
+        using var bytes = new MemoryStream();
+        byte[] block = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(block)) > 0)
+        {
+            bytes.Write(block, 0, read);
+            if (bytes.Length > LargestImportFile) throw new IOException(L.T("That file is too large to be a list of servers."));
+        }
+
+        return bytes.ToArray();
     }
 
     private Task ImportFromDigitalOceanAsync() =>

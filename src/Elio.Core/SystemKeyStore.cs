@@ -24,8 +24,11 @@ internal static class SystemKeyStore
     private const string Security = "/usr/bin/security";
     private static readonly string? SecretTool = new[] { "/usr/bin/secret-tool", "/bin/secret-tool" }.FirstOrDefault(File.Exists);
 
+    /// <summary>Stands in for the system's keychain in tests, which must never read or change the real one.</summary>
+    internal static IKeyStore? Override { get; set; }
+
     /// <summary>Whether this system has a store this class knows how to use.</summary>
-    public static bool Supported => OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && SecretTool is not null);
+    public static bool Supported => Override is not null || OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && SecretTool is not null);
 
     // One key per data folder, so a portable copy and the installed one do not share or overwrite a key.
     private static string Account(string dataDirectory) =>
@@ -34,6 +37,8 @@ internal static class SystemKeyStore
     /// <summary>The stored key, or null if there is none or the store cannot be reached.</summary>
     public static byte[]? Read(string dataDirectory)
     {
+        if (Override is IKeyStore replaced) return replaced.Read(dataDirectory);
+
         string account = Account(dataDirectory);
         string? text = OperatingSystem.IsMacOS()
             ? Run(Security, ["find-generic-password", "-a", account, "-s", Service, "-w"], null)
@@ -53,6 +58,8 @@ internal static class SystemKeyStore
     /// <summary>Stores the key. Returns false if the store would not take it.</summary>
     public static bool Write(string dataDirectory, byte[] key)
     {
+        if (Override is IKeyStore replaced) return replaced.Write(dataDirectory, key);
+
         string account = Account(dataDirectory);
         string encoded = Convert.ToBase64String(key);
 
@@ -63,6 +70,21 @@ internal static class SystemKeyStore
             ? Run(Security, ["add-generic-password", "-U", "-a", account, "-s", Service, "-w", encoded], null)
             : Run(SecretTool, ["store", "--label=" + Service, "application", "elio", "account", account], encoded);
         return result is not null;
+    }
+
+    /// <summary>Takes the key out of the store. True when it is not there afterwards.</summary>
+    public static bool Remove(string dataDirectory)
+    {
+        if (Override is IKeyStore replaced) return replaced.Remove(dataDirectory);
+
+        string account = Account(dataDirectory);
+        _ = OperatingSystem.IsMacOS()
+            ? Run(Security, ["delete-generic-password", "-a", account, "-s", Service], null)
+            : Run(SecretTool, ["clear", "application", "elio", "account", account], null);
+
+        // The two tools answer differently when there was nothing to remove, so what counts is looked at instead:
+        // whether the key can still be read.
+        return Read(dataDirectory) is null;
     }
 
     /// <returns>What the tool printed, or null if it is missing, failed, or took too long.</returns>
@@ -103,4 +125,14 @@ internal static class SystemKeyStore
             return null;
         }
     }
+}
+
+/// <summary>What the vault needs of a keychain: to keep one key for a data folder, give it back, and let it go.</summary>
+internal interface IKeyStore
+{
+    byte[]? Read(string dataDirectory);
+
+    bool Write(string dataDirectory, byte[] key);
+
+    bool Remove(string dataDirectory);
 }

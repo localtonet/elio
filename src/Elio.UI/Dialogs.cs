@@ -16,8 +16,8 @@ public sealed record SecretAnswer(string Secret, bool Remember);
 public sealed record PaletteItem(string Title, string? Detail, Action Run);
 
 /// <summary>
-/// Shows one dialog at a time inside the window. Real windows don't exist on phones,
-/// so this is the only dialog mechanism the app has.
+/// Shows one dialog at a time inside the window, and over it at most a question that cannot wait until it is done with.
+/// Real windows don't exist on phones, so this is the only dialog mechanism the app has.
 /// </summary>
 public sealed partial class DialogHost : Panel
 {
@@ -28,14 +28,22 @@ public sealed partial class DialogHost : Panel
 
     private readonly Queue<Func<Task>> _waiting = new();
     private bool _showing;
-    private Action? _cancelCurrent;
 
-    public Control? CurrentDialog { get; private set; }
+    // The dialogs on screen, the lowest first. Only the last one can be used.
+    private readonly List<Layer> _layers = [];
+
+    /// <summary>A dialog on screen: what is shown for it, how it is cancelled, and how large it was made to be at most.</summary>
+    private sealed record Layer(Control Dialog, Border Scrim, Control Holder, Action Cancel, Size OwnMaxSize);
+
+    public Control? CurrentDialog => _layers.LastOrDefault()?.Dialog;
 
     /// <summary>
     /// Takes the keyboard after a dialog when what had it before is gone, as a menu's entry is once the menu closes.
     /// </summary>
     public Action? KeyboardHome { get; set; }
+
+    /// <summary>Finds the fonts of this computer that the settings offer.</summary>
+    internal Func<Task<IReadOnlyList<string>>> InstalledFonts { get; set; } = Elio.UI.Terminal.TerminalFonts.FixedPitchFamiliesAsync;
 
     public DialogHost()
     {
@@ -45,9 +53,7 @@ public sealed partial class DialogHost : Panel
         Focusable = true;
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Escape || _cancelCurrent is null) return;
-            _cancelCurrent();
-            e.Handled = true;
+            if (e.Key == Key.Escape && Cancel()) e.Handled = true;
         }, RoutingStrategies.Tunnel);
         SizeChanged += (_, _) => Fit();
     }
@@ -55,63 +61,90 @@ public sealed partial class DialogHost : Panel
     /// <summary>Closes the dialog on screen the way Escape does. False if there was none.</summary>
     public bool Cancel()
     {
-        if (_cancelCurrent is null) return false;
-        _cancelCurrent();
+        if (_layers.LastOrDefault() is not { } top) return false;
+        top.Cancel();
         return true;
     }
 
     private const double EdgeGap = 8;
-    private double _ownMaxWidth = double.PositiveInfinity;
-    private double _ownMaxHeight = double.PositiveInfinity;
 
     // A dialog is as wide as it was made to be, unless the screen is narrower: a phone held upright has less
     // room than most dialogs ask for, and one that sticks out past both edges cannot be read or cancelled.
     private void Fit()
     {
-        if (CurrentDialog is not { } dialog || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        if (Bounds.Width <= 0 || Bounds.Height <= 0) return;
 
-        dialog.MaxWidth = Math.Min(_ownMaxWidth, Math.Max(1, Bounds.Width - 2 * EdgeGap));
-        dialog.MaxHeight = Math.Min(_ownMaxHeight, Math.Max(1, Bounds.Height - 2 * EdgeGap));
+        foreach (Layer layer in _layers)
+        {
+            layer.Dialog.MaxWidth = Math.Min(layer.OwnMaxSize.Width, Math.Max(1, Bounds.Width - 2 * EdgeGap));
+            layer.Dialog.MaxHeight = Math.Min(layer.OwnMaxSize.Height, Math.Max(1, Bounds.Height - 2 * EdgeGap));
+        }
     }
 
-    private Task<T> Enqueue<T>(T cancelled, Func<TaskCompletionSource<T>, Control> build)
+    /// <param name="onTop">Whether it is shown over the dialog that is on screen, if one is, instead of after it.</param>
+    private Task<T> Enqueue<T>(T cancelled, Func<TaskCompletionSource<T>, Control> build, bool onTop = false)
     {
         var result = new TaskCompletionSource<T>();
-        _waiting.Enqueue(async () =>
+        if (onTop && _showing)
         {
-            Control dialog = build(result);
-            CurrentDialog = dialog;
-            _cancelCurrent = () => result.TrySetResult(cancelled);
+            _ = ShowAsync(result, cancelled, build);
+            return result.Task;
+        }
 
-            // Shown before anything goes into it: nothing in a hidden panel can take the keyboard, and what was typed
-            // for the dialog then went to the terminal behind it.
-            IInputElement? before = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            IsVisible = true;
-            Children.Add(new Border { Background = ElioColors.Scrim });
-            _ownMaxWidth = dialog.MaxWidth;
-            _ownMaxHeight = dialog.MaxHeight;
-            Children.Add(WithCloseButton(dialog, () => result.TrySetResult(cancelled)));
-            if (!IsKeyboardFocusWithin) Focus();
-            Fit();
+        _waiting.Enqueue(() => ShowAsync(result, cancelled, build));
 
-            // Whatever way the dialog ends, it comes down. One whose work failed used to stay up for good, over
-            // everything, with no dialog able to follow it; the failure itself reaches whoever asked for the dialog.
-            await ((Task)result.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
-            Children.Clear();
-            CurrentDialog = null;
-            _cancelCurrent = null;
-            IsVisible = false;
-
-            // The keyboard goes back where it was, unless whoever asked has already put it somewhere.
-            IInputElement? now = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            if (now is null || ReferenceEquals(now, this) || now is Visual gone && TopLevel.GetTopLevel(gone) is null)
-            {
-                if (before is Control { IsEffectivelyVisible: true } back and not MenuItem && TopLevel.GetTopLevel(back) == TopLevel.GetTopLevel(this)) back.Focus();
-                else KeyboardHome?.Invoke();
-            }
-        });
+        // A list that is up for as long as the user likes makes room for what was just asked for.
+        _stepAside?.Invoke();
         _ = Pump();
         return result.Task;
+    }
+
+    private async Task ShowAsync<T>(TaskCompletionSource<T> result, T cancelled, Func<TaskCompletionSource<T>, Control> build)
+    {
+        Control dialog = build(result);
+        void GiveUp() => result.TrySetResult(cancelled);
+        var ownMaxSize = new Size(dialog.MaxWidth, dialog.MaxHeight);
+        var layer = new Layer(dialog, new Border { Background = ElioColors.Scrim }, WithCloseButton(dialog, GiveUp), GiveUp, ownMaxSize);
+
+        // Shown before anything goes into it: nothing in a hidden panel can take the keyboard, and what was typed
+        // for the dialog then went to the terminal behind it.
+        IInputElement? before = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        IsVisible = true;
+        _layers.Add(layer);
+        LetTheTopOneBeUsed();
+        Children.Add(layer.Scrim);
+        Children.Add(layer.Holder);
+        if (!layer.Holder.IsKeyboardFocusWithin) Focus();
+        Fit();
+
+        // Whatever way the dialog ends, it comes down. One whose work failed used to stay up for good, over
+        // everything, with no dialog able to follow it; the failure itself reaches whoever asked for the dialog.
+        await ((Task)result.Task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        bool covered = _layers[^1] != layer;
+        _layers.Remove(layer);
+        Children.Remove(layer.Scrim);
+        Children.Remove(layer.Holder);
+        LetTheTopOneBeUsed();
+        IsVisible = _layers.Count > 0;
+
+        // A question that lies over this dialog has the keyboard, and keeps it.
+        if (covered) return;
+
+        // The keyboard goes back where it was, unless whoever asked has already put it somewhere.
+        IInputElement? now = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        if (now is null || ReferenceEquals(now, this) || now is Visual gone && TopLevel.GetTopLevel(gone) is null)
+        {
+            if (before is Control { IsEffectivelyVisible: true } back and not MenuItem && TopLevel.GetTopLevel(back) == TopLevel.GetTopLevel(this)) back.Focus();
+            else if (IsVisible) Focus();
+            else KeyboardHome?.Invoke();
+        }
+    }
+
+    // What lies under a question keeps everything that was put into it, and takes neither the pointer nor the keyboard
+    // until the question is answered: Tab would otherwise lead into it, and Enter then press a button nobody looks at.
+    private void LetTheTopOneBeUsed()
+    {
+        foreach (Layer layer in _layers) layer.Holder.IsEnabled = layer == _layers[^1];
     }
 
     /// <summary>
@@ -337,10 +370,13 @@ public sealed partial class DialogHost : Panel
 
     private static void FocusWhenShown(Control input) => input.AttachedToVisualTree += (_, _) => input.Focus();
 
+    /// <param name="label">What the box takes, where the message does not say it.</param>
+    /// <param name="saved">There is one already, which an empty box leaves as it is.</param>
     /// <returns>What was entered, or null if cancelled.</returns>
-    public Task<SecretAnswer?> AskSecretAsync(string title, string message, bool offerRemember) => Enqueue<SecretAnswer?>(null, result =>
+    public Task<SecretAnswer?> AskSecretAsync(string title, string message, bool offerRemember, string? label = null, bool saved = false) => Enqueue<SecretAnswer?>(null, result =>
     {
         TextBox input = Input(secret: true, tag: "secret");
+        if (saved) input.PlaceholderText = L.T("Saved. Leave empty to keep it.");
         var remember = new CheckBox { Content = L.T("Store in the encrypted vault"), IsChecked = true, IsVisible = offerRemember, Foreground = ElioColors.Text, Tag = "remember" };
         Button ok = MakeButton(L.T("Connect"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
@@ -349,7 +385,7 @@ public sealed partial class DialogHost : Panel
         cancel.Click += (_, _) => result.TrySetResult(null);
         SubmitOnEnter(input, Submit);
         FocusWhenShown(input);
-        return Frame(title, new StackPanel { Spacing = 10, Children = { Paragraph(message), input, remember } }, cancel, ok);
+        return Frame(title, new StackPanel { Spacing = 10, Children = { Paragraph(message), label is null ? input : Field(label, input), remember } }, cancel, ok);
     });
 
     /// <returns>The text entered, or null if cancelled.</returns>
@@ -430,14 +466,18 @@ public sealed partial class DialogHost : Panel
         return frame;
     });
 
-    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool danger = false, string? cancelText = null) => Enqueue(false, result =>
+    /// <param name="onTop">
+    /// Asks over the dialog that is on screen, if one is, for a question that cannot wait until the user is done with
+    /// that: whether the window may close. The dialog is there again afterwards, as it was.
+    /// </param>
+    public Task<bool> ConfirmAsync(string title, string message, string confirmText, bool danger = false, string? cancelText = null, bool onTop = false) => Enqueue(false, result =>
     {
         Button ok = MakeButton(confirmText, primary: !danger, danger: danger);
         Button cancel = MakeButton(cancelText ?? L.T("Cancel"), primary: false);
         ok.Click += (_, _) => result.TrySetResult(true);
         cancel.Click += (_, _) => result.TrySetResult(false);
         return Frame(title, Paragraph(message), cancel, ok);
-    });
+    }, onTop);
 
     /// <summary>Asks which of a few ways to go on. The first is offered as the usual one.</summary>
     /// <returns>The place of the chosen one in the list, or -1 if cancelled.</returns>
@@ -475,13 +515,18 @@ public sealed partial class DialogHost : Panel
         var identity = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "identity" };
         int identityIndex = 1 + identities.FindIndex(i => i.Id == existing?.IdentityId);
         var proxy = new ProxyFields(existing?.Proxy, forServer: true, existing is not null && !AppServices.Vault.IsLocked && AppServices.Vault.Get(ProxySettings.SecretId(existing.Id)) is not null);
+        var oneTimeKey = new OneTimeKeyField(existing is not null && !AppServices.Vault.IsLocked && AppServices.Vault.Get(OneTimeKey.SecretId(existing.Id)) is not null);
         TextBox tags = Input(existing is null ? null : string.Join(", ", existing.Tags), tag: "tags");
+        TextBox notes = MultiLine(existing?.Notes, "notes");
+
+        // Sentences, where the other boxes of this kind hold one setting to a line.
+        notes.TextWrapping = TextWrapping.Wrap;
         var group = new ComboBox { ItemsSource = groups.Select(g => g.Name).ToList(), SelectedIndex = Math.Max(0, groups.ToList().FindIndex(g => g.Id == existing?.GroupId)), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "group" };
         var error = new TextBlock { Foreground = ElioColors.Danger, IsVisible = false, TextWrapping = TextWrapping.Wrap };
         Button save = MakeButton(L.T("Save"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP" }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
+        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP", "VNC" }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
 
         SerialSettings line = existing?.Serial ?? new SerialSettings();
         int[] dataBitChoices = [5, 6, 7, 8];
@@ -492,6 +537,7 @@ public sealed partial class DialogHost : Panel
         // A box of its own, so that the starting folder of a shell is never taken for a folder to share.
         TextBox shared = Input(existing?.Kind == HostKind.Rdp ? existing.Directory : null, tag: "shared-folder");
         Control sharedField = Field(L.T("Folder the remote desktop can see (empty for none)"), shared);
+        TextBlock vncNote = Label(L.T("VNC is not encrypted. Someone on the network in between can see the desktop and read what you type. If the computer has SSH, add it as an SSH server and open its VNC desktop from the menu of that server."));
         TextBox variables = MultiLine(existing is null ? null : string.Join('\n', existing.Environment.Select(v => $"{v.Key}={v.Value}")), "environment");
         var local = new StackPanel
         {
@@ -525,6 +571,9 @@ public sealed partial class DialogHost : Panel
         };
 
         var agent = new InheritableCheck(L.T("Use the keys in the SSH agent"), existing?.UseAgent == true, "agent");
+
+        // Not shown where there can be no ticket, but kept as it is: what was set on a computer comes back to it.
+        var kerberos = new InheritableCheck(L.T("Log in with Kerberos (the ticket of your domain sign-in, or of kinit)"), existing?.UseKerberos == true, "kerberos");
         CheckBox forwardAgent = Check(L.T("Let the server use my SSH agent (agent forwarding)"), existing?.ForwardAgent == true, "forward-agent");
         CheckBox mcpCommands = Check(L.T("AI tools may run commands on this server"), existing?.AllowMcpCommands == true, "mcp-commands");
 
@@ -545,6 +594,7 @@ public sealed partial class DialogHost : Panel
         TextBox forwards = MultiLine(existing is null ? null : string.Join('\n', existing.Forwards), "forwards");
         TextBox script = MultiLine(existing?.LoginScript, "script");
         TextBox remote = Input(existing?.RemoteCommand, tag: "remote");
+        var terminal = new TerminalFields(existing, mosh.Box);
 
         // The same variables as a local profile's, asked of the server instead. They are kept in one place on the server entry.
         TextBox sshVariables = MultiLine(existing is null || existing.Kind != HostKind.Ssh ? null : string.Join('\n', existing.Environment.Select(v => $"{v.Key}={v.Value}")), "ssh-environment");
@@ -555,10 +605,11 @@ public sealed partial class DialogHost : Panel
         var advanced = new StackPanel
         {
             Spacing = 12,
-            IsVisible = existing is not null && (existing.UseAgent || existing.ForwardAgent || existing.AllowMcpCommands || existing.AllowMcpFiles || existing.ForwardX11 || existing.UseMosh || !existing.AutoReconnect || existing.JumpHosts.Count > 0 || existing.Forwards.Count > 0 || existing.LoginScript is not null || existing.RemoteCommand is not null || existing.Proxy is not null || (existing.Kind == HostKind.Ssh && existing.Environment.Count > 0) || existing.LogOutput || existing.RecordSessions || existing.KeepAliveSeconds > 0 || existing.ShareConnection),
+            IsVisible = existing is not null && (existing.UseAgent || (existing.UseKerberos && Kerberos.IsSupported) || existing.ForwardAgent || existing.AllowMcpCommands || existing.AllowMcpFiles || existing.ForwardX11 || existing.UseMosh || !existing.AutoReconnect || existing.JumpHosts.Count > 0 || existing.Forwards.Count > 0 || existing.LoginScript is not null || existing.RemoteCommand is not null || existing.Proxy is not null || (existing.Kind == HostKind.Ssh && existing.Environment.Count > 0) || existing.LogOutput || existing.RecordSessions || existing.KeepAliveSeconds > 0 || existing.ShareConnection || TerminalFields.AreSet(existing)),
             Children =
             {
                 agent.Box,
+                kerberos.Box,
                 forwardAgent,
                 forwardX11,
                 mosh.Box,
@@ -567,6 +618,7 @@ public sealed partial class DialogHost : Panel
                 recordSessions,
                 shareConnection,
                 Field(L.T("Seconds between keep-alives on a quiet connection (empty for 20)"), keepAlive),
+                terminal.View,
                 mcpCommands,
                 mcpNote,
                 mcpFiles,
@@ -598,7 +650,8 @@ public sealed partial class DialogHost : Panel
             var chosen = (HostKind)kind.SelectedIndex;
             bool ssh = chosen == HostKind.Ssh;
             bool rdp = chosen == HostKind.Rdp;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp;
+            bool vnc = chosen == HostKind.Vnc;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc;
             string host = address.Text?.Trim() ?? string.Empty;
             string account = user.Text?.Trim() ?? string.Empty;
             int number = 0;
@@ -612,7 +665,7 @@ public sealed partial class DialogHost : Panel
                 {
                     HostKind.Ssh => L.T("An address, a user name and a valid port are required."),
                     HostKind.Rdp => L.T("An address, a user name and a valid port are required."),
-                    HostKind.Telnet => L.T("An address and a valid port are required."),
+                    HostKind.Telnet or HostKind.Vnc => L.T("An address and a valid port are required."),
                     HostKind.Serial => L.T("A port name is required."),
                     _ => L.T("A command to run is required."),
                 }, inAdvanced: false);
@@ -621,12 +674,18 @@ public sealed partial class DialogHost : Panel
 
             // Zero is "the group's port", and is only saved where a group really has one to give. Everywhere
             // else the usual port is written out, as it always was.
-            if (network && !portGiven) number = rdp ? 3389 : !ssh ? 23 : inherited.PortFrom is null ? ConnectionResolver.DefaultSshPort : 0;
+            if (network && !portGiven) number = rdp ? 3389 : vnc ? DesktopLogin.UsualVncPort : !ssh ? 23 : inherited.PortFrom is null ? ConnectionResolver.DefaultSshPort : 0;
 
             ProxySettings? through = null;
             if (ssh && !proxy.TryRead(out through, out string proxyProblem))
             {
                 Fail(proxyProblem, inAdvanced: true);
+                return;
+            }
+
+            if (ssh && !oneTimeKey.TryRead(out string keyProblem))
+            {
+                Fail(keyProblem, inAdvanced: false);
                 return;
             }
 
@@ -649,6 +708,7 @@ public sealed partial class DialogHost : Panel
                     Enter = (SerialEnter)Math.Max(0, enter.SelectedIndex),
                     LfToCrLf = lineFeeds.IsChecked == true,
                     HexDump = hexDump.IsChecked == true,
+                    Unknown = existing?.Serial?.Unknown,
                 };
             }
 
@@ -700,7 +760,14 @@ public sealed partial class DialogHost : Panel
                     return;
                 }
 
+                forward.Unknown = existing?.Forwards.Find(before => before.ToString() == forward.ToString())?.Unknown;
                 parsedForwards.Add(forward);
+            }
+
+            if (!terminal.TryRead(chosen, out string? terminalType, out string? charset, out string terminalProblem))
+            {
+                Fail(terminalProblem, inAdvanced: true);
+                return;
             }
 
             if (ssh) SwitchOnMcpInSettings(mcpCommands, mcpEverywhere);
@@ -713,12 +780,14 @@ public sealed partial class DialogHost : Panel
                 Name = string.IsNullOrWhiteSpace(name.Text) ? host : name.Text.Trim(),
                 Address = host,
                 Port = network ? number : 0,
-                User = ssh || rdp ? account : string.Empty,
+                User = ssh || rdp || vnc ? account : string.Empty,
                 KeyPath = !ssh || string.IsNullOrWhiteSpace(key.Text) ? null : key.Text.Trim(),
                 IdentityId = ssh && identity.SelectedIndex > 0 ? identities[identity.SelectedIndex - 1].Id : null,
                 GroupId = group.SelectedIndex >= 0 ? groups[group.SelectedIndex].Id : null,
                 Tags = (tags.Text ?? string.Empty).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(),
+                Notes = string.IsNullOrWhiteSpace(notes.Text) ? null : notes.Text.Trim(),
                 UseAgent = ssh && agent.Own,
+                UseKerberos = ssh && kerberos.Own,
                 ForwardAgent = ssh && forwardAgent.IsChecked == true,
                 AllowMcpCommands = ssh && mcpCommands.IsChecked == true,
                 AllowMcpFiles = ssh && mcpFiles.IsChecked == true,
@@ -728,7 +797,7 @@ public sealed partial class DialogHost : Panel
                 Proxy = through,
 
                 // A shell that was closed has nothing to come back to.
-                AutoReconnect = chosen is not (HostKind.Local or HostKind.Rdp) && reconnect.IsChecked == true,
+                AutoReconnect = chosen is not (HostKind.Local or HostKind.Rdp or HostKind.Vnc) && reconnect.IsChecked == true,
                 JumpHosts = jumpIds,
                 Forwards = parsedForwards,
                 LoginScript = string.IsNullOrWhiteSpace(script.Text) ? null : script.Text.Trim(),
@@ -740,7 +809,21 @@ public sealed partial class DialogHost : Panel
                 RecordSessions = recordSessions.IsChecked == true,
                 ShareConnection = ssh && shareConnection.IsChecked == true,
                 KeepAliveSeconds = ssh && int.TryParse(keepAlive.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int seconds) ? Math.Clamp(seconds, 0, 3600) : 0,
+                TerminalType = terminalType,
+                Charset = charset,
+
+                // Nothing the form could show, and nothing it should lose.
+                Unknown = existing?.Unknown,
             };
+
+            // First of the two that go into the vault, because it is the one that can fail: the form then stays
+            // open with nothing half saved.
+            if (!oneTimeKey.Store(entry.Id, ssh, out string vaultProblem))
+            {
+                Fail(vaultProblem, inAdvanced: false);
+                return;
+            }
+
             proxy.Store(entry.Id, through);
             result.TrySetResult(entry);
         }
@@ -748,6 +831,7 @@ public sealed partial class DialogHost : Panel
         save.Click += (_, _) => Submit();
         cancel.Click += (_, _) => result.TrySetResult(null);
         foreach (TextBox box in new[] { name, address, port, user, key, tags, jumps, remote, baud }) SubmitOnEnter(box, Submit);
+        oneTimeKey.OnEnter(Submit);
         FocusWhenShown(name);
 
         var addressRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,12,90") };
@@ -796,12 +880,14 @@ public sealed partial class DialogHost : Panel
 
             // An identity stands in for the key file and the password, and for the user name when it has one.
             bool rdp = (HostKind)kind.SelectedIndex == HostKind.Rdp;
-            userField.IsVisible = rdp || (ssh && !(own && identities[identity.SelectedIndex - 1].User.Length > 0));
+            bool vnc = (HostKind)kind.SelectedIndex == HostKind.Vnc;
+            userField.IsVisible = rdp || vnc || (ssh && !(own && identities[identity.SelectedIndex - 1].User.Length > 0));
             keyField.IsVisible = ssh && !own;
-            user.PlaceholderText = rdp ? "DOMAIN\\user" : applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
-            port.PlaceholderText = rdp ? "3389" : ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
+            user.PlaceholderText = rdp ? "DOMAIN\\user" : vnc ? L.T("Only for a Mac") : applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
+            port.PlaceholderText = rdp ? "3389" : vnc ? "5900" : ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
             jumps.PlaceholderText = applies.JumpHosts.Count == 0 ? null : FromGroup(JumpHostNames(applies.JumpHosts, allHosts), applies.JumpHostsFrom);
             agent.ShowInherited(fromGroup.AgentFrom);
+            kerberos.ShowInherited(fromGroup.KerberosFrom);
             mosh.ShowInherited(fromGroup.MoshFrom);
             proxy.SetInherited(fromGroup.Proxy is { } inheritedProxy
                 ? FromGroup(inheritedProxy.Kind switch
@@ -818,6 +904,7 @@ public sealed partial class DialogHost : Panel
         group.SelectionChanged += (_, _) => ShowInherited();
         identity.SelectionChanged += (_, _) => ShowInherited();
         agent.Box.IsCheckedChanged += (_, _) => ShowInherited();
+        kerberos.Box.IsCheckedChanged += (_, _) => ShowInherited();
         mosh.Box.IsCheckedChanged += (_, _) => ShowInherited();
 
         // Shows the fields that mean something for the chosen kind of connection.
@@ -826,11 +913,12 @@ public sealed partial class DialogHost : Panel
             var chosen = (HostKind)kind.SelectedIndex;
             bool ssh = chosen == HostKind.Ssh;
             bool rdp = chosen == HostKind.Rdp;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp;
+            bool vnc = chosen == HostKind.Vnc;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc;
 
             // Nothing under Advanced means anything to a desktop yet.
-            toggleAdvanced.IsVisible = !rdp;
-            if (rdp) advanced.IsVisible = false;
+            toggleAdvanced.IsVisible = !rdp && !vnc;
+            if (rdp || vnc) advanced.IsVisible = false;
 
             IReadOnlyList<string> ports = chosen == HostKind.Serial ? SerialTransport.PortNames() : [];
             ((TextBlock)addressField.Children[0]).Text = chosen switch
@@ -842,22 +930,27 @@ public sealed partial class DialogHost : Panel
             Grid.SetColumnSpan(addressField, network ? 1 : 3);
             portField.IsVisible = network;
             identityField.IsVisible = ssh;
+            oneTimeKey.View.IsVisible = ssh;
             serial.IsVisible = chosen == HostKind.Serial;
             sharedField.IsVisible = rdp && OperatingSystem.IsWindows();
+            vncNote.IsVisible = vnc;
             local.IsVisible = chosen == HostKind.Local;
             agent.Box.IsVisible = forwardAgent.IsVisible = mcpCommands.IsVisible = mcpFiles.IsVisible = forwardX11.IsVisible = mosh.Box.IsVisible = jumpsField.IsVisible = forwardsField.IsVisible = remoteField.IsVisible = proxy.View.IsVisible = ssh;
+            kerberos.Box.IsVisible = ssh && Kerberos.IsSupported;
             reconnect.IsVisible = chosen != HostKind.Local;
-
-            // Follows the kind only while the port is still the other kind's usual one.
-            if (chosen == HostKind.Telnet && port.Text is "22" or "3389") port.Text = "23";
-            else if (ssh && port.Text is "23" or "3389") port.Text = "22";
-            else if (rdp && port.Text is "22" or "23") port.Text = "3389";
+            terminal.ShowFor(chosen);
 
             // The user name and key fields are shown or hidden there, by the kind and by the identity together.
             ShowInherited();
         }
 
-        kind.SelectionChanged += (_, _) => ShowKind();
+        kind.SelectionChanged += (_, _) =>
+        {
+            // The port follows the kind only while it is still another kind's usual one.
+            if (port.Text is "22" or "23" or "3389" or "5900")
+                port.Text = (HostKind)kind.SelectedIndex switch { HostKind.Ssh => "22", HostKind.Telnet => "23", HostKind.Rdp => "3389", HostKind.Vnc => "5900", _ => port.Text };
+            ShowKind();
+        };
         ShowKind();
 
         return Frame(
@@ -878,11 +971,14 @@ public sealed partial class DialogHost : Panel
                         identityField,
                         userField,
                         keyField,
+                        oneTimeKey.View,
                         serial,
                         local,
                         sharedField,
+                        vncNote,
                         Field(L.T("Group"), group),
                         Field(L.T("Tags (separated by commas)"), tags),
+                        Field(L.T("Notes (for you to read; nothing in them is sent to the server)"), notes),
                         toggleAdvanced,
                         advanced,
                         error,
@@ -899,6 +995,11 @@ public sealed partial class DialogHost : Panel
     public Task<bool> EditSettingsAsync(AppSettings settings, Action? connectAiTool = null) => Enqueue(false, result =>
     {
         var themes = TerminalTheme.All.Select(t => t.Name).ToList();
+
+        // A theme chosen on another device and not on this one, as an imported one is until it is imported here too,
+        // stays in the list, so that saving the settings here does not put another in its place for every device.
+        foreach (string chosen in new[] { settings.Theme, settings.LightTheme })
+            if (chosen is { Length: > 0 } && !themes.Contains(chosen)) themes.Add(chosen);
         var theme = new ComboBox { ItemsSource = themes, SelectedIndex = Math.Max(0, themes.IndexOf(settings.Theme)), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "theme" };
 
         // The first choice follows the operating system. Each language is listed under its own name.
@@ -907,8 +1008,53 @@ public sealed partial class DialogHost : Panel
         int currentLanguage = settings.Language is null ? 0 : 1 + Math.Max(0, L.Languages.ToList().FindIndex(l => l.Code == settings.Language));
         var language = new ComboBox { ItemsSource = languageNames, SelectedIndex = currentLanguage, HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "language" };
         TextBox size = Input(settings.FontSize.ToString(System.Globalization.CultureInfo.InvariantCulture), tag: "size");
+
+        // The font that comes with Elio leads the list and stands for no choice at all. A font chosen on another
+        // computer and missing on this one stays in the list, so that saving the settings here does not lose it.
+        List<string> fonts = [];
+        var font = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "font" };
+        void ListFonts(IReadOnlyList<string> installed, string? chosen)
+        {
+            fonts = [L.T("{0} (comes with Elio)", "JetBrains Mono"), .. installed];
+            if (chosen is { Length: > 0 } && !fonts.Contains(chosen, StringComparer.OrdinalIgnoreCase)) fonts.Add(chosen);
+            font.ItemsSource = fonts;
+            font.SelectedIndex = chosen is { Length: > 0 } ? Math.Max(0, fonts.FindIndex(1, f => f.Equals(chosen, StringComparison.OrdinalIgnoreCase))) : 0;
+        }
+
+        // The installed ones may take a while to be found the first time. The settings do not wait for them. They are
+        // added when they are there, or when the list is opened, which then waits, so that nobody sees half of it.
+        Task<IReadOnlyList<string>> installedFonts = InstalledFonts();
+        bool allFonts = installedFonts.IsCompleted;
+        ListFonts(allFonts ? installedFonts.Result : [], settings.FontFamily);
+        if (!allFonts)
+        {
+            font.DropDownOpened += (_, _) => AddInstalledFonts();
+            installedFonts.ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(AddInstalledFonts), TaskScheduler.Default);
+        }
+
+        void AddInstalledFonts()
+        {
+            if (allFonts) return;
+            allFonts = true;
+            ListFonts(installedFonts.Result, font.SelectedIndex > 0 ? fonts[font.SelectedIndex] : null);
+        }
+
+        TextBox scrollback = Input(settings.ScrollbackLines.ToString(System.Globalization.CultureInfo.InvariantCulture), tag: "scrollback");
         CheckBox ligatures = Check(L.T("Use font ligatures"), settings.Ligatures, "ligatures");
+        var look = new TerminalLookFields(settings);
         CheckBox restore = Check(L.T("Restore tabs at startup"), settings.RestoreSessions, "restore");
+
+        // A phone has no window to close, and its system decides when the app goes.
+        CheckBox confirmClose = Check(L.T("Ask before closing a window that has connections open or programs running"), settings.ConfirmClose, "confirm-close");
+        confirmClose.IsVisible = !AppServices.MobileLayout;
+
+        // Only Android ends an app that is out of sight and offers a way to ask it not to.
+        CheckBox keepConnections = Check(L.T("Keep connections open while another app is in front (a notification shows for as long as they are)"), settings.KeepConnectionsInBackground, "keep-connections");
+        keepConnections.IsVisible = OperatingSystem.IsAndroid();
+
+        // Offered where there is a way to show one. A phone has none, and is sent none.
+        CheckBox systemNotifications = Check(L.T("Show a system notification for a bell, a finished task or a watched word while Elio is not in front"), settings.SystemNotifications, "system-notifications");
+        systemNotifications.IsVisible = AppServices.ShowNotification is not null;
         CheckBox copy = Check(L.T("Copy on select"), settings.CopyOnSelect, "copy");
         CheckBox paste = Check(L.T("Paste with right click"), settings.RightClickPaste, "paste");
         CheckBox light = Check(L.T("Light interface (applies after a restart)"), settings.LightInterface, "light");
@@ -929,7 +1075,8 @@ public sealed partial class DialogHost : Panel
         CheckBox updates = Check(L.T("Check for new versions when Elio starts"), settings.CheckForUpdates, "updates");
         updates.IsVisible = !AppServices.MobileLayout;
         Vault vault = AppServices.Vault;
-        bool helloOffered = OperatingSystem.IsWindows() && vault.HelloSupported && (vault.HelloEnabled || WindowsHelloProtector.IsAvailable());
+        // A vault with a password of its own is not put behind Windows Hello as well: one lock at a time.
+        bool helloOffered = OperatingSystem.IsWindows() && vault.HelloSupported && !vault.PasswordEnabled && (vault.HelloEnabled || WindowsHelloProtector.IsAvailable());
         CheckBox hello = Check(L.T("Ask for Windows Hello before saved passwords are used"), helloOffered && vault.HelloEnabled, "hello");
         hello.IsVisible = helloOffered;
 
@@ -937,6 +1084,7 @@ public sealed partial class DialogHost : Panel
         // after that check has succeeded, which happens once the dialog is out of its way.
         CheckBox lockApp = Check(L.T("Lock Elio with this device's fingerprint, face or passcode"), settings.LockApp, "lock-app");
         lockApp.IsVisible = AppServices.Authenticate is not null;
+        CheckBox earlierStates = Check(L.T("Keep earlier states of servers and saved passwords on this device, to go back to after a mistake"), settings.KeepEarlierStates, "earlier-states");
         CheckBox mcp = Check(L.T("Let AI tools connected with \"elio --mcp\" run commands on your servers"), settings.McpRunCommands, "mcp");
         CheckBox mcpFiles = Check(L.T("Let AI tools connected with \"elio --mcp\" send files from this computer to your servers and save files from them here"), settings.McpTransferFiles, "mcp-files");
         CheckBox mcpRelay = Check(L.T("Let AI tools that run elsewhere, such as Claude on the web, reach Elio through a server while it is open"), settings.McpRelayEnabled, "mcp-relay");
@@ -965,8 +1113,16 @@ public sealed partial class DialogHost : Panel
             settings.Language = language.SelectedIndex <= 0 ? null : L.Languages[language.SelectedIndex - 1].Code;
             // A comma is how many languages write 14.5, and read as it stands it would make that 145.
             if (double.TryParse(size.Text?.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed)) settings.FontSize = Math.Clamp(parsed, 8, 32);
+            settings.FontFamily = font.SelectedIndex > 0 ? fonts[font.SelectedIndex] : null;
+
+            // Only the digits count, so that 10,000 and 10.000 and 10 000 all mean the same number of lines.
+            if (int.TryParse(new string((scrollback.Text ?? string.Empty).Where(char.IsAsciiDigit).Take(9).ToArray()), out int lines)) settings.ScrollbackLines = Math.Clamp(lines, AppSettings.MinScrollbackLines, AppSettings.MaxScrollbackLines);
             settings.Ligatures = ligatures.IsChecked == true;
+            look.Store(settings);
             settings.RestoreSessions = restore.IsChecked == true;
+            settings.ConfirmClose = confirmClose.IsChecked == true;
+            settings.KeepConnectionsInBackground = keepConnections.IsChecked == true;
+            settings.SystemNotifications = systemNotifications.IsChecked == true;
             settings.CopyOnSelect = copy.IsChecked == true;
             settings.RightClickPaste = paste.IsChecked == true;
             settings.LightInterface = light.IsChecked == true;
@@ -992,6 +1148,7 @@ public sealed partial class DialogHost : Panel
             settings.CheckForUpdates = updates.IsChecked == true;
             if (helloOffered && (hello.IsChecked == true) != vault.HelloEnabled) _ = ChangeHelloAsync(vault, hello.IsChecked == true);
             if (lockApp.IsVisible && (lockApp.IsChecked == true) != settings.LockApp) _ = ChangeLockAsync(lockApp.IsChecked == true);
+            if ((earlierStates.IsChecked == true) != settings.KeepEarlierStates) _ = ChangeEarlierStatesAsync(earlierStates.IsChecked == true);
             if (links is not null && (openLinks.IsChecked == true) != linksWereOurs) _ = ChangeLinksAsync(links, openLinks.IsChecked == true);
             settings.Highlights = (highlights.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(ParseHighlight).ToList();
             settings.Triggers = (triggers.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
@@ -1010,7 +1167,7 @@ public sealed partial class DialogHost : Panel
         };
         cancel.Click += (_, _) => result.TrySetResult(false);
 
-        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font size"), size), light, ligatures, restore, updates, copy, paste, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
+        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, updates, copy, paste, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, earlierStates, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
     });
 
     /// <summary>

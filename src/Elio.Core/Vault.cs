@@ -5,7 +5,9 @@ namespace Elio.Core;
 
 /// <summary>
 /// Passwords and key passphrases, encrypted on disk. The encryption key is itself locked to the
-/// signed-in user by the operating system, so a copied file is useless on its own.
+/// signed-in user by the operating system, so a copied file is useless on its own. The user can put the key
+/// behind a password of their own instead, which is also the only way to keep anything where the system has no
+/// keyring.
 /// </summary>
 public sealed class Vault
 {
@@ -27,10 +29,11 @@ public sealed class Vault
     // it is, and asks for a gesture for one stored with it.
     private readonly WindowsHelloProtector? _hello;
 
-    private readonly bool _available;
+    // Not fixed for good: a password gives a vault to a system that had nowhere to keep its key.
+    private bool _available;
     private byte[]? _key;
 
-    // Null while the vault is locked behind Windows Hello.
+    // Null while the vault is locked, behind Windows Hello or behind its password.
     private VaultContents? _contents;
 
     // Set when the key in memory came through Windows Hello, with the moment it did, so that it is dropped
@@ -40,6 +43,40 @@ public sealed class Vault
 
     /// <summary>False where no system key store is wired up yet. Secrets then last only as long as the app.</summary>
     public bool IsAvailable => _available;
+
+    /// <summary>
+    /// What would make the vault work, in words for the user, where it does not and something can be done about it.
+    /// Null while the vault works, and where there is nothing to suggest.
+    /// </summary>
+    /// <remarks>
+    /// Only Linux has this to say: its key store is a program that may not be installed, in front of a keyring that
+    /// may not be running. Left unsaid, a password that is asked for again after every start looks like a fault.
+    /// </remarks>
+    public string? KeyStoreHelp =>
+        _available || _protector is not null || !OperatingSystem.IsLinux() ? null
+        : (SystemKeyStore.Supported ? L.T("Saved passwords are kept with the system's keyring, and none answered. Start one, such as GNOME Keyring, KWallet or KeePassXC, and start Elio again.")
+            : L.T("Saved passwords are kept with the system's keyring, and the secret-tool command that reaches it is not installed. Install the libsecret-tools package (libsecret on Fedora and Arch Linux) and start Elio again."))
+          + " " + L.T("Or give the vault a password of your own, with \"Set a password for the vault\" in the command palette.");
+
+    /// <summary>Whether the vault's key is behind a password of the user's own. Never prompts.</summary>
+    public bool PasswordEnabled
+    {
+        get
+        {
+            try
+            {
+                return PasswordBlob() is not null;
+            }
+            catch (VaultLockedException)
+            {
+                // The file cannot be read right now, so there is nothing to say about it.
+                return false;
+            }
+        }
+    }
+
+    /// <summary>The shortest password <see cref="SetPassword"/> takes.</summary>
+    public static int MinPasswordLength => VaultPassword.MinLength;
 
     /// <summary>Whether this vault can be put behind Windows Hello at all. <see cref="WindowsHelloProtector.IsAvailable"/> says whether Hello is set up.</summary>
     public bool HelloSupported => _hello is not null && _available;
@@ -60,7 +97,7 @@ public sealed class Vault
         }
     }
 
-    /// <summary>Whether the next use will ask for a Windows Hello gesture. Never prompts.</summary>
+    /// <summary>Whether the vault is shut: the next use would ask for a Windows Hello gesture, or the vault's password has not been given. Never prompts.</summary>
     public bool IsLocked
     {
         get
@@ -79,7 +116,10 @@ public sealed class Vault
     public Vault()
     {
         _protector = VaultKeys.Platform;
-        if (OperatingSystem.IsWindows())
+
+        // A test that stands in for the system's keychain wants the way a Mac or a Linux desktop keeps the key,
+        // whatever it runs on.
+        if (OperatingSystem.IsWindows() && SystemKeyStore.Override is null)
         {
             _protector ??= new DpapiProtector(Context);
             _hello = new WindowsHelloProtector(_protector);
@@ -91,25 +131,27 @@ public sealed class Vault
         try
         {
             _key = LoadOrCreateKey(prompt: false, out locked);
+            if (!locked) _contents = _key is null ? new VaultContents() : Read(_key);
         }
         catch (VaultLockedException)
         {
-            // A key file behind Hello that this copy cannot read, written by a newer Elio or damaged. The app still
-            // starts, with the vault locked; opening it says why, and the file is left exactly as it is.
+            // A key file behind Hello that this copy cannot read, written by a newer Elio or damaged, or a file that
+            // cannot be read at all just now. The app still starts, with the vault locked; opening it says why, and the
+            // files are left exactly as they are.
             _key = null;
             locked = true;
         }
 
         _available = _key is not null || locked;
-        if (!locked) _contents = _key is null ? new VaultContents() : Read(_key);
     }
 
     /// <summary>
     /// Opens the vault if it is locked, asking for a Windows Hello gesture. The prompt blocks the calling
     /// thread until it is answered. Reading or changing a secret does the same on its own; this is for asking
-    /// at a moment of the app's choosing.
+    /// at a moment of the app's choosing. A vault behind a password of its own is not opened this way, since
+    /// only the app can ask for that: see <see cref="UnlockWithPassword"/>.
     /// </summary>
-    /// <exception cref="VaultLockedException">The user cancelled, or Hello could not open the vault. Nothing was changed.</exception>
+    /// <exception cref="VaultLockedException">The user cancelled, Hello could not open the vault, or the vault waits for its password. Nothing was changed.</exception>
     public void Unlock()
     {
         lock (_gate) _declined = false;
@@ -131,6 +173,202 @@ public sealed class Vault
     }
 
     /// <summary>
+    /// Opens a vault that is behind a password. Stretching the password takes a moment by design, so this belongs on
+    /// a thread that may wait.
+    /// </summary>
+    /// <returns>False when this is not the vault's password. True when the vault is open afterwards, which it also is when it was open already.</returns>
+    /// <exception cref="VaultLockedException">The key file is damaged, or was written by a newer Elio, and no password opens it here. Or one of the files cannot be read right now.</exception>
+    public bool UnlockWithPassword(string password)
+    {
+        byte[]? blob;
+        lock (_gate)
+        {
+            ForgetIfRelocked();
+            if (_contents is not null) return true;
+            blob = PasswordBlob();
+        }
+
+        // No password on this vault: it opens the way it always has.
+        if (blob is null) return TryUnlock();
+
+        // Outside the lock, so that nothing else that looks at the vault waits for the stretching.
+        if (VaultPassword.Open(blob, password) is not byte[] key) return false;
+
+        lock (_gate)
+        {
+            if (_contents is null)
+            {
+                _contents = Read(key);
+                _key = key;
+                _declined = false;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>Whether this is the vault's password, for asking once more before it is changed or taken away. Takes as long as opening does.</summary>
+    public bool IsPassword(string password)
+    {
+        try
+        {
+            if (PasswordBlob() is not byte[] blob || VaultPassword.Open(blob, password) is not byte[] key) return false;
+
+            CryptographicOperations.ZeroMemory(key);
+            return true;
+        }
+        catch (VaultLockedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Puts the vault's key behind a password of the user's own, or changes that password. The stored secrets are
+    /// untouched: only the way to the key changes. From the next start on the vault begins shut, and only
+    /// <see cref="UnlockWithPassword"/> opens it. Where the system had nowhere to keep a key, this is what gives
+    /// the vault one. Stretching the password takes a moment by design.
+    /// </summary>
+    /// <remarks>
+    /// The key itself stays the same. So a copy of the key file from before, or the key as the system's keychain
+    /// kept it, would still open the vault without the password, and what Elio itself keeps of either is removed
+    /// here. A copy that someone made earlier is beyond reach, as it is when Windows Hello is turned on.
+    /// </remarks>
+    /// <exception cref="VaultLockedException">The vault is shut and has to be opened first, or the key could not be saved or could not be taken out of the system's keychain. The vault is as it was.</exception>
+    /// <exception cref="ArgumentException">The password is shorter than <see cref="MinPasswordLength"/>. Whoever asks the user for it checks that first and says so.</exception>
+    public void SetPassword(string password)
+    {
+        if (password.Length < VaultPassword.MinLength) throw new ArgumentException("The vault's password is too short.", nameof(password));
+
+        byte[]? before;
+        byte[] key;
+        bool changing;
+        lock (_gate)
+        {
+            // One lock at a time. Hello wraps the key in its own way, and laying a password over that would leave a
+            // vault that needs both and can be repaired by neither.
+            if (HelloEnabled)
+                throw new VaultLockedException(VaultLockReason.Unavailable, L.T("The vault is behind Windows Hello. Turn that off in Settings first to give the vault a password."));
+
+            _ = Open();
+            before = _key;
+
+            // A password that is being changed: the key came out of the key file, where the password before kept it.
+            changing = PasswordBlob() is not null;
+
+            // Where the system keeps no key there has been none so far, and what was saved lived only as long as the app.
+            key = before is null ? RandomNumberGenerator.GetBytes(KeySize) : (byte[])before.Clone();
+        }
+
+        // Outside the lock, so that nothing else that looks at the vault waits for the stretching.
+        byte[] blob = VaultPassword.Seal(key, password);
+
+        lock (_gate)
+        {
+            try
+            {
+                // The vault was started anew or shut while the password was being stretched: the key that was
+                // wrapped is no longer its key.
+                if (!ReferenceEquals(before, _key))
+                    throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be saved."));
+
+                // The key the system's keychain keeps would open the vault without the password for as long as it
+                // stayed there. If it cannot be taken out, the password would protect nothing while looking as if
+                // it did, so it is not set at all. A keychain that does not answer cannot say that the key is gone:
+                // it has to give the key out now, and no longer afterwards. Only this vault's own key is looked for.
+                // One that a vault from before left there opens nothing here, and that vault may still want it.
+                bool held = before is not null && KeychainHolds(before);
+                if (before is not null && !changing && !held && _protector is null && SystemKeyStore.Supported)
+                    throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be taken out of the system's keychain, so a password would protect nothing. The vault is as it was."));
+
+                // A password that is being changed found the keychain empty the first time round, unless Elio was
+                // stopped between writing the file and emptying it. The key is in the file as well, so it leaves the
+                // keychain before anything is written.
+                if (held && changing && !LetGoOf(before!))
+                    throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be taken out of the system's keychain, so a password would protect nothing. The vault is as it was."));
+
+                byte[]? stored = _protector is null ? blob : _protector.Protect(VaultPassword.ForKeyFile(blob));
+                if (stored is null)
+                    throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be saved."));
+
+                AtomicFile.Write(_keyPath, stream => stream.Write(stored));
+
+                // The copy of the previous file that is kept beside it would still open without the password.
+                File.Delete(_keyPath + ".bak");
+
+                if (held && !changing && !LetGoOf(before!))
+                {
+                    // The keychain still gives the key out, so nothing is lost with the file that was just written.
+                    File.Delete(_keyPath);
+                    throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be taken out of the system's keychain, so a password would protect nothing. The vault is as it was."));
+                }
+
+                if (before is not null) return;
+
+                // A vault file from a time when the system still kept a key cannot be read under the new one. It is
+                // put aside, not written over: the keyring that did not answer today may hold its key tomorrow.
+                PutAside(_dataPath);
+
+                // What was only held in memory until now is saved, under the key that has just been made.
+                _key = (byte[])key.Clone();
+                _available = true;
+                Write();
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(key);
+            }
+        }
+    }
+
+    // Whether the system's keychain gives out this very key right now. False where the key is kept another way, and
+    // for a keychain that does not answer.
+    private bool KeychainHolds(byte[] key) =>
+        _protector is null
+        && SystemKeyStore.Supported
+        && SystemKeyStore.Read(ElioPaths.DataDirectory) is byte[] kept
+        && CryptographicOperations.FixedTimeEquals(kept, key);
+
+    // Takes the key out of the system's keychain, which gave it out a moment ago. Whether that worked is read from
+    // the keychain itself, since the tools answer differently when there was nothing to remove.
+    private bool LetGoOf(byte[] key)
+    {
+        _ = SystemKeyStore.Remove(ElioPaths.DataDirectory);
+        return !KeychainHolds(key);
+    }
+
+    /// <summary>Takes the password away again: the key goes back to where the system keeps it. The vault has to be open.</summary>
+    /// <exception cref="VaultLockedException">The vault is shut, or this system has nowhere else to keep the key. The vault is as it was.</exception>
+    public void RemovePassword()
+    {
+        lock (_gate)
+        {
+            if (PasswordBlob() is null) return;
+
+            _ = Open();
+            if (_key is null)
+                throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be saved."));
+
+            if (_protector is not null)
+            {
+                if (_protector.Protect(_key) is not byte[] wrapped)
+                    throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be saved."));
+
+                AtomicFile.Write(_keyPath, stream => stream.Write(wrapped));
+                File.Delete(_keyPath + ".bak");
+                return;
+            }
+
+            // The file is the only place the key is in, so it goes only once the keychain gives the key back out.
+            if (!SystemKeyStore.Supported || !SystemKeyStore.Write(ElioPaths.DataDirectory, _key) || !KeychainHolds(_key))
+                throw new VaultLockedException(VaultLockReason.Unavailable, L.T("This system has nowhere else to keep the vault's key, so the password stays."));
+
+            File.Delete(_keyPath);
+            File.Delete(_keyPath + ".bak");
+        }
+    }
+
+    /// <summary>
     /// Puts the vault's key behind Windows Hello. The stored secrets are untouched: only the key file is
     /// rewritten. Windows asks for a gesture twice, to lock and to prove the lock opens.
     /// </summary>
@@ -141,6 +379,8 @@ public sealed class Vault
         {
             if (_hello is null || !_available)
                 throw new VaultLockedException(VaultLockReason.Unavailable, L.T("Windows Hello is not available on this device."));
+            if (PasswordBlob() is not null)
+                throw new VaultLockedException(VaultLockReason.Unavailable, L.T("The vault has a password of its own. Take that away first to use Windows Hello."));
             if (HelloEnabled) return;
 
             _ = Open();
@@ -182,13 +422,15 @@ public sealed class Vault
     {
         lock (_gate)
         {
-            string suffix = $".unreadable-{DateTime.UtcNow:yyyyMMddHHmmss}";
-            if (File.Exists(_keyPath)) File.Move(_keyPath, _keyPath + suffix, overwrite: true);
-            if (File.Exists(_dataPath)) File.Move(_dataPath, _dataPath + suffix, overwrite: true);
+            PutAside(_keyPath);
+            PutAside(_dataPath);
 
             Forget();
             _key = LoadOrCreateKey(prompt: false, out _);
             _contents = new VaultContents();
+
+            // The vault that was put aside may have had a password on a system that keeps no key of its own.
+            _available = _key is not null;
         }
     }
 
@@ -248,18 +490,82 @@ public sealed class Vault
     private byte[]? LoadOrCreateKey(bool prompt, out bool locked)
     {
         locked = false;
-        if (_protector is not null) return LoadOrCreateProtectedKey(_protector, prompt, out locked);
-        return SystemKeyStore.Supported ? LoadOrCreateStoredKey() : null;
+
+        // Read once, and everything is decided by these bytes. Another copy of Elio, such as the one an AI tool starts,
+        // may be giving the vault a password at this very moment. A second look would see the new file where the first
+        // one saw the old, and take it for something that cannot be read.
+        byte[]? stored = ReadIfThere(_keyPath);
+
+        // A key behind a password is opened by that password and by nothing else. It must never be taken for a
+        // file that cannot be read and be replaced by a new key: every saved secret would be left behind for good.
+        if (PasswordBlob(stored) is null)
+        {
+            if (_protector is not null) return LoadOrCreateProtectedKey(_protector, stored, prompt, out locked);
+            if (!SystemKeyStore.Supported) return null;
+            if (SystemKeyStore.Read(ElioPaths.DataDirectory) is { Length: KeySize } kept) return kept;
+
+            // The keychain has no key. That may be so only since a moment ago: a password that is being set writes the
+            // file first and takes the key out of the keychain then. So the file is looked at again before a new key
+            // is made.
+            if (PasswordBlob() is null) return CreateStoredKey();
+        }
+
+        if (prompt) throw new VaultLockedException(VaultLockReason.PasswordNeeded, L.T("The vault is locked with its password."));
+
+        locked = true;
+        return null;
+    }
+
+    // What the key file holds when it is a key behind a password, already out of the device's own wrapping. Null
+    // for every other file, and for one made on another device.
+    private byte[]? PasswordBlob() => PasswordBlob(ReadIfThere(_keyPath));
+
+    private byte[]? PasswordBlob(byte[]? stored)
+    {
+        if (stored is null) return null;
+
+        byte[]? blob = _protector is null ? stored : _protector.Unprotect(stored);
+        return blob is not null && VaultPassword.IsPasswordBlob(blob) ? blob : null;
+    }
+
+    /// <summary>
+    /// The bytes of one of the vault's files, or null when it is not there. One that is there and cannot be read says
+    /// nothing about what is in it. A new key or an empty vault made because of that would take the place of the one the
+    /// user has, so after a short wait for whoever holds the file this gives up instead.
+    /// </summary>
+    /// <exception cref="VaultLockedException">The file is there and cannot be read right now.</exception>
+    private static byte[]? ReadIfThere(string path)
+    {
+        const int Tries = 10;
+        for (int left = Tries - 1; ; left--)
+        {
+            try
+            {
+                // While Windows replaces a file there is a moment without one, in which only the copy of the old one is
+                // there.
+                if (File.Exists(path)) return AtomicFile.Read(path);
+                if (left == 0 || !File.Exists(path + ".bak")) return null;
+            }
+            catch (FileNotFoundException)
+            {
+                if (left == 0) return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (left == 0) throw new VaultLockedException(VaultLockReason.Failed, ErrorText.Of(ex));
+            }
+
+            Thread.Sleep(30);
+        }
     }
 
     // The key stays in a file, wrapped by something only this user on this device can undo: the device's own
     // key store on a phone, the Windows account on Windows, and Windows Hello on top of that if it is turned on.
-    private byte[]? LoadOrCreateProtectedKey(IKeyProtector protector, bool prompt, out bool locked)
+    private byte[]? LoadOrCreateProtectedKey(IKeyProtector protector, byte[]? stored, bool prompt, out bool locked)
     {
         locked = false;
-        if (File.Exists(_keyPath))
+        if (stored is not null)
         {
-            byte[] stored = AtomicFile.Read(_keyPath);
             bool hello = false;
             byte[]? existing = _hello is not null ? _hello.Open(stored, prompt, out hello) : protector.Unprotect(stored);
             if (existing is { Length: KeySize })
@@ -277,8 +583,7 @@ public sealed class Vault
             }
 
             // Created by another user or machine. Move it aside rather than silently losing it.
-            if (OperatingSystem.IsWindows())
-                File.Move(_keyPath, $"{_keyPath}.unreadable-{DateTime.UtcNow:yyyyMMddHHmmss}", overwrite: true);
+            if (OperatingSystem.IsWindows()) PutAside(_keyPath);
         }
 
         byte[] key = RandomNumberGenerator.GetBytes(KeySize);
@@ -289,20 +594,50 @@ public sealed class Vault
     }
 
     // On macOS and Linux the key lives in the system's keychain, not in a file beside the vault.
-    private static byte[]? LoadOrCreateStoredKey()
+    private static byte[]? CreateStoredKey()
     {
-        if (SystemKeyStore.Read(ElioPaths.DataDirectory) is { Length: KeySize } stored) return stored;
-
         byte[] key = RandomNumberGenerator.GetBytes(KeySize);
         return SystemKeyStore.Write(ElioPaths.DataDirectory, key) ? key : null;
     }
 
+    private const string SetAside = ".unreadable-";
+
+    /// <exception cref="VaultLockedException">The vault file is there and cannot be read right now. Nothing was changed.</exception>
     private VaultContents Read(byte[] key)
     {
-        if (!File.Exists(_dataPath)) return new VaultContents();
+        if (ReadIfThere(_dataPath) is byte[] file)
+        {
+            if (Opened(file, key) is VaultContents contents) return contents;
+            if (file.Length < NonceSize + TagSize) return new VaultContents();
 
-        byte[] file = AtomicFile.Read(_dataPath);
-        if (file.Length < NonceSize + TagSize) return new VaultContents();
+            PutAside(_dataPath);
+        }
+
+        return TakeBack(key) ?? new VaultContents();
+    }
+
+    // Out of the way, under a name that says when, and never over another file that was put aside in the same second.
+    private static void PutAside(string path)
+    {
+        if (!File.Exists(path)) return;
+
+        string aside = $"{path}{SetAside}{DateTime.UtcNow:yyyyMMddHHmmss}", free = aside;
+        for (int number = 2; File.Exists(free); number++) free = $"{aside}-{number}";
+
+        try
+        {
+            File.Move(path, free);
+        }
+        catch (FileNotFoundException)
+        {
+            // Another copy of Elio has just done the same.
+        }
+    }
+
+    // What a vault file holds, or null when this key does not open it.
+    private static VaultContents? Opened(byte[] file, byte[] key)
+    {
+        if (file.Length < NonceSize + TagSize) return null;
 
         byte[] plain = new byte[file.Length - NonceSize - TagSize];
         try
@@ -313,9 +648,36 @@ public sealed class Vault
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException)
         {
-            File.Move(_dataPath, $"{_dataPath}.unreadable-{DateTime.UtcNow:yyyyMMddHHmmss}", overwrite: true);
-            return new VaultContents();
+            return null;
         }
+    }
+
+    /// <summary>
+    /// Looks through the vault files that were put aside for one this key opens after all, the newest first, and makes
+    /// that the vault again. There is one when another key was in use for a while: a keyring that had forgotten this one
+    /// has it back, or an Elio from before passwords ran on a Mac or on Linux in the meantime and made a key of its own.
+    /// </summary>
+    private VaultContents? TakeBack(byte[] key)
+    {
+        try
+        {
+            string folder = Path.GetDirectoryName(_dataPath)!;
+            if (!Directory.Exists(folder)) return null;
+
+            foreach (string aside in Directory.GetFiles(folder, Path.GetFileName(_dataPath) + SetAside + "*").OrderDescending(StringComparer.Ordinal))
+            {
+                if (Opened(AtomicFile.Read(aside), key) is not VaultContents contents) continue;
+
+                File.Move(aside, _dataPath);
+                return contents;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // What was put aside stays where it is, and the next start looks again.
+        }
+
+        return null;
     }
 
     private static VaultContents Parse(byte[] plain)

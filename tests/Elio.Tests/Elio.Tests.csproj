@@ -9,6 +9,8 @@
     <GenerateProgramFile>false</GenerateProgramFile>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Avalonia without a screen, for the tests that start the window and click through it (WindowTests.cs). -->
+    <PackageReference Include="Avalonia.Headless" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="ZXing.Net" />
     <PackageReference Include="xunit" />

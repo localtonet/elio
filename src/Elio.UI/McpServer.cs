@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -51,6 +52,30 @@ public static class McpServer
     private const int ParseError = -32700;
     private const int MethodNotFound = -32601;
     private const int InvalidParams = -32602;
+
+    /// <summary>
+    /// The app's own vault, while this runs inside the app. A vault behind a password of its own is opened in the
+    /// window, the one place that password can be asked for, and a second copy read from the files would stay shut
+    /// however open the window's is. Null in `elio --mcp`, which has no window to ask in.
+    /// </summary>
+    internal static Func<Vault>? AppVault { get; set; }
+
+    /// <summary>What a tool is told when the vault waits for a password that nobody at this end can be asked for.</summary>
+    internal const string VaultWaitsForPassword =
+        "Elio's vault is locked with a password of its own, and saved passwords and keys cannot be used until it is typed. "
+        + "Only Elio's window can ask for it: the user has to open Elio and unlock the vault, and an AI tool that starts Elio itself (elio --mcp) cannot use saved passwords while the vault has one. "
+        + "The user can take the password off again in Elio with \"Remove the vault's password\" in the command palette.";
+
+    /// <summary>
+    /// The vault as it is on disk now, read afresh so that what the window saved a moment ago is seen. Where it is
+    /// behind a password and this runs inside the app, the app's own vault takes its place: that one is open once the
+    /// user has typed the password, and shut for tools too until then.
+    /// </summary>
+    private static Vault CurrentVault()
+    {
+        var vault = new Vault();
+        return vault.PasswordEnabled && AppVault?.Invoke() is { } inApp ? inApp : vault;
+    }
 
     public static async Task<int> RunAsync(Stream input, Stream output)
     {
@@ -229,7 +254,7 @@ public static class McpServer
             UploadTool,
             "Send a file to a server",
             "Sends one file from this computer to a saved server or a Localtonet device, over SFTP, and says how many bytes arrived. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
-            "The file to send, on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A relative path or a network path is refused.",
+            "The file to send, on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A relative path, a network path and Elio's own data folder are refused.",
             "Where to put it on the server. A folder, or a path ending in /, gets the file inside it under its own name. ~ stands for the home folder.",
             "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
         WriteTransferTool(
@@ -237,7 +262,7 @@ public static class McpServer
             DownloadTool,
             "Save a file from a server",
             "Saves one file from a saved server or a Localtonet device on this computer, over SFTP, and says where it was saved and how big it is. Works only if the user has allowed moving files in Elio's settings and for that server, and has connected to that server from Elio before (a Localtonet device needs an access key saved in Elio instead). A file already at the destination is not replaced unless overwrite is true. Every transfer is written to the same log as the commands.",
-            "Where to save it on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A folder, or a path ending in a separator, gets the file inside it under its own name; folders that are missing are made. A relative path or a network path is refused.",
+            "Where to save it on this computer, as a complete path (C:\\... on Windows, /... elsewhere). A folder, or a path ending in a separator, gets the file inside it under its own name; folders that are missing are made. A relative path, a network path and Elio's own data folder are refused.",
             "The file to fetch, on the server. ~ stands for the home folder.",
             "Replace the file if it is already there. Without it, a file that exists is left alone and the call fails.");
 
@@ -536,7 +561,12 @@ public static class McpServer
                 : $"{target.Name} is not open to AI tools that connect from elsewhere. The user can allow it in Elio: edit the server, open Advanced and tick \"{ElsewhereBox}\".");
         }
 
-        var vault = new Vault();
+        Vault vault = CurrentVault();
+
+        // Said before anything else: without this a tool would be told that no password is saved, and tell the user
+        // to save one again.
+        if (vault is { PasswordEnabled: true, IsLocked: true }) return (null, VaultWaitsForPassword);
+
         if (target.Localtonet)
         {
             // Without an access key the owner has to approve each connection in the browser, and there is nobody here to do that.
@@ -573,6 +603,15 @@ public static class McpServer
 
         // The same resolver the app's window uses: identities, group defaults and the proxy apply here too.
         List<SshEndpoint> path = SshEndpoints.ForPath(steps, id => fetched.TryGetValue(id, out string? secret) ? secret : vault.Get(id));
+        for (int i = 0; i < path.Count; i++)
+        {
+            if (TurnedDownLately(path[i]) is not { } said) continue;
+
+            string name = steps[i].Host.Name;
+            return (null, $"{name} turned down the login with the saved password a short while ago: {said.Why} The same password is not sent again for another {Math.Ceiling(said.Left.TotalMinutes)} min, since servers lock an account after a few wrong ones. "
+                + $"If it is wrong, the user has to connect to {name} in Elio and enter the right one, which is then used at once.");
+        }
+
         HostKeyPolicy policy = (endpoint, key) => known.Check(endpoint.Host, endpoint.Port, key.Fingerprint) == HostKeyStatus.Trusted;
         return (new Route(target, _ => Task.FromResult(new Opened(path, policy))), null);
     }
@@ -594,13 +633,36 @@ public static class McpServer
         return new Opened([link.Endpoint], link.IsDeviceKey, link);
     }
 
+    // Logins with a password that a server turned down, with what was said about it and when. A tool that hears that a
+    // command failed likes to try again at once, and so the same password is not sent to the same server again for a while.
+    // Another one that has been saved meanwhile is.
+    private static readonly ConcurrentDictionary<(string Host, int Port, string User, string Password), (string Why, long When)> TurnedDown = new();
+    private static readonly TimeSpan PauseAfterRefusal = TimeSpan.FromMinutes(15);
+
+    private static void NoteRefusal(LoginRefusedException? refused)
+    {
+        // Where the login took a one-time code as well, the password may be right, and the next code is another one.
+        if (refused is { CodeSent: false, Endpoint: { Password: { } password } server })
+            TurnedDown[(server.Host, server.Port, server.User, password)] = (refused.Message, Stopwatch.GetTimestamp());
+    }
+
+    private static (string Why, TimeSpan Left)? TurnedDownLately(SshEndpoint server)
+    {
+        if (server.Password is not { } password || !TurnedDown.TryGetValue((server.Host, server.Port, server.User, password), out (string Why, long When) said)) return null;
+
+        TimeSpan left = PauseAfterRefusal - Stopwatch.GetElapsedTime(said.When);
+        return left > TimeSpan.Zero ? (said.Why, left) : null;
+    }
+
     private static async Task<CommandResult> RunOnAsync(Route route, string command, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
         try
         {
             await using Opened opened = await route.OpenAsync(cancellation).ConfigureAwait(false);
-            return await SshCommandRunner.RunAsync(opened.Path, command, opened.Policy, cancellation).ConfigureAwait(false);
+            CommandResult result = await SshCommandRunner.RunAsync(opened.Path, command, opened.Policy, cancellation).ConfigureAwait(false);
+            NoteRefusal(result.Refused);
+            return result;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -618,9 +680,11 @@ public static class McpServer
         try
         {
             await using Opened opened = await route.OpenAsync(cancellation).ConfigureAwait(false);
-            return upload
+            FileTransferResult result = upload
                 ? await SftpFileTransfer.UploadAsync(opened.Path, localPath, remotePath, overwrite, opened.Policy, cancellation).ConfigureAwait(false)
                 : await SftpFileTransfer.DownloadAsync(opened.Path, remotePath, localPath, overwrite, opened.Policy, cancellation).ConfigureAwait(false);
+            NoteRefusal(result.Refused);
+            return result;
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {

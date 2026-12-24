@@ -78,11 +78,24 @@ public sealed class AiActivityPanel : UserControl
             ClipToBounds = true,
             Child = layout,
         };
+    }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Forget();
         foreach (AiRun run in AiRuns.All) Show(run);
         AiRuns.Started += Show;
         AiRuns.Ended += Show;
         AiRuns.Cleared += Forget;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        AiRuns.Started -= Show;
+        AiRuns.Ended -= Show;
+        AiRuns.Cleared -= Forget;
     }
 
     private void Forget()

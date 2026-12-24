@@ -57,6 +57,7 @@ public static partial class HostImport
 
                 // ssh tries the agent whenever one is running, and a host with no key of its own depends on that.
                 UseAgent = identity is null && first.GetValueOrDefault("identityagent") != "none",
+                UseKerberos = Yes(first.GetValueOrDefault("gssapiauthentication")),
                 ForwardAgent = Yes(first.GetValueOrDefault("forwardagent")),
                 ForwardX11 = Yes(first.GetValueOrDefault("forwardx11")),
                 RemoteCommand = first.GetValueOrDefault("remotecommand"),

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" android:installLocation="auto">
   <uses-permission android:name="android.permission.INTERNET" />
-  <!-- Only while AI tools may reach Elio from elsewhere, which is off unless turned on in Settings: the service that keeps Elio running, the notification it shows, and staying awake until an answer is given. -->
+  <!-- Only while connections are open, or while AI tools may reach Elio from elsewhere, which is off unless turned on in Settings: the service that keeps Elio running, the notification it shows, and, for AI tools, staying awake until an answer is given. -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

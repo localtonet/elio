@@ -9,7 +9,13 @@ namespace Elio.UI;
 /// </content>
 public partial class MainView
 {
-    private void HandleLaunch(LaunchRequest request) => Dispatcher.UIThread.Post(() => _ = HandleLaunchAsync(request));
+    /// <summary>Opens what was asked for, in this view. Called through <see cref="AppServices.Launch"/>, which says which view that is.</summary>
+    internal void HandleLaunch(LaunchRequest request) => Dispatcher.UIThread.Post(() =>
+    {
+        // The window may have closed before its turn came. What was asked for is then for another one.
+        if (Closed.IsCompleted) AppServices.Launch(request);
+        else _ = HandleLaunchAsync(request);
+    });
 
     private async Task HandleLaunchAsync(LaunchRequest request)
     {

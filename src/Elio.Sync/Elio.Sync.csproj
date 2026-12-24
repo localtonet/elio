@@ -6,6 +6,9 @@
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Elio.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Elio.Core\Elio.Core.csproj" />
   </ItemGroup>
 </Project>

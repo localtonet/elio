@@ -218,7 +218,8 @@ internal sealed class ZmodemTransfer
 
     // ---- CRCs --------------------------------------------------------------------------------
 
-    private static ushort Crc16(ushort crc, byte value)
+    // Xmodem and Ymodem check their blocks with the same CRC, so they take it from here.
+    internal static ushort Crc16(ushort crc, byte value)
     {
         crc ^= (ushort)(value << 8);
         for (int bit = 0; bit < 8; bit++) crc = (ushort)((crc & 0x8000) != 0 ? (crc << 1) ^ 0x1021 : crc << 1);

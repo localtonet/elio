@@ -1,15 +1,27 @@
+using System.Net;
+using System.Net.Sockets;
 using Renci.SshNet;
+using Renci.SshNet.Common;
 
 namespace Elio.Connections;
 
 /// <summary>
 /// A port of a server's own loopback interface, reached from this computer through the SSH connection to it. Only
-/// this computer can connect to the end here, and disposing closes both.
+/// Elio can connect to the end here, with <see cref="ConnectAsync"/>, unless it was opened for another program of this
+/// computer. Disposing closes both ends.
 /// </summary>
+/// <remarks>
+/// Every program and every user of a computer can connect to a port on its loopback interface. What listens on the
+/// server may ask for no password, since only the server itself is meant to reach it, so whoever got in here would have
+/// the desktop at the other end.
+/// </remarks>
 public sealed class SshTunnel : IDisposable
 {
     private readonly SshChain _chain;
     private readonly ForwardedPortLocal _forward;
+
+    // The ports that connections of Elio's own come from, each until it has been let in.
+    private readonly HashSet<uint> _own = [];
 
     private SshTunnel(SshChain chain, ForwardedPortLocal forward)
     {
@@ -30,22 +42,54 @@ public sealed class SshTunnel : IDisposable
     }
 
     /// <param name="port">The port on the server.</param>
-    /// <param name="listen">The address of this computer the end here is on.</param>
-    public static async Task<SshTunnel> OpenAsync(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, int port, CancellationToken cancellation, string listen = "127.0.0.1")
+    /// <param name="listen">The address of this computer the end here is on, for a program that connects to it by itself. Null when only Elio does.</param>
+    public static async Task<SshTunnel> OpenAsync(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, int port, CancellationToken cancellation, string? listen = null)
     {
         SshChain chain = await SshChain.OpenAsync(path, policy, cancellation).ConfigureAwait(false);
         try
         {
-            var forward = new ForwardedPortLocal(listen, "127.0.0.1", (uint)port);
+            var forward = new ForwardedPortLocal(listen ?? "127.0.0.1", "127.0.0.1", (uint)port);
+            var tunnel = new SshTunnel(chain, forward);
+            if (listen is null) forward.RequestReceived += tunnel.LetIn;
             chain.Last.AddForwardedPort(forward);
             forward.Start();
-            return new SshTunnel(chain, forward);
+            return tunnel;
         }
         catch
         {
             chain.Dispose();
             throw;
         }
+    }
+
+    /// <summary>Connects to the port on the server. This can be done any number of times.</summary>
+    /// <param name="client">Not connected yet, and still the caller's to dispose of, whatever comes of this.</param>
+    public async Task ConnectAsync(TcpClient client, CancellationToken cancellation)
+    {
+        // What a connection is told by is the port it comes from, so that has to be settled, and known, before there is one.
+        client.Client.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        uint from = (uint)((IPEndPoint)client.Client.LocalEndPoint!).Port;
+        lock (_own) _own.Add(from);
+        try
+        {
+            await client.ConnectAsync(IPAddress.Loopback, LocalPort, cancellation).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_own) _own.Remove(from);
+            throw;
+        }
+    }
+
+    // An error in here is what has the library close a connection again before the server hears of it.
+    private void LetIn(object? sender, PortForwardEventArgs from)
+    {
+        lock (_own)
+        {
+            if (from.OriginatorHost == "127.0.0.1" && _own.Remove(from.OriginatorPort)) return;
+        }
+
+        throw new SshException("Only Elio itself may connect to this port.");
     }
 
     public void Dispose() => _chain.Dispose();

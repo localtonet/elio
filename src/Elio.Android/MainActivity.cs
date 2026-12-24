@@ -16,7 +16,7 @@ namespace Elio.Android;
     Theme = "@style/Theme.AppCompat.NoActionBar",
     MainLauncher = true,
     LaunchMode = LaunchMode.SingleTask,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.Navigation)]
 
 // The link in the QR code a device that already syncs shows: elio://sync/..., as the phone's own camera hands it over.
 [IntentFilter(
@@ -40,7 +40,9 @@ public class MainActivity : AvaloniaMainActivity
     private const int ScanRequest = 4711;
     private const int NotificationRequest = 4713;
 
-    private TaskCompletionSource<string?>? _scan;
+    // Not each activity's own: the one the camera's screen comes back to may have been made anew meanwhile, and who
+    // waits for the code is the view, which goes on.
+    private static TaskCompletionSource<string?>? _scan;
     private static bool _askedForNotifications;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -52,7 +54,11 @@ public class MainActivity : AvaloniaMainActivity
         AppServices.SettingsChanged += KeepOutOfPictures;
         KeepOutOfPictures();
         AppServices.SettingsChanged += FollowAiTools;
-        TakeLink(Intent);
+        AppServices.SettingsChanged += FollowConnections;
+        AppServices.ConnectionsChanged += FollowConnections;
+
+        // One that is made anew still has the link it was first opened with, and that was followed then.
+        if (savedInstanceState is null) TakeLink(Intent);
     }
 
     /// <summary>The app's one window while it exists, for what has to be shown from it: the device's own check.</summary>
@@ -62,6 +68,8 @@ public class MainActivity : AvaloniaMainActivity
     {
         AppServices.SettingsChanged -= KeepOutOfPictures;
         AppServices.SettingsChanged -= FollowAiTools;
+        AppServices.SettingsChanged -= FollowConnections;
+        AppServices.ConnectionsChanged -= FollowConnections;
         if (ReferenceEquals(Current, this)) Current = null;
         base.OnDestroy();
     }
@@ -78,23 +86,34 @@ public class MainActivity : AvaloniaMainActivity
         base.OnResume();
         AppServices.AppCameToForeground();
         FollowAiTools();
+        FollowConnections();
     }
 
     // Keeps Elio running out of sight while AI tools may reach it from elsewhere, and only then.
     private void FollowAiTools() => RunOnUiThread(() =>
     {
-        bool on = AppServices.Settings.McpRelayEnabled || AppServices.Settings.McpHttpEnabled;
-
-        // The service runs without this too, but then nothing shows that it does. Android asks twice at most, and after
-        // that it answers no by itself.
-        if (on && OperatingSystem.IsAndroidVersionAtLeast(33) && CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) != Permission.Granted && !_askedForNotifications)
-        {
-            _askedForNotifications = true;
-            RequestPermissions([global::Android.Manifest.Permission.PostNotifications], NotificationRequest);
-        }
-
+        if (AppServices.Settings.McpRelayEnabled || AppServices.Settings.McpHttpEnabled) AskToShowNotifications();
         AiToolsService.Follow(this);
     });
+
+    // Keeps Elio running out of sight while connections are open, and only then. Called whenever one may have
+    // opened or ended, and when a window comes up, which is the one time Android lets the service start.
+    private void FollowConnections() => RunOnUiThread(() =>
+    {
+        if (ConnectionsService.Wanted) AskToShowNotifications();
+        ConnectionsService.Follow(this);
+    });
+
+    // The services run without this too, but then nothing shows that they do. Android asks twice at most, and after
+    // that it answers no by itself.
+    private void AskToShowNotifications()
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(33) || _askedForNotifications) return;
+        if (CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) == Permission.Granted) return;
+
+        _askedForNotifications = true;
+        RequestPermissions([global::Android.Manifest.Permission.PostNotifications], NotificationRequest);
+    }
 
     // With the app lock on, Android is told to keep Elio out of screenshots and to show it blank in the list of
     // open apps, where a terminal would otherwise be readable by anyone who picks the phone up. Off again with the lock.

@@ -114,7 +114,8 @@ public sealed class FilePanel : UserControl
         // So that the keys of the panel have somewhere to stay when there is no row to hold the keyboard.
         Focusable = true;
 
-        _path = new TextBox { FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 4), Tag = "panel-path" };
+        // A path reads from left to right in every language. Without this "/root" is shown as "root/" in some.
+        _path = new TextBox { FontSize = 12, MinHeight = 28, Padding = new Thickness(8, 4), FlowDirection = FlowDirection.LeftToRight, Tag = "panel-path" };
         _path.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -226,7 +227,7 @@ public sealed class FilePanel : UserControl
         layout.Children.Add(Docked(_find, Dock.Top));
         layout.Children.Add(Docked(_header, Dock.Top));
         layout.Children.Add(Docked(footer, Dock.Bottom));
-        layout.Children.Add(new Panel { Children = { _list, _dropHint } });
+        layout.Children.Add(new Panel { Children = { _list, _offer, _dropHint } });
         Content = layout;
     }
 
@@ -256,7 +257,45 @@ public sealed class FilePanel : UserControl
         Tag = "panel-drop-hint",
     };
 
+    // Another way to these files, over the list that stayed empty.
+    private readonly Border _offer = new()
+    {
+        Background = ElioColors.Elevated,
+        BorderBrush = ElioColors.Border,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(8),
+        Padding = new Thickness(16, 14),
+        Margin = new Thickness(16),
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        IsVisible = false,
+        Tag = "panel-offer",
+    };
+
+    /// <summary>Offers another way to open the files here, in the middle of the list, until a folder is shown.</summary>
+    public void Offer(string text, string action, Action accept)
+    {
+        var button = new Button { Content = action, Padding = new Thickness(14, 5), CornerRadius = new CornerRadius(ElioStyle.ControlRadius), HorizontalAlignment = HorizontalAlignment.Center, Background = ElioColors.Accent, Foreground = ElioColors.AccentText, Classes = { "primary" }, Tag = "panel-offer-accept" };
+        button.Click += (_, _) => accept();
+        _offer.Child = new StackPanel
+        {
+            Spacing = 12,
+            MaxWidth = 340,
+            Children = { new TextBlock { Text = text, FontSize = 12, Foreground = ElioColors.Text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center }, button },
+        };
+        _offer.IsVisible = true;
+    }
+
+    /// <summary>A folder could not be shown. The status line has said why already.</summary>
+    public event Action<Exception>? Failed;
+
+    /// <summary>The user wants to see the server's files as another user. Offered only where somebody listens to this.</summary>
+    public event Action? OtherUserRequested;
+
     public IFileSource Source { get; }
+
+    /// <summary>Whether this side can be compared and synchronised with the other one.</summary>
+    public bool CanCompare { get; init; } = true;
 
     /// <summary>The panel on the other side. Rows dragged from it are copied here, and the two can be compared.</summary>
     public FilePanel? Counterpart
@@ -265,7 +304,7 @@ public sealed class FilePanel : UserControl
         set
         {
             _counterpart = value;
-            _compareButton.IsVisible = value is not null;
+            _compareButton.IsVisible = value is not null && CanCompare;
         }
     }
 
@@ -340,6 +379,9 @@ public sealed class FilePanel : UserControl
 
     /// <summary>Rows from the other panel were dropped here.</summary>
     public event Action<IReadOnlyList<FileRow>>? RowsDropped;
+
+    /// <summary>Rows of this server's panel were dropped on this computer's side of another file pane, which is the panel given.</summary>
+    public event Action<IReadOnlyList<FileRow>, FilePanel>? RowsWantedElsewhere;
 
     /// <summary>Files from outside the app were dropped here.</summary>
     public event Action<IReadOnlyList<string>>? PathsDropped;
@@ -420,18 +462,47 @@ public sealed class FilePanel : UserControl
         };
         grid.Children.Add(icon);
 
-        void Add(int column, string text, IBrush brush)
+        TextBlock Add(int column, string text, IBrush brush)
         {
             var block = new TextBlock { Text = text, FontSize = 12, Foreground = brush, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(block, column);
             grid.Children.Add(block);
+            return block;
         }
 
-        grid.Children.Add(NameCell(row));
+        TextBlock name = NameCell(row);
+        grid.Children.Add(name);
+        if (!ReadsRightToLeft(row.Name)) KeepLeftToRight(name);
         Add(2, row.IsDirectory ? string.Empty : FileText.Size(row.Size), ElioColors.TextMuted);
         Add(3, row.ModifiedUtc == DateTime.MinValue ? string.Empty : row.ModifiedUtc.ToLocalTime().ToString(_columns == CompactColumns ? "yyyy-MM-dd" : "yyyy-MM-dd HH:mm"), ElioColors.TextMuted);
-        Add(4, row.Permissions, ElioColors.TextMuted);
+        KeepLeftToRight(Add(4, row.Permissions, ElioColors.TextMuted));
         return grid;
+    }
+
+    /// <summary>
+    /// For a window in a language that reads from right to left, where the signs at the ends of a text change sides: ".ssh"
+    /// would be shown as "ssh.", and "rw-r-----" with its last five signs in front.
+    /// </summary>
+    private void KeepLeftToRight(TextBlock block)
+    {
+        if (FlowDirection != FlowDirection.RightToLeft) return;
+
+        // Left is where the text begins in such a window, seen from the row: next to the icon, on the right of the screen.
+        block.FlowDirection = FlowDirection.LeftToRight;
+        block.HorizontalAlignment = HorizontalAlignment.Left;
+    }
+
+    /// <summary>Whether a name reads from right to left, which its first letter decides.</summary>
+    internal static bool ReadsRightToLeft(string name)
+    {
+        foreach (char c in name)
+        {
+            // Hebrew, Arabic and the scripts between them, and the forms of their letters that have a place of their own.
+            if (c is (>= '\u0590' and <= '\u08FF') or (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFC')) return true;
+            if (char.IsLetter(c)) return false;
+        }
+
+        return false;
     }
 
     // The name, with what the search found in it in bold, and for a result from a folder below the one shown, that folder after it.
@@ -524,6 +595,7 @@ public sealed class FilePanel : UserControl
         // Only for a result found in a folder below, where it is a way to get to the file.
         MenuItem inFolder = Item(L.T("Show in its folder"), () => { if (SelectedRows.FirstOrDefault() is FileRow row) _ = GoToAsync(row); });
         MenuItem refresh = Item(L.T("Refresh"), () => _ = RefreshAsync());
+        MenuItem otherUser = Item(L.T("Open as another user..."), () => OtherUserRequested?.Invoke());
 
         var items = new List<Control> { transfer, preview, edit };
         if (external is not null) items.Add(external);
@@ -532,7 +604,7 @@ public sealed class FilePanel : UserControl
         if (permissions is not null) items.Add(permissions);
         items.Add(delete);
         items.Add(new Separator());
-        items.AddRange([extractHere, extractTo, compress, new Separator(), copyPath, inFolder, refresh]);
+        items.AddRange([extractHere, extractTo, compress, new Separator(), copyPath, inFolder, refresh, otherUser]);
 
         var menu = new ContextMenu { ItemsSource = items };
         menu.Opening += (_, _) =>
@@ -545,7 +617,7 @@ public sealed class FilePanel : UserControl
             transfer.IsEnabled = real;
             preview.IsEnabled = any;
             edit.IsEnabled = oneFile;
-            if (external is not null) external.IsEnabled = oneFile;
+            if (external is not null) (external.IsEnabled, external.IsVisible) = (oneFile, EditRequested is not null);
             copy.IsEnabled = cut.IsEnabled = duplicate.IsEnabled = delete.IsEnabled = real;
             rename.IsEnabled = real;
             rename.Header = rows.Count > 1 ? L.T("Rename several...") : L.T("Rename");
@@ -558,6 +630,7 @@ public sealed class FilePanel : UserControl
             compress.IsVisible = Source.CanRunCommands;
             compress.IsEnabled = real;
             inFolder.IsVisible = rows is [{ Where: not null }] || rows is [{ IsContentHit: true }];
+            otherUser.IsVisible = OtherUserRequested is not null;
         };
         return menu;
     }
@@ -605,6 +678,7 @@ public sealed class FilePanel : UserControl
             if (summary.Unreadable > 0) text += " " + L.T("{0} folders could not be read.", summary.Unreadable);
         }
 
+        if (Source.NoteOn(CurrentPath) is string note) text += " · " + note;
         _status.Text = text;
     }
 
@@ -619,6 +693,7 @@ public sealed class FilePanel : UserControl
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowError(ErrorText.Of(ex));
+            Failed?.Invoke(ex);
         }
     }
 
@@ -656,6 +731,7 @@ public sealed class FilePanel : UserControl
             bool sameFolder = path == CurrentPath;
             CurrentPath = path;
             _path.Text = path;
+            _offer.IsVisible = false;
             _rows = rows;
             _restore = selected;
 
@@ -683,6 +759,7 @@ public sealed class FilePanel : UserControl
         {
             _path.Text = CurrentPath;
             ShowError($"{path}: {ErrorText.Of(ex)}");
+            Failed?.Invoke(ex);
         }
         finally
         {
@@ -1556,12 +1633,23 @@ public sealed class FilePanel : UserControl
         if (AppServices.MobileLayout) return;
         if (!e.GetCurrentPoint(_list).Properties.IsLeftButtonPressed || RowUnder(e.Source) is not FileRow row) return;
 
+        // Pressing inside a selection collapses it before a drag can start, so what to drag is decided now.
+        _selectionAtPress = DraggedBy(row);
+        if (_selectionAtPress.Count == 0) return;
+
         _pressed = e;
         _pressedAt = e.GetPosition(_list);
+    }
 
-        // Pressing inside a selection collapses it before a drag can start, so what to drag is decided now.
+    /// <summary>What a drag that starts on this row takes along: all that is chosen, if the row is part of that.</summary>
+    internal List<FileRow> DraggedBy(FileRow row)
+    {
         IReadOnlyList<FileRow> selected = SelectedRows;
-        _selectionAtPress = selected.Contains(row) ? selected.ToList() : [row];
+        List<FileRow> rows = selected.Contains(row) ? selected.ToList() : [row];
+
+        // Where a search of what files say found something on a server, there is nothing but a path. Wherever it was dropped,
+        // it would be taken for the path of a file on this computer.
+        return Source.IsRemote && rows.Any(r => r.IsContentHit) ? [] : rows;
     }
 
     private void OnPointerMovedTunnel(object? sender, PointerEventArgs e)
@@ -1595,6 +1683,15 @@ public sealed class FilePanel : UserControl
     private bool ComesFromOtherSide(FileRow[] rows) =>
         rows[0].Remote is null == Source.IsRemote || (Counterpart is not null && ReferenceEquals(_dragOrigin, Counterpart));
 
+    /// <summary>Takes rows that were dropped here from another panel.</summary>
+    internal void Take(IReadOnlyList<FileRow> rows, FilePanel? origin)
+    {
+        // This pane's own transfers would look for another pane's files on the server of this one, or as its user, and
+        // /etc/hosts of one server is not the file of that name on the next. So the pane they come from brings them.
+        if (rows[0].Remote is not null && origin is not null && !ReferenceEquals(origin, Counterpart)) origin.RowsWantedElsewhere?.Invoke(rows, this);
+        else RowsDropped?.Invoke(rows);
+    }
+
     private void OnDragOver(object? sender, DragEventArgs e)
     {
         bool fromOtherPanel = e.DataTransfer.TryGetValue(RowsFormat) is { Length: > 0 } rows && ComesFromOtherSide(rows);
@@ -1618,7 +1715,7 @@ public sealed class FilePanel : UserControl
 
         if (e.DataTransfer.TryGetValue(RowsFormat) is { Length: > 0 } rows)
         {
-            if (ComesFromOtherSide(rows)) RowsDropped?.Invoke(rows);
+            if (ComesFromOtherSide(rows)) Take(rows, _dragOrigin);
             return;
         }
 

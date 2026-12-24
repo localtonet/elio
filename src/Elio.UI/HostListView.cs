@@ -147,6 +147,9 @@ public sealed class HostListView : UserControl
     /// <summary>The same desktop in the window of Windows' own client.</summary>
     public event Action<HostEntry>? WindowsRemoteRequested;
 
+    /// <summary>The user wants the desktop that a VNC server on this server shows, through its SSH connection.</summary>
+    public event Action<HostEntry>? VncRequested;
+
     /// <summary>The user wants a shell in one of the Docker containers running on this server.</summary>
     public event Action<HostEntry>? DockerRequested;
 
@@ -242,7 +245,7 @@ public sealed class HostListView : UserControl
         RebuildSnippets();
     }
 
-    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "workspaces", "shortcuts" or "palette".</summary>
+    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "shortcuts" or "palette".</summary>
     public event Action<string>? ActionRequested;
 
     /// <summary>
@@ -258,6 +261,11 @@ public sealed class HostListView : UserControl
 
             // The keyboard stays with the terminal, and goes back to it when what was opened here closes.
             button.Focusable = false;
+
+            // Above the button. There is no room below it in a window that reaches the bottom of the screen: the tip then
+            // lay over the button and took the click that was meant for it.
+            ToolTip.SetPlacement(button, PlacementMode.Top);
+            ToolTip.SetVerticalOffset(button, -4);
             button.Click += (_, _) => ActionRequested?.Invoke(action);
             return button;
         }
@@ -273,6 +281,7 @@ public sealed class HostListView : UserControl
                 Entry(ElioStyle.IconRefresh, L.T("Sync"), "sync"),
                 Entry(ElioStyle.IconPanes, L.T("Workspaces"), "workspaces"),
                 Entry(ElioStyle.IconKey, L.T("Keychain"), "keychain"),
+                Entry(ElioStyle.IconTunnel, L.T("Port forwards"), "tunnels"),
                 Entry(ElioStyle.IconKeyboard, L.T("Keyboard shortcuts"), "shortcuts"),
                 Entry(ElioStyle.IconSearch, L.T("Command palette"), "palette"),
             },
@@ -403,7 +412,7 @@ public sealed class HostListView : UserControl
     public async Task AddAsync()
     {
         if (await _dialogs.EditHostAsync(null, GroupChoices(), _library.Hosts) is not HostEntry created) return;
-        created.ModifiedUtc = DateTime.UtcNow;
+        created.Changed(DateTime.UtcNow);
         _library.Hosts.Add(created);
         Commit();
     }
@@ -412,15 +421,39 @@ public sealed class HostListView : UserControl
     {
         string title = parent is null ? L.T("Add group") : L.T("Add group in \"{0}\"", parent.Name);
         if (await _dialogs.EditGroupAsync(title, null, parent?.Id, _library) is not HostGroup created) return;
-        created.ModifiedUtc = DateTime.UtcNow;
+        created.Changed(DateTime.UtcNow);
         _library.Groups.Add(created);
+        Commit();
+    }
+
+    /// <summary>
+    /// Adds a copy of a server under a name that says it is one, to be changed into the next server of its kind.
+    /// What the vault keeps for the original is kept for the copy as well, so the copy connects without asking.
+    /// </summary>
+    private void Duplicate(HostEntry host)
+    {
+        HostEntry copy = HostCopy.Of(host);
+        copy.Id = Guid.NewGuid();
+        copy.Name = L.T("{0} (copy)", host.Name);
+        copy.Changed(DateTime.UtcNow);
+
+        // Each secret is kept under an id worked out from its server's, so the copy needs its own of each: the
+        // password, the password of the proxy, the logins of its desktops, and the key for one-time codes.
+        Vault vault = AppServices.Vault;
+        if (vault.IsAvailable && !vault.IsLocked)
+        {
+            foreach ((Guid from, Guid to) in ServerSecrets.IdsOf(host.Id).Zip(ServerSecrets.IdsOf(copy.Id)))
+                if (vault.Get(from) is string secret) vault.Set(to, secret);
+        }
+
+        _library.Hosts.Add(copy);
         Commit();
     }
 
     private async Task EditAsync(HostEntry host)
     {
         if (await _dialogs.EditHostAsync(host, GroupChoices(), _library.Hosts) is not HostEntry edited) return;
-        edited.ModifiedUtc = DateTime.UtcNow;
+        edited.Changed(DateTime.UtcNow);
         LibraryEdits.Replace(_library, edited);
         Commit();
     }
@@ -433,9 +466,10 @@ public sealed class HostListView : UserControl
         _library.Hosts.RemoveAll(h => h.Id == host.Id);
         _library.Deleted[host.Id] = DateTime.UtcNow;
         _selected.Remove(host.Id);
-        AppServices.Vault.Remove(host.Id);
-        AppServices.Vault.Remove(ProxySettings.SecretId(host.Id));
-        AppServices.Vault.Remove(DesktopLogin.SecretId(host.Id));
+
+        // Everything the vault keeps for the server goes with it, the key for its one-time codes included. If the vault
+        // stays shut, that happens when it is opened the next time.
+        foreach (Guid id in ServerSecrets.IdsOf(host.Id)) AppServices.Vault.Remove(id);
         Commit();
     }
 
@@ -465,6 +499,16 @@ public sealed class HostListView : UserControl
     {
         List<HostEntry> found = HostImport.FromPutty();
         return found.Count == 0 ? L.T("No saved PuTTY sessions found.") : L.T("{0} new servers added.", Merge(found));
+    }
+
+    /// <summary>Adds the sites saved in WinSCP on this computer. Returns a note for the user.</summary>
+    public string ImportWinScp()
+    {
+        // WinSCP keeps its sites in the registry unless it was told to keep them in a file, and then nothing is found here.
+        HostLibrary found = OperatingSystem.IsWindows() ? HostImport.FromWinScpRegistry() : new HostLibrary();
+        return found.Hosts.Count == 0
+            ? L.T("No saved WinSCP sites found. If WinSCP keeps its settings in a file, import that WinSCP.ini instead.")
+            : L.T("{0} new servers added.", Merge(found));
     }
 
     /// <summary>Adds what isn't there yet, so importing twice changes nothing.</summary>
@@ -546,7 +590,7 @@ public sealed class HostListView : UserControl
         // Where the group sits and whether it is open are not the dialog's to change, and may have changed meanwhile.
         edited.ParentId = _library.Groups[at].ParentId;
         edited.Collapsed = _library.Groups[at].Collapsed;
-        edited.ModifiedUtc = DateTime.UtcNow;
+        edited.Changed(DateTime.UtcNow);
         _library.Groups[at] = edited;
         Commit();
     }
@@ -558,20 +602,20 @@ public sealed class HostListView : UserControl
         foreach (HostEntry host in _library.Hosts.Where(h => h.GroupId == group.Id))
         {
             host.GroupId = group.ParentId;
-            host.ModifiedUtc = now;
+            host.Changed(now);
         }
 
         foreach (HostGroup child in _library.Groups.Where(g => g.ParentId == group.Id))
         {
             child.ParentId = group.ParentId;
-            child.ModifiedUtc = now;
+            child.Changed(now);
         }
 
         _library.Groups.RemoveAll(g => g.Id == group.Id);
         _library.Deleted[group.Id] = now;
 
         // A group has a secret only if its proxy has a password. Deleting a group never asked for the vault to
-        // be opened before, so a locked one is left alone.
+        // be opened before, so a locked one is left alone, and lets go of the password when it is opened.
         if (!AppServices.Vault.IsLocked) AppServices.Vault.Remove(ProxySettings.SecretId(group.Id));
         Commit();
     }
@@ -580,7 +624,7 @@ public sealed class HostListView : UserControl
     public void Toggle(HostGroup group)
     {
         group.Collapsed = !group.Collapsed;
-        group.ModifiedUtc = DateTime.UtcNow;
+        group.Changed(DateTime.UtcNow);
         Commit();
     }
 
@@ -625,7 +669,7 @@ public sealed class HostListView : UserControl
     }
 
     internal static bool Matches(HostEntry host, string filter) =>
-        Mentions(host.Name, filter) || Mentions(host.Address, filter) || host.Tags.Any(t => Mentions(t, filter));
+        Mentions(host.Name, filter) || Mentions(host.Address, filter) || host.Tags.Any(t => Mentions(t, filter)) || (host.Notes is { } notes && Mentions(notes, filter));
 
     /// <summary>
     /// Whether text holds what was typed, in either case. Both ways of telling are asked: the user's own language, and
@@ -784,6 +828,7 @@ public sealed class HostListView : UserControl
         HostKind.Serial => $"{L.T("Serial")} · {host.Address} · {host.Serial?.BaudRate ?? new SerialSettings().BaudRate}",
         HostKind.Local => $"{L.T("Local")} · {host.Address}",
         HostKind.Rdp => $"RDP · {host.User}@{host.Address}" + (host.Port == 3389 ? string.Empty : $":{host.Port}"),
+        HostKind.Vnc => $"VNC · {(host.User.Length == 0 ? string.Empty : host.User + "@")}{host.Address}" + (host.Port == DesktopLogin.UsualVncPort ? string.Empty : $":{host.Port}"),
         _ => DescribeSsh(host),
     };
 
@@ -807,8 +852,10 @@ public sealed class HostListView : UserControl
         if (ssh && RdpSupport.Connector is not null) menu.Add(Item(L.T("Open remote desktop"), () => DesktopRequested?.Invoke(host)));
         if (ssh && RdpSupport.Connector is not null) menu.Add(Item(L.T("Open remote desktop as…"), () => DesktopAsRequested?.Invoke(host)));
         if (ssh && OperatingSystem.IsWindows()) menu.Add(Item(L.T("Open with Windows Remote Desktop"), () => WindowsRemoteRequested?.Invoke(host)));
+        if (ssh) menu.Add(Item(L.T("Open VNC desktop…"), () => VncRequested?.Invoke(host)));
         if (ssh && WorkspaceView.MacScreenAvailable) menu.Add(Item(L.T("Open Mac screen"), () => ScreenRequested?.Invoke(host)));
         menu.Add(Item(L.T("Edit"), () => _ = EditAsync(host)));
+        menu.Add(Item(L.T("Duplicate"), () => Duplicate(host)));
         menu.Add(Item(L.T("Delete"), () => _ = RemoveAsync(host)));
         var row = new Border
         {
@@ -847,6 +894,9 @@ public sealed class HostListView : UserControl
         ConnectOnActivate(row, () => ConnectRequested?.Invoke(host));
         EnableDrag(row, host);
         row.ContextMenu = new ContextMenu { ItemsSource = menu };
+
+        // What was written down about the server is what someone hovering over it wants to be reminded of.
+        if (host.Notes is { Length: > 0 } notes) ToolTip.SetTip(row, notes);
         return row;
     }
 }

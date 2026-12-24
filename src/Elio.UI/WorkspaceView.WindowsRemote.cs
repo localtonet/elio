@@ -40,8 +40,9 @@ public partial class WorkspaceView
         void Waiting(string text) => pane.ShowStatus(text, L.T("Give up"), () => cancel.Cancel());
         Waiting(L.T("Connecting to {0}...", host.Name));
 
-        // Windows' client takes its login itself. Only the port is taken from what was saved for the pane.
-        int port = DesktopLoginOf(host)?.Port ?? DesktopLogin.UsualPort;
+        // Windows' client takes its login itself. Only the port is taken from what was saved for the pane, which is right
+        // also where the computer has turned that login down.
+        int port = DesktopLogin.Read(KeptUnder(DesktopLogin.SecretId(host.Id)))?.Port ?? DesktopLogin.UsualPort;
         string address = SshTunnel.LoopbackFor(host.Id);
         SshTunnel? tunnel = null;
         try

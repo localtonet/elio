@@ -132,6 +132,31 @@ public sealed class RdpConnectorTests
     }
 
     [Fact]
+    public async Task AWayThatComesWithTheTargetIsTheOneTaken()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        async Task HangUpAsync()
+        {
+            using TcpClient client = await listener.AcceptTcpClientAsync(limit.Token);
+            await client.GetStream().ReadExactlyAsync(new byte[4], limit.Token);
+        }
+
+        // There is no such computer, so only the way that comes with it leads anywhere.
+        Task came = HangUpAsync();
+        var target = new RdpTarget("nowhere.invalid", 3389, "someone", "not-a-real-password", 800, 600)
+        {
+            Connect = (client, cancellation) => client.ConnectAsync((IPEndPoint)listener.LocalEndpoint, cancellation).AsTask(),
+        };
+        Exception? failure = await Record.ExceptionAsync(() => new IronRdpConnector().ConnectAsync(target, _ => Task.FromResult(true), limit.Token));
+
+        await came;
+        Assert.IsType<RdpNoAnswerException>(failure);
+    }
+
+    [Fact]
     public void APasswordIsNeverPrintedWithTheTarget() =>
         Assert.DoesNotContain("secret-word", new RdpTarget("host", 3389, "user", "secret-word", 800, 600).ToString());
 }

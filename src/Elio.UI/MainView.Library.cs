@@ -1,3 +1,4 @@
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using Elio.Core;
@@ -24,9 +25,7 @@ public partial class MainView
 
         try
         {
-            await using Stream stream = await file.OpenWriteAsync();
-            await using var writer = new StreamWriter(stream);
-            await writer.WriteAsync(LibraryFile.Write(AppServices.Library));
+            await ChosenFile.WriteAsync(file, Encoding.UTF8.GetBytes(LibraryFile.Write(AppServices.Library)));
             await Dialogs.ShowMessageAsync(L.T("Export servers to a file"), L.T("Saved {0} servers. Passwords are not in the file.", AppServices.Library.Hosts.Count));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -54,10 +53,7 @@ public partial class MainView
 
         try
         {
-            string text = SshConfigExport.Write(AppServices.Library);
-            await using Stream stream = await file.OpenWriteAsync();
-            await using var writer = new StreamWriter(stream);
-            await writer.WriteAsync(text);
+            await ChosenFile.WriteAsync(file, Encoding.UTF8.GetBytes(SshConfigExport.Write(AppServices.Library)));
             int count = AppServices.Library.Hosts.Count(h => h.Kind == HostKind.Ssh && !h.Localtonet);
             await Dialogs.ShowMessageAsync(title, L.T("Saved {0} servers. Passwords and keys from the vault are not in the file. To use it, add a line such as \"Include {1}\" to ~/.ssh/config.", count, file.Name));
         }

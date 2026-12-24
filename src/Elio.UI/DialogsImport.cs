@@ -60,7 +60,15 @@ public sealed partial class DialogHost
         ok.Click += (_, _) => Submit();
         cancel.Click += (_, _) => result.TrySetResult(null);
         foreach (TextBox input in inputs) SubmitOnEnter(input, Submit);
-        if (inputs.Count > 0) FocusWhenShown(inputs[0]);
+        if (inputs.Count > 0)
+        {
+            FocusWhenShown(inputs[0]);
+
+            // Typing replaces what the box starts out with. A new password typed in front of the dots of the old one
+            // would be neither of them.
+            inputs[0].AttachedToVisualTree += (_, _) => inputs[0].SelectAll();
+        }
+
         return Frame(title, body, cancel, ok);
     });
 

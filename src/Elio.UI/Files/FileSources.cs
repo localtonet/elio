@@ -36,6 +36,9 @@ public interface IFileSource
 
     Task<List<FileRow>> ListAsync(string path, CancellationToken cancellation);
 
+    /// <summary>What the user should know about the list of a folder, such as that something is missing from it, or null.</summary>
+    string? NoteOn(string path) => null;
+
     /// <summary>The folder above, or null at the top.</summary>
     string? Parent(string path);
 
@@ -509,8 +512,10 @@ public sealed class RemoteFileSource(Func<CancellationToken, Task<SftpConnection
     public async Task<List<FileRow>> ListAsync(string path, CancellationToken cancellation)
     {
         SftpConnection c = await connection(cancellation);
-        return (await c.ListAsync(path, cancellation)).Select(e => new FileRow(e.Name, e.FullPath, e.Size, e.ModifiedUtc, e.IsDirectory, e.IsSymbolicLink, e.Permissions, e, e.Name.StartsWith('.'))).ToList();
+        return (await c.ListAsync(path, cancellation)).Select(RowOf).ToList();
     }
+
+    internal static FileRow RowOf(RemoteEntry e) => new(e.Name, e.FullPath, e.Size, e.ModifiedUtc, e.IsDirectory, e.IsSymbolicLink, e.Permissions, e, e.Name.StartsWith('.'));
 
     public string? Parent(string path) => path is "/" or "" ? null : RemotePath.Parent(path);
 

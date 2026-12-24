@@ -20,6 +20,9 @@ public sealed class QrView : Control
     {
         _squares = QrCode.Encode(text);
         Width = Height = side;
+
+        // In a window that reads from right to left it would be drawn as its mirror image, which not every camera reads.
+        FlowDirection = FlowDirection.LeftToRight;
     }
 
     public override void Render(DrawingContext context)

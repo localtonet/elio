@@ -63,6 +63,6 @@ public static class DeviceEntries
         device.AllowMcpCommands = allowMcpCommands;
         device.AllowMcpFiles = allowMcpFiles;
         device.AllowMcpRemote = allowMcpRemote;
-        device.ModifiedUtc = DateTime.UtcNow;
+        device.Changed(DateTime.UtcNow);
     }
 }

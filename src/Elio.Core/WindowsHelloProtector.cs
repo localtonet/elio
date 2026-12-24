@@ -19,6 +19,9 @@ public enum VaultLockReason
 
     /// <summary>Anything else, such as an error from the security chip.</summary>
     Failed,
+
+    /// <summary>The vault has a password of the user's own, and it has not been given yet.</summary>
+    PasswordNeeded,
 }
 
 /// <summary>
@@ -117,8 +120,11 @@ public sealed class WindowsHelloProtector : IKeyProtector
         }
     }
 
-    /// <summary>Whether these bytes, already out of the inner protector, are a key wrapped by Windows Hello.</summary>
-    public static bool IsHelloBlob(ReadOnlySpan<byte> unwrapped) => unwrapped.StartsWith(Magic);
+    /// <summary>
+    /// Whether these bytes, already out of the inner protector, are a key wrapped by Windows Hello. One behind a password
+    /// can begin in the same way and is none.
+    /// </summary>
+    public static bool IsHelloBlob(ReadOnlySpan<byte> unwrapped) => unwrapped.StartsWith(Magic) && !VaultPassword.IsPasswordBlob(unwrapped);
 
     /// <summary>Whether a stored key needs Windows Hello to be read. Never prompts.</summary>
     public bool IsProtected(byte[] stored) => _inner.Unprotect(stored) is { } unwrapped && IsHelloBlob(unwrapped);

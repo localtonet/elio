@@ -31,6 +31,27 @@ public sealed partial class MoshTransport : ITerminalTransport
     /// </summary>
     public const string StartCommand = "mosh-server new -s -c 256 -l LANG=en_US.UTF-8";
 
+    /// <summary>
+    /// The command to run over SSH to start a server whose shell is told what the terminal calls itself. With the
+    /// usual name, or one that <see cref="TerminalTypes"/> does not take, it is <see cref="StartCommand"/> itself.
+    /// </summary>
+    /// <remarks>
+    /// mosh-server sets TERM on its own, to xterm-256color for the colors asked for above, whatever the SSH session
+    /// that started it says. The only way to give its shell another name is to have it start the shell through a
+    /// command that sets one. The price is that mosh-server then leaves out the message of the day, which it prints
+    /// only before a shell it picked itself.
+    /// </remarks>
+    public static string StartCommandFor(string? terminalType)
+    {
+        string name = TerminalTypes.For(terminalType);
+        if (name == TerminalTypes.Default) return StartCommand;
+
+        // The name is part of a command line here, and it may be one a server file brought along. The rule above
+        // leaves nothing in it that a shell reads as anything but a word, and it is quoted all the same, so that
+        // this line stays safe on its own. The login shell reads the line, so $SHELL is that shell again.
+        return $"{StartCommand} -- env TERM={PosixQuote.Single(name)} \"$SHELL\" -l";
+    }
+
     // The timing below is the real client's, so the server sees the behaviour it was written for.
     private const int SendIntervalMin = 20;
     private const int SendIntervalMax = 250;

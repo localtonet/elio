@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
@@ -56,28 +57,29 @@ public partial class MainView : UserControl
         HostList.ScreenRequested += host => _ = Workspace.OpenMacScreenAsync(host);
         HostList.WindowsRemoteRequested += host => _ = Workspace.OpenWindowsRemoteAsync(host);
         HostList.Localtonet.WindowsRemoteRequested += host => _ = Workspace.OpenWindowsRemoteAsync(host);
+        HostList.VncRequested += host => _ = Workspace.OpenVncAsync(host);
+        HostList.Localtonet.VncRequested += host => _ = Workspace.OpenVncAsync(host);
         HostList.Localtonet.ScreenRequested += host => _ = Workspace.OpenMacScreenAsync(host);
         OpenServerCopy = (original, copy) => Workspace.OpenCopyAsync(original, copy);
         HostList.Localtonet.OpenSync = ShowSyncAsync;
-        AppServices.LaunchRequested += HandleLaunch;
+        OpenViews.Add(this);
+
+        // The same for every view: these questions are asked in whichever window is in front when they come up.
         Elio.Connections.ProxyCommand.Approve = ApproveProxyCommandAsync;
-        Elio.Connections.PasswordManagers.AskBitwardenPassword = async _ =>
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => Dialogs.AskSecretAsync("Bitwarden", L.T("Bitwarden is locked. Its master password unlocks it for as long as Elio runs; it is given to the bw tool and not kept."), offerRemember: false)) is { } answer
-                ? answer.Secret
-                : null;
+        Elio.Connections.PasswordManagers.AskBitwardenPassword = AskBitwardenPasswordAsync;
 
         // AI tools work in a process of their own; this is how the window gets to say what they did.
         if (!AppServices.MobileLayout)
         {
             // The line says that something happened; the column it opens shows the commands and what they printed.
             AiRuns.Watch();
-            AiActivity.Watch(command =>
+            AiActivity.Watch(static command =>
             {
-                if (Workspace.AiPanelOpen) return;
-                Workspace.ShowNotice(
+                if (OpenViews.Front?.Workspace is not { } workspace || OpenViews.All.Any(view => view.Workspace.AiPanelOpen)) return;
+                workspace.ShowNotice(
                     L.T("An AI tool ran a command on {0}: {1}", command.Server, command.Command),
                     L.T("Show all"),
-                    Workspace.ShowAiPanel);
+                    workspace.ShowAiPanel);
             });
         }
         if (AppServices.TakePendingLaunch() is { } waiting) HandleLaunch(waiting);
@@ -93,6 +95,26 @@ public partial class MainView : UserControl
 
         // Last, so it lies over everything, an open dialog included.
         AddLockScreen();
+        TakeShortcutsEverywhere();
+
+        // A phone has one view and no tabs to bring back, so a vault behind a password is asked for as the view comes
+        // up. On a computer the first window asks, before it restores its tabs.
+        if (AppServices.MobileLayout) _ = OpenVaultAsync();
+    }
+
+    private readonly TaskCompletionSource _closed = new();
+
+    /// <summary>Ends when the window this view is in closes. A phone's view never does.</summary>
+    internal Task Closed => _closed.Task;
+
+    /// <summary>
+    /// Called as the window this view is in closes. From here on nothing that goes on without the window comes to it.
+    /// </summary>
+    internal void WindowCloses()
+    {
+        OpenViews.Remove(this);
+        StopPlugins();
+        _closed.TrySetResult();
     }
 
     private Grid WideLayout()
@@ -162,6 +184,8 @@ public partial class MainView : UserControl
         HostList.ScreenRequested += _ => Show(false);
         HostList.WindowsRemoteRequested += _ => Show(false);
         HostList.Localtonet.WindowsRemoteRequested += _ => Show(false);
+        HostList.VncRequested += _ => Show(false);
+        HostList.Localtonet.VncRequested += _ => Show(false);
         HostList.Localtonet.ScreenRequested += _ => Show(false);
         HostList.Localtonet.DesktopRequested += _ => Show(false);
         HostList.DesktopAsRequested += _ => Show(false);
@@ -170,6 +194,26 @@ public partial class MainView : UserControl
         HostList.Localtonet.FilesWithAnotherRequested += _ => Show(false);
 
         return new Grid { Children = { Workspace, toggle, scrim, HostList } };
+    }
+
+    /// <summary>
+    /// The view, ready to be shown on a new screen of the phone. It can be on one at a time only, and the old one is
+    /// not always gone by the time the new one is there, so it is taken off that one first.
+    /// </summary>
+    internal MainView OffScreen()
+    {
+        if (Parent is ContentControl screen) screen.Content = null;
+        return this;
+    }
+
+    // Lets go of the screen of the phone this view is on.
+    private Action? _leaveScreen;
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _leaveScreen?.Invoke();
+        _leaveScreen = null;
     }
 
     // On a phone the keyboard covers the bottom of the screen. Everything moves up out of its way, so the
@@ -192,7 +236,7 @@ public partial class MainView : UserControl
             Root.Margin = default;
         };
         AppServices.WentToBackground += putAway;
-        DetachedFromVisualTree += (_, _) => AppServices.WentToBackground -= putAway;
+        _leaveScreen += () => AppServices.WentToBackground -= putAway;
 
         // What changes while Android has the app out of sight, such as the account's devices arriving while the browser is
         // in front, comes back drawn wrong. Everything is measured and drawn again on the way back.
@@ -206,17 +250,24 @@ public partial class MainView : UserControl
             }
         }, DispatcherPriority.Background);
         AppServices.CameToForeground += drawAgain;
-        DetachedFromVisualTree += (_, _) => AppServices.CameToForeground -= drawAgain;
+        _leaveScreen += () => AppServices.CameToForeground -= drawAgain;
 
         // The room is given back by what the keyboard says it has become, not by the rectangle it last
         // covered: an iPhone goes on reporting that rectangle after the keyboard has gone, and the app stayed
         // squeezed into the top half of the screen.
-        keyboard.StateChanged += (_, e) =>
+        EventHandler<Avalonia.Controls.Platform.InputPaneStateEventArgs> makeRoom = (_, e) =>
         {
             double covered = e.NewState == Avalonia.Controls.Platform.InputPaneState.Open ? e.EndRect.Height : 0;
 
             // Never more than the keyboard can really take, whatever is reported.
             Root.Margin = new Thickness(0, 0, 0, Math.Clamp(covered, 0, Bounds.Height * 0.7));
+        };
+        keyboard.StateChanged += makeRoom;
+        _leaveScreen += () =>
+        {
+            // The keyboard goes with the screen it was on.
+            keyboard.StateChanged -= makeRoom;
+            Root.Margin = default;
         };
     }
 
@@ -224,6 +275,32 @@ public partial class MainView : UserControl
     public void RestoreSession()
     {
         if (AppServices.Settings.RestoreSessions) Workspace.Restore(AppServices.LoadLayout(), HostList.Find);
+    }
+
+    // The workspace looks at the keys pressed in it before a terminal takes them. Those pressed anywhere else come by here
+    // on their way up: with no tab open nothing has the keyboard at all, and the search over the servers is not in the
+    // workspace. No shortcut worked in either place, the one that opens the palette included.
+    private void TakeShortcutsEverywhere()
+    {
+        TopLevel? window = null;
+        AttachedToVisualTree += (_, _) => (window = TopLevel.GetTopLevel(this))?.AddHandler(KeyDownEvent, OnKeyOutsideWorkspace);
+        DetachedFromVisualTree += (_, _) =>
+        {
+            window?.RemoveHandler(KeyDownEvent, OnKeyOutsideWorkspace);
+            window = null;
+        };
+    }
+
+    private void OnKeyOutsideWorkspace(object? sender, KeyEventArgs e)
+    {
+        // The workspace has already said no to a key that was pressed in it.
+        if (e.Source is Visual source && (source == Workspace || Workspace.IsVisualAncestorOf(source))) return;
+
+        // The lock screen stops the keys that pass through this view. One pressed while nothing has the keyboard goes
+        // straight to the window and never does.
+        if (AppServices.Lock.HidesContent) return;
+
+        Workspace.TakeShortcut(e);
     }
 
     private void Run(string action)
@@ -238,11 +315,14 @@ public partial class MainView : UserControl
             case "settings": _ = ShowSettingsAsync(); break;
             case "sync": _ = ShowSyncAsync(); break;
             case "keychain": _ = ShowKeychainAsync(); break;
+            case "tunnels": _ = ShowTunnelsAsync(); break;
             case "shortcuts": _ = ShowShortcutsAsync(); break;
             case "workspaces": _ = ShowWorkspacesAsync(); break;
             case "font-larger": ChangeFontSize(AppServices.Settings.FontSize + 1); break;
             case "font-smaller": ChangeFontSize(AppServices.Settings.FontSize - 1); break;
             case "font-reset": ChangeFontSize(DefaultFontSize); break;
+            case "new-window": (TopLevel.GetTopLevel(this) as MainWindow)?.OpenAnother(); break;
+            case "fullscreen": (TopLevel.GetTopLevel(this) as MainWindow)?.ToggleFullScreen(); break;
         }
     }
 
@@ -282,19 +362,27 @@ public partial class MainView : UserControl
     /// Shows a proxy command before it runs for the first time on this device, and remembers a yes for that command,
     /// word for word. A server entry can come from sync or from a file, and this is a program started on this computer.
     /// </summary>
-    private async Task<bool> ApproveProxyCommandAsync(string command, CancellationToken cancellation)
+    private static async Task<bool> ApproveProxyCommandAsync(string command, CancellationToken cancellation)
     {
         Vault vault = AppServices.Vault;
         string name = Elio.Connections.ProxyCommand.ApprovalName(command);
         if (vault.IsAvailable && vault.GetLocal(name) is not null) return true;
 
-        bool yes = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => Dialogs.ConfirmAsync(
+        bool yes = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => OpenViews.AskAsync(view => view.Dialogs.ConfirmAsync(
             L.T("Run a command to connect?"),
             L.T("This server connects through a command that runs on this computer, with your rights:\n\n{0}\n\nRun it? Elio remembers the answer for this command.", command),
-            L.T("Run it")));
+            L.T("Run it"))));
         cancellation.ThrowIfCancellationRequested();
         if (yes && vault.IsAvailable) vault.SetLocal(name, DateTime.UtcNow.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
         return yes;
+    }
+
+    /// <summary>Bitwarden's own password, for a server whose password is kept there. Null if the user backed out.</summary>
+    private static async Task<string?> AskBitwardenPasswordAsync(CancellationToken cancellation)
+    {
+        SecretAnswer? answer = await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => OpenViews.AskAsync(view =>
+            view.Dialogs.AskSecretAsync("Bitwarden", L.T("Bitwarden is locked. Its master password unlocks it for as long as Elio runs; it is given to the bw tool and not kept."), offerRemember: false)));
+        return answer?.Secret;
     }
 
     // Running a command without a shell is something only SSH offers.
@@ -433,6 +521,12 @@ public partial class MainView : UserControl
         ("copy-output", L.T("Copy the last command's output")),
         ("picture", L.T("Take a picture of this terminal")),
         ("history", L.T("Command history")),
+        ("next-pane", L.T("Next pane")),
+        ("previous-pane", L.T("Previous pane")),
+        .. Enumerable.Range(1, ShortcutMap.TabShortcuts - 1).Select(tab => (ShortcutMap.TabAction(tab), L.T("Go to tab {0}", tab))),
+        (ShortcutMap.TabAction(ShortcutMap.TabShortcuts), L.T("Go to the last tab")),
+        ("new-window", L.T("New window")),
+        ("fullscreen", L.T("Full screen on / off")),
         ("font-larger", L.T("Larger text")),
         ("font-smaller", L.T("Smaller text")),
         ("font-reset", L.T("Reset text size")),
@@ -459,6 +553,9 @@ public partial class MainView : UserControl
             new(L.T("Import servers…"), ImportSources, () => _ = ShowImportAsync()),
             new(L.T("Export servers to a file"), L.T("Servers"), () => _ = ExportServersAsync()),
             new(L.T("Export servers as an OpenSSH config file"), "~/.ssh/config", () => _ = ExportSshConfigAsync()),
+            new(L.T("Import a color theme"), ThemeSources, () => _ = ImportThemeAsync()),
+            new(L.T("Back up everything to a file"), L.T("Servers and saved passwords"), () => _ = BackUpAsync()),
+            new(L.T("Restore from a backup file"), L.T("Servers and saved passwords"), () => _ = RestoreBackupAsync()),
             new(L.T("Save this layout as a workspace…"), L.T("Workspaces"), () => _ = SaveWorkspaceAsync()),
             new(L.T("Open workspace…"), L.T("Workspaces"), () => _ = ChooseWorkspaceToOpenAsync()),
             new(L.T("Rename workspace…"), L.T("Workspaces"), () => _ = RenameWorkspaceAsync()),
@@ -476,8 +573,11 @@ public partial class MainView : UserControl
             new(L.T("Reopen closed tab"), L.T("Pane"), Workspace.ReopenClosedTab),
             new(L.T("Last used tab"), L.T("Pane"), Workspace.SelectPreviousTab),
             new(L.T("Diagnose connection"), L.T("Pane"), () => _ = Workspace.DiagnoseActiveAsync()),
+            new(L.T("Show how the server is doing / stop"), L.T("CPU, memory, disk and load"), Workspace.ToggleServerStatus),
             new(L.T("Sync"), L.T("App"), () => _ = ShowSyncAsync()),
             new(L.T("Keychain"), L.T("App"), () => _ = ShowKeychainAsync()),
+            new(L.T("Port forwards"), L.T("Servers"), () => _ = ShowTunnelsAsync()),
+            new(L.T("Certificate authorities"), "@cert-authority", () => _ = ShowHostAuthoritiesAsync()),
             new(L.T("Commands run by AI tools"), L.T("App"), Workspace.ShowAiPanel),
             new(L.T("Connect an AI tool"), L.T("App"), () => _ = Dialogs.ShowConnectAiToolAsync()),
             AppServices.Localtonet.SignedIn
@@ -502,7 +602,18 @@ public partial class MainView : UserControl
         items.Add(new(L.T("Mark commands in this shell (bash, zsh, PowerShell)"), L.T("Pane"), Workspace.MarkCommandsInActive));
         items.Add(new(L.T("Take a picture of this terminal"), L.T("Pane"), Workspace.TakePictureOfActive));
         items.Add(new(L.T("Command history"), L.T("Pane"), () => _ = Workspace.ShowHistoryAsync()));
+        items.AddRange(WorkspaceView.ModemChoices.Select(choice => new PaletteItem(choice.Title, L.T("Pane"), () => _ = Workspace.TransferWithModemAsync(choice))));
+        items.Add(new(L.T("Next pane"), L.T("Pane"), () => Workspace.FocusPane(1)));
+        items.Add(new(L.T("Previous pane"), L.T("Pane"), () => Workspace.FocusPane(-1)));
+        if (!AppServices.MobileLayout)
+        {
+            items.Add(new(L.T("New window"), L.T("App"), () => Run("new-window")));
+            items.Add(new(L.T("Full screen on / off"), L.T("App"), () => Run("fullscreen")));
+        }
+
         if (!AppServices.MobileLayout) items.Add(new(L.T("Check for updates"), L.T("App"), () => _ = UpdateCheck.CheckNowAsync(Workspace)));
+        items.AddRange(VaultItems());
+        items.AddRange(EarlierStateItems());
         items.AddRange(PluginItems());
         // Only the snippets for the server in front, and those for every terminal.
         HostEntry? inFront = Workspace.ActiveHost;

@@ -365,7 +365,12 @@ namespace Renci.SshNet.Security
 
                     for (var i = 0; i < numPublicKeyFields; i++)
                     {
-                        keys[i] = ReadBinary().ToBigInteger();
+                        // Elio: read without a sign, the way SshKeyData reads a key that comes without a certificate.
+                        // Read with one, an Ed25519 key that starts with 0xFF followed by a byte of 0x80 or more is a
+                        // negative number that needs no leading 0xFF, so that byte was dropped and a zero put in its
+                        // place: about one key in 512 was no longer the key that was certified, and the server that
+                        // had it could not be verified.
+                        keys[i] = ReadBinary().ToBigInteger2();
                     }
 
                     return keys;

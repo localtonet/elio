@@ -403,6 +403,11 @@ namespace Renci.SshNet
         internal event EventHandler<MessageEventArgs<PublicKeyMessage>> UserAuthenticationPublicKeyReceived;
 
         /// <summary>
+        /// Elio: occurs when a message of a login with "gssapi-with-mic" is received from the server.
+        /// </summary>
+        internal event EventHandler<MessageEventArgs<Message>> UserAuthenticationGssApiReceived;
+
+        /// <summary>
         /// Occurs when <see cref="KeyExchangeDhGroupExchangeGroup"/> message is received from the server.
         /// </summary>
         internal event EventHandler<MessageEventArgs<KeyExchangeDhGroupExchangeGroup>> KeyExchangeDhGroupExchangeGroupReceived;
@@ -1728,6 +1733,12 @@ namespace Renci.SshNet
         internal void OnUserAuthenticationPublicKeyReceived(PublicKeyMessage message)
         {
             UserAuthenticationPublicKeyReceived?.Invoke(this, new MessageEventArgs<PublicKeyMessage>(message));
+        }
+
+        // Elio: see UserAuthenticationGssApiReceived.
+        internal void OnUserAuthenticationGssApiReceived(Message message)
+        {
+            UserAuthenticationGssApiReceived?.Invoke(this, new MessageEventArgs<Message>(message));
         }
 
         /// <summary>

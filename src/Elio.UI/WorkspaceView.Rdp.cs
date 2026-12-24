@@ -31,6 +31,9 @@ public sealed class RdpPane : ContentPane
     /// <summary>The pane shows a Mac's screen, reached over SSH, rather than a Remote Desktop session.</summary>
     internal bool MacScreen { get; init; }
 
+    /// <summary>The desktop comes over VNC.</summary>
+    internal bool Vnc { get; init; }
+
     /// <summary>The session goes through an SSH connection to the computer: <see cref="Tunnel"/>.</summary>
     internal bool Tunneled { get; init; }
 
@@ -143,8 +146,13 @@ public sealed class RdpPane : ContentPane
             await session.DisposeAsync();
         }
 
-        Tunnel?.Dispose();
-        Tunnel = null;
+        // Taking a tunnel down waits for the network, and for what the server has not taken yet of a long text. That is
+        // not for the UI thread to do.
+        if (Tunnel is { } tunnel)
+        {
+            Tunnel = null;
+            await Task.Run(tunnel.Dispose);
+        }
     }
 }
 
@@ -164,7 +172,9 @@ public partial class WorkspaceView
 
     // Terminals and Remote Desktop sessions open the same ways: a new tab, a grid, a split, a restored tab.
     private ContentPane CreateSessionPane(HostEntry host, bool interactive, string? directory = null, string? shellId = null) =>
-        host.Kind == HostKind.Rdp ? CreateRdpPane(host, interactive) : CreatePane(host, interactive, directory, shellId: shellId);
+        host.Kind == HostKind.Rdp ? CreateRdpPane(host, interactive)
+        : host.Kind == HostKind.Vnc ? CreateVncPane(host, interactive)
+        : CreatePane(host, interactive, directory, shellId: shellId);
 
     private async Task ConnectRdpAsync(RdpPane pane, bool interactive)
     {
@@ -191,10 +201,9 @@ public partial class WorkspaceView
         pane.ConnectCancel = cancel;
         pane.ShowStatus(L.T("Connecting to {0}...", host.Address), L.T("Give up"), () => cancel.Cancel());
 
+        ResolvedLogin login = LoginOf(host);
         try
         {
-            ResolvedLogin login = LoginOf(host);
-
             // A pane not yet laid out has no size. The view asks for its real one once it has.
             (int width, int height) = pane.View.Bounds is { Width: >= 200, Height: >= 200 } bounds ? RdpView.DesktopSize(bounds.Size, AppServices.MobileLayout) : (1280, 800);
             width &= ~1;
@@ -206,6 +215,7 @@ public partial class WorkspaceView
             };
 
             IRdpSession session = await connector.ConnectAsync(target, fingerprint => pane.Owner.TrustRdpAsync(host, fingerprint), cancel.Token);
+            Store(host.Id);
             if (cancel.IsCancellationRequested)
             {
                 await session.DisposeAsync();
@@ -221,7 +231,7 @@ public partial class WorkspaceView
         }
         catch (RdpLoginException ex)
         {
-            Forget(host);
+            if (login.Password is string sent) Refuse(host.Id, sent);
             Offer(ex.Message);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -255,8 +265,8 @@ public partial class WorkspaceView
         IDisposable? tunnel = pane.Tunnel;
         pane.Tunnel = null;
         await session.DisposeAsync();
-        tunnel?.Dispose();
         offer(message);
+        if (tunnel is not null) await Task.Run(tunnel.Dispose);
     }
 
     // The certificate is remembered like an SSH host key, and a changed one is asked about the same way.

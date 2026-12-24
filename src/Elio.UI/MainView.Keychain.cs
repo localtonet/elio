@@ -52,11 +52,10 @@ public partial class MainView
     }
 
     // An identity is nothing without its secret, and a vault the user declined to open takes nothing in. So the
-    // vault is opened first, and the keychain says so if it stays shut. Windows Hello shows its own prompt and
-    // waits for it, which is why this is kept off the thread the window lives on.
+    // vault is opened first, with Windows Hello or with its own password, and the keychain says so if it stays shut.
     private async Task<bool> VaultOpenAsync()
     {
-        if (!AppServices.Vault.IsLocked || await Task.Run(AppServices.Vault.TryUnlock)) return true;
+        if (await OpenVaultAsync()) return true;
 
         await Dialogs.ShowMessageAsync(L.T("Keychain"), L.T("The vault is locked, so the keychain cannot be read or changed."));
         return false;
@@ -100,20 +99,20 @@ public partial class MainView
             // with nobody to log in as.
             if (string.IsNullOrWhiteSpace(host.User)) host.User = identity.User;
             host.IdentityId = null;
-            host.ModifiedUtc = now;
+            host.Changed(now);
         }
 
         foreach (HostGroup group in library.Groups.Where(g => g.IdentityId == identity.Id))
         {
             if (string.IsNullOrWhiteSpace(group.User) && identity.User.Length > 0) group.User = identity.User;
             group.IdentityId = null;
-            group.ModifiedUtc = now;
+            group.Changed(now);
         }
 
         // By id: a sync that ran while the question was up has put other objects in the list.
         library.Identities.RemoveAll(i => i.Id == identity.Id);
         library.Deleted[identity.Id] = now;
-        AppServices.Vault.Remove(identity.Id);
+        foreach (Guid id in ServerSecrets.IdsOf(identity.Id)) AppServices.Vault.Remove(id);
         AppServices.SaveLibrary();
     }
 
@@ -188,7 +187,7 @@ public partial class MainView
         foreach (HostEntry asked in servers)
         {
             // Found again by id: installing takes a while, and a sync in between replaces the list's entries.
-            if (AppServices.Library.Hosts.FirstOrDefault(h => h.Id == asked.Id) is HostEntry host && ConnectionResolver.UseIdentity(host, identity, AppServices.Library)) host.ModifiedUtc = now;
+            if (AppServices.Library.Hosts.FirstOrDefault(h => h.Id == asked.Id) is HostEntry host && ConnectionResolver.UseIdentity(host, identity, AppServices.Library)) host.Changed(now);
         }
 
         AppServices.SaveLibrary();

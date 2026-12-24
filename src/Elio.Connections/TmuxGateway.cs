@@ -31,6 +31,9 @@ public sealed class TmuxGatewayTransport(ITerminalTransport inner) : ITerminalTr
     private volatile TmuxSession? _session;
     private bool _ended;
 
+    // Set while a file transfer has the connection. A file may hold the marker, and it may not be kept waiting.
+    private volatile bool _binary;
+
     /// <summary>tmux entered control mode and its windows and panes are known.</summary>
     public event Action<TmuxSession>? Attached;
 
@@ -105,6 +108,17 @@ public sealed class TmuxGatewayTransport(ITerminalTransport inner) : ITerminalTr
                 continue;
             }
 
+            // A file's bytes are not looked at. One that happened to hold the marker would hand the connection to tmux
+            // in the middle of the transfer, and a block that ended in ESC would wait here for a byte that only comes
+            // once the block has been answered.
+            if (_binary)
+            {
+                _shown.Write(Marker[.._matched]);
+                _matched = 0;
+                _shown.Write(data);
+                return;
+            }
+
             // The marker may arrive in pieces. Bytes that could be its beginning are held back until the
             // next byte settles it, so a split marker is neither missed nor half shown.
             byte b = data[0];
@@ -172,6 +186,13 @@ public sealed class TmuxGatewayTransport(ITerminalTransport inner) : ITerminalTr
         _control is not { IsClosed: false } ? inner.WriteAsync(data, cancellationToken) : ValueTask.CompletedTask;
 
     public ValueTask ResizeAsync(int columns, int rows, CancellationToken cancellationToken) => inner.ResizeAsync(columns, rows, cancellationToken);
+
+    /// <inheritdoc />
+    public void SetBinary(bool binary)
+    {
+        _binary = binary;
+        inner.SetBinary(binary);
+    }
 
     public async ValueTask DisposeAsync()
     {

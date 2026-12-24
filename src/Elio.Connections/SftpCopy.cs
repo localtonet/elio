@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Security.Cryptography;
 using Elio.Core;
 using Microsoft.Win32.SafeHandles;
 using Renci.SshNet;
@@ -24,25 +25,31 @@ internal static class SftpCopy
     private const int ReadBufferSize = 1024 * 1024;
     private const int CompareBytes = 64 * 1024;
 
+    // What an unfinished file can be read by, as the digits of chmod: the user Elio logged in as, and nobody else. With
+    // the server's usual permissions a private file would lie open to everyone there for as long as it takes to arrive.
+    private const short OwnerOnly = 600;
+
     // A write that gets no answer for this long means the connection is gone without having said so.
     private static readonly TimeSpan WriteTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>Writes to a temporary name and swaps it in at the end, so a failed upload never damages what was there.</summary>
     /// <param name="limits">The speed limits the upload goes by, or null for none.</param>
-    public static async Task UploadAsync(SftpClient client, string localPath, string remotePath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null)
+    /// <param name="part">The temporary name, where the usual one is not free.</param>
+    public static async Task UploadAsync(SftpClient client, string localPath, string remotePath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null, string? part = null)
     {
-        string part = remotePath + PartSuffix;
+        part ??= remotePath + PartSuffix;
         using SafeFileHandle source = File.OpenHandle(localPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous);
         long size = RandomAccess.GetLength(source);
 
         ReadAt read = (buffer, offset, token) => ReadExactlyAsync(source, buffer, offset, token);
 
-        long start = await FindUploadStartAsync(client, read, size, part, cancellation).ConfigureAwait(false);
-        setPosition(start);
-        await WritePartAsync(client, read, part, start, size, add, limits, cancellation).ConfigureAwait(false);
-
         // A new file takes its permissions from the local one where that means anything.
-        await Task.Run(() => Publish(client, part, remotePath, File.GetLastWriteTimeUtc(localPath), OperatingSystem.IsWindows() ? null : DigitsOf(File.GetUnixFileMode(localPath))), cancellation).ConfigureAwait(false);
+        short? modeWhenNew = OperatingSystem.IsWindows() ? null : DigitsOf(File.GetUnixFileMode(localPath));
+        (long start, short? mode) = await FindUploadStartAsync(client, read, size, remotePath, part, modeWhenNew, cancellation).ConfigureAwait(false);
+        setPosition(start);
+        await WritePartAsync(client, read, part, start, size, mode, add, limits, cancellation).ConfigureAwait(false);
+
+        await Task.Run(() => Publish(client, part, remotePath, File.GetLastWriteTimeUtc(localPath), mode), cancellation).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -50,9 +57,10 @@ internal static class SftpCopy
     /// same temporary name, resuming and final swap as an upload.
     /// </summary>
     /// <param name="limits">The speed limits the copy goes by, or null for none.</param>
-    public static async Task CopyAsync(SftpClient from, SftpClient to, string sourcePath, string targetPath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null)
+    /// <param name="part">The temporary name, where the usual one is not free.</param>
+    public static async Task CopyAsync(SftpClient from, SftpClient to, string sourcePath, string targetPath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null, string? part = null)
     {
-        string part = targetPath + PartSuffix;
+        part ??= targetPath + PartSuffix;
         SftpFileAttributes original = await from.GetAttributesAsync(sourcePath, cancellation).ConfigureAwait(false);
         long size = original.Size;
 
@@ -60,11 +68,11 @@ internal static class SftpCopy
         await using SftpFileStream source = await from.OpenAsync(sourcePath, FileMode.Open, FileAccess.Read, cancellation).ConfigureAwait(false);
         ReadAt read = (buffer, offset, token) => ReadExactlyAsync(source, buffer, offset, token);
 
-        long start = await FindUploadStartAsync(to, read, size, part, cancellation).ConfigureAwait(false);
+        (long start, short? mode) = await FindUploadStartAsync(to, read, size, targetPath, part, ModeOf(original), cancellation).ConfigureAwait(false);
         setPosition(start);
-        await WritePartAsync(to, read, part, start, size, add, limits, cancellation).ConfigureAwait(false);
+        await WritePartAsync(to, read, part, start, size, mode, add, limits, cancellation).ConfigureAwait(false);
 
-        await Task.Run(() => Publish(to, part, targetPath, original.LastWriteTimeUtc, ModeOf(original)), cancellation).ConfigureAwait(false);
+        await Task.Run(() => Publish(to, part, targetPath, original.LastWriteTimeUtc, mode), cancellation).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -74,23 +82,15 @@ internal static class SftpCopy
     public static async Task WriteBytesAsync(SftpClient client, string remotePath, byte[] data, CancellationToken cancellation)
     {
         string part = remotePath + PartSuffix;
-        long start = 0;
-
-        await using (SftpFileStream target = await client.OpenAsync(part, FileMode.Create, FileAccess.Write, cancellation).ConfigureAwait(false))
+        ReadAt read = (buffer, offset, _) =>
         {
-            ReadAt read = (buffer, offset, _) =>
-            {
-                data.AsMemory((int)offset, buffer.Length).CopyTo(buffer);
-                return ValueTask.CompletedTask;
-            };
+            data.AsMemory((int)offset, buffer.Length).CopyTo(buffer);
+            return ValueTask.CompletedTask;
+        };
 
-            await Task.Run(() => SendAsync(read, target, start, data.Length, static _ => { }, null, cancellation), cancellation).ConfigureAwait(false);
-        }
-
-        SftpFileAttributes written = await client.GetAttributesAsync(part, cancellation).ConfigureAwait(false);
-        if (written.Size != data.Length) throw new IOException(L.T("The file on the server is {0} bytes, it should be {1}.", written.Size, data.Length));
-
-        await Task.Run(() => Publish(client, part, remotePath, DateTime.UtcNow, null), cancellation).ConfigureAwait(false);
+        (_, short? mode) = await LookAtTargetAsync(client, remotePath, part, modeWhenNew: null, cancellation).ConfigureAwait(false);
+        await WritePartAsync(client, read, part, start: 0, data.Length, mode, static _ => { }, null, cancellation).ConfigureAwait(false);
+        await Task.Run(() => Publish(client, part, remotePath, DateTime.UtcNow, mode), cancellation).ConfigureAwait(false);
     }
 
     /// <summary>The first bytes of a file, or all of it if it is shorter.</summary>
@@ -125,10 +125,16 @@ internal static class SftpCopy
     private delegate ValueTask ReadAt(Memory<byte> buffer, long offset, CancellationToken cancellation);
 
     /// <summary>Writes the rest of the source to the temporary file and checks that all of it is there.</summary>
-    private static async Task WritePartAsync(SftpClient client, ReadAt read, string part, long start, long size, Action<long> add, IReadOnlyList<TransferThrottle>? limits, CancellationToken cancellation)
+    /// <param name="mode">The permissions the finished file gets, or null where nobody can tell and the server decides.</param>
+    private static async Task WritePartAsync(SftpClient client, ReadAt read, string part, long start, long size, short? mode, Action<long> add, IReadOnlyList<TransferThrottle>? limits, CancellationToken cancellation)
     {
-        // Creating empties any leftover, and makes sure even a zero-length file exists.
-        await using (SftpFileStream target = await client.OpenAsync(part, start == 0 ? FileMode.Create : FileMode.Open, FileAccess.Write, cancellation).ConfigureAwait(false))
+        // Creating empties any leftover, and makes sure even a zero-length file exists. The file is kept to its owner by
+        // the same request, not by one after it: whoever opened it in between could go on reading what arrives.
+        FileMode how = start == 0 ? FileMode.Create : FileMode.Open;
+        Task<SftpFileStream> opened = mode is null || RunsWindows(client)
+            ? client.OpenAsync(part, how, FileAccess.Write, cancellation)
+            : client.OpenAsync(part, how, FileAccess.Write, OwnerOnly, cancellation);
+        await using (SftpFileStream target = await opened.ConfigureAwait(false))
         {
             // Sending waits for room in the connection's window without giving the thread back, so it gets its own.
             await Task.Run(() => SendAsync(read, target, start, size, add, limits, cancellation), cancellation).ConfigureAwait(false);
@@ -215,27 +221,85 @@ internal static class SftpCopy
         }
     }
 
-    private static async Task<long> FindUploadStartAsync(SftpClient client, ReadAt read, long size, string part, CancellationToken cancellation)
+    /// <summary>How much of the file an earlier attempt has left on the server, and the permissions the whole one gets.</summary>
+    private static async Task<(long Start, short? Mode)> FindUploadStartAsync(SftpClient client, ReadAt read, long size, string remotePath, string part, short? modeWhenNew, CancellationToken cancellation)
     {
-        long existing;
-        try
-        {
-            existing = (await client.GetAttributesAsync(part, cancellation).ConfigureAwait(false)).Size;
-        }
-        catch (SftpPathNotFoundException)
-        {
-            return 0;
-        }
-
-        if (existing > size) return 0;
+        (SftpFileAttributes? left, short? mode) = await LookAtTargetAsync(client, remotePath, part, modeWhenNew, cancellation).ConfigureAwait(false);
+        if (left is null || left.Size > size) return (0, mode);
 
         // The last writes of a broken upload may not all have landed. Sending that stretch again is cheap.
-        long start = existing - MaxGap;
-        if (start <= 0) return 0;
+        long start = left.Size - MaxGap;
+        if (start <= 0) return (0, mode);
 
         byte[] local = new byte[Math.Min(CompareBytes, start)];
         await read(local, start - local.Length, cancellation).ConfigureAwait(false);
-        return await RemoteBytesMatchAsync(client, part, start - local.Length, local, cancellation).ConfigureAwait(false) ? start : 0;
+        return (await RemoteBytesMatchAsync(client, part, start - local.Length, local, cancellation).ConfigureAwait(false) ? start : 0, mode);
+    }
+
+    /// <summary>
+    /// What is at the two names an upload writes to: what an earlier attempt left, if there is something, and the
+    /// permissions the finished file gets, if they can be told: those of the file it replaces, or else the given ones.
+    /// </summary>
+    private static async Task<(SftpFileAttributes? Left, short? Mode)> LookAtTargetAsync(SftpClient client, string remotePath, string part, short? modeWhenNew, CancellationToken cancellation)
+    {
+        // Asked together. The permissions have to be known before the first byte goes out, and this way that takes no longer.
+        Task<SftpFileAttributes?> atTarget = AttributesOfAsync(client, remotePath, cancellation);
+        Task<SftpFileAttributes?> atPart = AttributesOfAsync(client, part, cancellation);
+        await Task.WhenAll(atTarget, atPart).ConfigureAwait(false);
+
+        SftpFileAttributes? left = await atPart.ConfigureAwait(false);
+        short? mode = await atTarget.ConfigureAwait(false) is SftpFileAttributes replaced ? ModeOf(replaced) : modeWhenNew;
+        if (left is null || RunsWindows(client)) return (left, mode);
+
+        if (mode is null)
+        {
+            // Left of an upload to a file that has been deleted since. The new file must not stay as closed as that was.
+            if (ModeOf(left) == OwnerOnly) mode = await UsualModeAsync(client, part, cancellation).ConfigureAwait(false);
+        }
+        else if (ModeOf(left) != OwnerOnly)
+        {
+            // Left by a version of Elio that did not keep these to their owner, or not Elio's at all. Only the owner can change
+            // this, so a file that somebody else has put at that name stops the upload here, before anything is in it.
+            left.SetPermissions(OwnerOnly);
+            await Task.Run(() => client.SetAttributes(part, left), cancellation).ConfigureAwait(false);
+        }
+
+        return (left, mode);
+    }
+
+    /// <summary>The permissions the server gives a new file in the folder of this one. Only making one there tells.</summary>
+    private static async Task<short> UsualModeAsync(SftpClient client, string path, CancellationToken cancellation)
+    {
+        string made = path[..(path.LastIndexOf('/') + 1)] + RandomNumberGenerator.GetHexString(16, lowercase: true) + PartSuffix;
+        await (await client.OpenAsync(made, FileMode.CreateNew, FileAccess.Write, cancellation).ConfigureAwait(false)).DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            return ModeOf(await client.GetAttributesAsync(made, cancellation).ConfigureAwait(false));
+        }
+        finally
+        {
+            // Also when the upload has just been cancelled. This way of asking gives up by itself where the server is gone.
+            await Task.Run(() => client.DeleteFile(made), CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Whether the server is OpenSSH for Windows, which has to make an access list out of the permissions it is asked for.
+    /// Which one is not known, and the web server that a file is for could be shut out by it. So none are asked for there
+    /// while a file is on its way.
+    /// </summary>
+    private static bool RunsWindows(SftpClient client) => client.ConnectionInfo.ServerVersion?.Contains("for_Windows", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static async Task<SftpFileAttributes?> AttributesOfAsync(SftpClient client, string path, CancellationToken cancellation)
+    {
+        try
+        {
+            return await client.GetAttributesAsync(path, cancellation).ConfigureAwait(false);
+        }
+        catch (SftpPathNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static async Task<bool> RemoteBytesMatchAsync(SftpClient client, string path, long offset, byte[] expected, CancellationToken cancellation)
@@ -255,13 +319,14 @@ internal static class SftpCopy
         return actual.AsSpan().SequenceEqual(expected);
     }
 
-    private static void Publish(SftpClient client, string part, string remotePath, DateTime modifiedUtc, short? modeWhenNew)
+    private static void Publish(SftpClient client, string part, string remotePath, DateTime modifiedUtc, short? modeAtStart)
     {
         SftpFileAttributes attributes = client.GetAttributes(part);
         attributes.LastWriteTimeUtc = modifiedUtc;
 
-        // A replaced file keeps its permissions. A new one takes them from the file it is a copy of.
-        if ((ModeOf(client, remotePath) ?? modeWhenNew) is short mode) attributes.SetPermissions(mode);
+        // A replaced file keeps the permissions it has now, which may have been changed while this one arrived. A new one
+        // takes them from the file it is a copy of.
+        if ((ModeOf(client, remotePath) ?? modeAtStart) is short mode) attributes.SetPermissions(mode);
         client.SetAttributes(part, attributes);
 
         try
@@ -306,9 +371,10 @@ internal static class SftpCopy
     /// asks the server for some of what follows before it is wanted: so a file can start out above the limit, and over the
     /// whole of it keeps to it.
     /// </param>
-    public static async Task DownloadAsync(SftpClient client, string remotePath, string localPath, DateTime modifiedUtc, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null)
+    /// <param name="part">The temporary name, where the usual one is not free.</param>
+    public static async Task DownloadAsync(SftpClient client, string remotePath, string localPath, DateTime modifiedUtc, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null, string? part = null)
     {
-        string part = localPath + PartSuffix;
+        part ??= localPath + PartSuffix;
         long start = await FindDownloadStartAsync(client, remotePath, part, cancellation).ConfigureAwait(false);
         setPosition(start);
 
@@ -360,11 +426,12 @@ internal static class SftpCopy
     }
 
     /// <summary>Removes the temporary file of a transfer the user cancelled.</summary>
-    public static void DeleteLocalPart(string localPath)
+    /// <param name="part">Its name, where the usual one was not free.</param>
+    public static void DeleteLocalPart(string localPath, string? part = null)
     {
         try
         {
-            File.Delete(localPath + PartSuffix);
+            File.Delete(part ?? localPath + PartSuffix);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -373,11 +440,12 @@ internal static class SftpCopy
     }
 
     /// <summary>Removes the temporary file of a transfer the user cancelled.</summary>
-    public static async Task DeleteRemotePartAsync(SftpClient client, string remotePath, CancellationToken cancellation)
+    /// <param name="part">Its name, where the usual one was not free.</param>
+    public static async Task DeleteRemotePartAsync(SftpClient client, string remotePath, CancellationToken cancellation, string? part = null)
     {
         try
         {
-            await client.DeleteFileAsync(remotePath + PartSuffix, cancellation).ConfigureAwait(false);
+            await client.DeleteFileAsync(part ?? remotePath + PartSuffix, cancellation).ConfigureAwait(false);
         }
         catch (SshException)
         {

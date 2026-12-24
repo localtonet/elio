@@ -1717,6 +1717,35 @@ namespace Renci.SshNet
             return SftpFileStream.OpenAsync(_sftpSession, path, mode, access, (int)_bufferSize, cancellationToken);
         }
 
+        // Elio: a file that is created with its permissions. See README.md in the library folder.
+
+        /// <summary>
+        /// Asynchronously opens a <see cref="SftpFileStream"/> on the specified path. If that creates the file, it has the
+        /// given permissions from the start, less those the server's umask takes away.
+        /// </summary>
+        /// <param name="path">The file to open.</param>
+        /// <param name="mode">A <see cref="FileMode"/> value that specifies whether a file is created if one does not exist, and determines whether the contents of existing files are retained or overwritten.</param>
+        /// <param name="access">A <see cref="FileAccess"/> value that specifies the operations that can be performed on the file.</param>
+        /// <param name="permissions">The permissions as <see cref="ChangePermissions"/> takes them: the digits of chmod, such as 600.</param>
+        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to observe.</param>
+        /// <returns>A task whose result gives access to the file.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="path"/> is <see langword="null"/>.</exception>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="permissions"/> is not made of three digits from 0 to 7.</exception>
+        /// <exception cref="SshConnectionException">Client is not connected.</exception>
+        /// <exception cref="ObjectDisposedException">The method was called after the client was disposed.</exception>
+        public Task<SftpFileStream> OpenAsync(string path, FileMode mode, FileAccess access, short permissions, CancellationToken cancellationToken)
+        {
+            CheckDisposed();
+
+            var (owner, group, others) = (permissions / 100, permissions / 10 % 10, permissions % 10);
+            if (permissions < 0 || owner > 7 || group > 7 || others > 7)
+            {
+                throw new ArgumentOutOfRangeException(nameof(permissions));
+            }
+
+            return SftpFileStream.OpenAsync(_sftpSession, path, mode, access, (int)_bufferSize, cancellationToken, permissions: (uint)((owner << 6) | (group << 3) | others));
+        }
+
         /// <summary>
         /// Opens an existing file for reading.
         /// </summary>

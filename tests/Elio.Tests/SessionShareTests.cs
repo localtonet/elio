@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using Elio.Connections;
+using Elio.Core;
 
 namespace Elio.Tests;
 
@@ -339,6 +340,36 @@ public sealed class SessionShareTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Viewer_DuringAFileTransfer_GetsNoneOfTheFileAndCannotTypeIntoIt()
+    {
+        Start();
+        await using SharedSessionTransport viewer = await WatchAsync();
+        SharedSessionTransport typist = await WatchAsync();
+        _inner.Say("before\r\n");
+        await ReadUntilAsync(viewer, "before");
+        await ReadUntilAsync(typist, "before");
+
+        _shared.SetBinary(true);
+        _inner.Say("a file's bytes");
+        await UntilShownAsync("a file's bytes");
+
+        // That a viewer has left is read after what it typed, so once it is gone, its typing has been dealt with.
+        await typist.WriteAsync("typed\r"u8.ToArray(), CancellationToken.None);
+        await typist.DisposeAsync();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (_shared.Share.ViewerCount > 1 && clock.Elapsed < Patience) await Task.Delay(10);
+        Assert.Equal(1, _shared.Share.ViewerCount);
+        Assert.Empty(_inner.HeardSoFar());
+
+        await _shared.WriteAsync("the transfer's answer"u8.ToArray(), CancellationToken.None);
+        Assert.Equal("the transfer's answer"u8.ToArray(), await _inner.HeardAsync(Patience));
+
+        _shared.SetBinary(false);
+        _inner.Say("after");
+        Assert.DoesNotContain("file", await ReadUntilAsync(viewer, "after"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Viewer_IsToldOfResizesAndOfTheEnd()
     {
         Start();
@@ -490,4 +521,169 @@ public sealed class SessionShareTests : IAsyncLifetime
     [InlineData("not a link")]
     public void Link_ThatIsNotADirectShare_IsRefused(string? link) =>
         Assert.False(SessionShare.TryParseLink(link, out _, out _));
+}
+
+/// <summary>
+/// Sharing a terminal whose server speaks another character set than UTF-8. The people watching get and send UTF-8
+/// all the same, which is all that their Elio knows, and the server and the terminal exchange what they would
+/// without them.
+/// </summary>
+public sealed class SharedCharsetTests : IAsyncLifetime
+{
+    private const string Password = "correct-horse-battery-staple";
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+    private readonly int _iterations = ShareChannel.Iterations;
+    private readonly ScriptedTransport _inner = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly MemoryStream _shown = new();
+    private SharedTransport? _shared;
+    private Task _terminal = Task.CompletedTask;
+
+    public SharedCharsetTests() => ShareChannel.Iterations = 1_000;
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
+    {
+        _shared?.Share.Stop();
+        await _stop.CancelAsync();
+        if (_shared is not null) await _shared.DisposeAsync();
+        await Task.WhenAny(_terminal, Task.Delay(Patience));
+        ShareChannel.Iterations = _iterations;
+    }
+
+    private static byte[] In(string charset, string text) => Charsets.Find(charset)!.GetBytes(text);
+
+    // A terminal on a server that speaks this set, shared.
+    private SharedTransport Share(string charset)
+    {
+        var shared = new SharedTransport(_inner, 80, 24, charset: charset);
+        _shared = shared;
+        _terminal = Task.Run(async () =>
+        {
+            byte[] buffer = new byte[32 * 1024];
+            while (await shared.ReadAsync(buffer, _stop.Token) is > 0 and int count)
+            {
+                lock (_shown) _shown.Write(buffer, 0, count);
+            }
+        });
+        shared.Share.Start(IPAddress.Loopback, 0, allowInput: true, Password);
+        return shared;
+    }
+
+    private Task<SharedSessionTransport> WatchAsync() =>
+        SharedSessionTransport.ConnectAsync("127.0.0.1", _shared!.Share.Port, Password, CancellationToken.None).WaitAsync(Patience);
+
+    private byte[] Shown()
+    {
+        lock (_shown) return _shown.ToArray();
+    }
+
+    private async Task UntilShownAsync(byte[] bytes)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (Shown().AsSpan().IndexOf(bytes) < 0)
+        {
+            Assert.True(clock.Elapsed < Patience, "The terminal never got what the server said.");
+            await Task.Delay(10);
+        }
+    }
+
+    private static async Task<byte[]> ReadUntilAsync(SharedSessionTransport viewer, Func<List<byte>, bool> enough)
+    {
+        var seen = new List<byte>();
+        byte[] buffer = new byte[4096];
+        using var limit = new CancellationTokenSource(Patience);
+        while (!enough(seen))
+        {
+            int count = await viewer.ReadAsync(buffer, limit.Token);
+            Assert.True(count > 0, "The share ended before everything had arrived.");
+            seen.AddRange(buffer.AsSpan(0, count));
+        }
+
+        return [.. seen];
+    }
+
+    // What a viewer's terminal shows, up to and with this text.
+    private static async Task<string> ReadUntilAsync(SharedSessionTransport viewer, string expected) =>
+        Encoding.UTF8.GetString(await ReadUntilAsync(viewer, seen => Encoding.UTF8.GetString([.. seen]).Contains(expected, StringComparison.Ordinal)));
+
+    private async Task<byte[]> HeardAsync(int count)
+    {
+        var heard = new List<byte>();
+        while (heard.Count < count) heard.AddRange(await _inner.HeardAsync(Patience));
+        return [.. heard];
+    }
+
+    [Theory]
+    [InlineData("ISO-8859-9", "Günaydın, şöyle buyurun")]
+    [InlineData("KOI8-R", "Добро пожаловать")]
+    [InlineData("CP437", "╔══ señor ══╗")]
+    [InlineData("GBK", "欢迎使用")]
+    public async Task Viewer_SeesAndTypesTheServersLetters_AndTheServerNoticesNothing(string charset, string text)
+    {
+        SharedTransport shared = Share(charset);
+        byte[] before = In(charset, text + "\r\n");
+        _inner.Say(before);
+        await UntilShownAsync(before);
+
+        // What was there before anyone watched, and then every byte by itself, which cuts a letter of two bytes in half.
+        await using SharedSessionTransport viewer = await WatchAsync();
+        Assert.Equal("\u001bc" + text + "\r\n", await ReadUntilAsync(viewer, text + "\r\n"));
+        byte[] after = In(charset, text + "!");
+        foreach (byte one in after) _inner.Say([one]);
+        Assert.Equal(text + "!", await ReadUntilAsync(viewer, text + "!"));
+
+        byte[] typed = In(charset, text + "\r");
+        await viewer.WriteAsync(Encoding.UTF8.GetBytes(text + "\r"), CancellationToken.None);
+        Assert.Equal(typed, await HeardAsync(typed.Length));
+
+        // The terminal reads the server's own bytes and writes them, as it does when nobody watches.
+        Assert.Equal([.. before, .. after], Shown());
+        await shared.WriteAsync(typed, CancellationToken.None);
+        Assert.Equal(typed, await _inner.HeardAsync(Patience));
+    }
+
+    [Fact]
+    public async Task Viewer_GetsAFloodThatIsLongerInUtf8()
+    {
+        Share("CP437");
+        await using SharedSessionTransport viewer = await WatchAsync();
+        _inner.Say("ready");
+        await ReadUntilAsync(viewer, "ready");
+
+        // One byte each for the server and three in UTF-8, with as many read at once as the terminal ever does.
+        const int Lines = 100 * 1024;
+        _inner.Say(Enumerable.Repeat((byte)0xCD, Lines).ToArray());
+        _inner.Say("done");
+        byte[] seen = await ReadUntilAsync(viewer, so => so.Count >= 4 && so[^1] == (byte)'e');
+        Assert.Equal(new string('═', Lines) + "done", Encoding.UTF8.GetString(seen));
+        Assert.Equal(1, _shared!.Share.ViewerCount);
+    }
+
+    [Fact]
+    public async Task Viewer_PastesMoreThanFitsInOneMessage_AndNoLetterIsLost()
+    {
+        Share("ISO-8859-9");
+        await using SharedSessionTransport viewer = await WatchAsync();
+
+        // Two bytes for each letter behind a single one, so that the messages are cut in the middle of a letter.
+        string text = "a" + new string('ş', 30_000);
+        await viewer.WriteAsync(Encoding.UTF8.GetBytes(text), CancellationToken.None);
+        Assert.Equal(In("ISO-8859-9", text), await HeardAsync(text.Length));
+    }
+
+    [Fact]
+    public async Task Viewer_UsingTheMouseInAnOldProgram_PointsWhereItPoints()
+    {
+        Share("ISO-8859-9");
+        await using SharedSessionTransport viewer = await WatchAsync();
+
+        // The old way to tell where the mouse is has one byte for the column. Beyond the 95th that is no ASCII, and
+        // it is no letter either.
+        byte[] report = [0x1B, (byte)'[', (byte)'M', 32, 32 + 120, 32 + 10];
+        await viewer.WriteAsync(report, CancellationToken.None);
+        Assert.Equal(report, await HeardAsync(report.Length));
+    }
 }

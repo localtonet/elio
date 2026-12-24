@@ -15,6 +15,7 @@ public sealed class ResolvedHost
     public Identity? Identity { get; init; }
 
     public bool UseAgent { get; init; }
+    public bool UseKerberos { get; init; }
     public bool UseMosh { get; init; }
 
     /// <summary>Servers to pass through on the way, outermost first.</summary>
@@ -35,6 +36,7 @@ public sealed class ResolvedHost
     public HostGroup? JumpHostsFrom { get; init; }
     public HostGroup? ProxyFrom { get; init; }
     public HostGroup? AgentFrom { get; init; }
+    public HostGroup? KerberosFrom { get; init; }
     public HostGroup? MoshFrom { get; init; }
 }
 
@@ -52,13 +54,22 @@ public sealed class ResolvedLogin
     public string? KeyPassphrase { get; init; }
     public bool UseAgent { get; init; }
 
+    /// <summary>Whether to try the Kerberos ticket of this computer. Never set on a device that cannot have one.</summary>
+    public bool UseKerberos { get; init; }
+
     /// <summary>The identity whose secret is used. Null when the server's own password or key file is.</summary>
     public Identity? Identity { get; init; }
+
+    /// <summary>
+    /// The key the one-time codes of this login are worked out from, as the vault keeps it. Null when none is
+    /// saved, and the server's question for a code then goes to the user.
+    /// </summary>
+    public string? OneTimeKey { get; init; }
 
     public bool HasKey => KeyPath is not null || KeyText is not null;
 
     /// <summary>Whether there is nothing at all to log in with yet, so a password has to be asked for.</summary>
-    public bool NeedsSecret => !HasKey && !UseAgent && Password is null;
+    public bool NeedsSecret => !HasKey && !UseAgent && !UseKerberos && Password is null;
 
     /// <summary>
     /// Whether a password typed by the user would be used. Not when an identity supplies the login: what was
@@ -101,10 +112,12 @@ public static class ConnectionResolver
         Guid? proxyOwner = proxy is null ? null : host.Id;
         HostGroup? proxyFrom = null;
 
-        // On a server these two are plain yes or no, and no is what every server saved before groups had
+        // On a server these are plain yes or no, and no is what every server saved before groups had
         // defaults says. So no means "nothing of my own", and a group can only turn them on.
         bool? agent = host.UseAgent ? true : null;
         HostGroup? agentFrom = null;
+        bool? kerberos = host.UseKerberos ? true : null;
+        HostGroup? kerberosFrom = null;
         bool? mosh = host.UseMosh ? true : null;
         HostGroup? moshFrom = null;
 
@@ -134,6 +147,7 @@ public static class ConnectionResolver
 
             if (proxy is null && group.Proxy is not null) (proxy, proxyOwner, proxyFrom) = (group.Proxy, group.Id, group);
             if (agent is null && group.UseAgent is bool groupAgent) (agent, agentFrom) = (groupAgent, group);
+            if (kerberos is null && group.UseKerberos is bool groupKerberos) (kerberos, kerberosFrom) = (groupKerberos, group);
             if (mosh is null && group.UseMosh is bool groupMosh) (mosh, moshFrom) = (groupMosh, group);
         }
 
@@ -146,6 +160,7 @@ public static class ConnectionResolver
             Port = port ?? DefaultSshPort,
             Identity = identity,
             UseAgent = agent ?? false,
+            UseKerberos = kerberos ?? false,
             UseMosh = mosh ?? false,
             JumpHosts = jumps ?? [],
             Proxy = direct ? null : proxy,
@@ -156,6 +171,7 @@ public static class ConnectionResolver
             JumpHostsFrom = jumpsFrom,
             ProxyFrom = direct ? null : proxyFrom,
             AgentFrom = agent == true ? agentFrom : null,
+            KerberosFrom = kerberos == true ? kerberosFrom : null,
             MoshFrom = mosh == true ? moshFrom : null,
         };
     }
@@ -163,12 +179,18 @@ public static class ConnectionResolver
     /// <summary>
     /// Adds the secrets to what <see cref="Resolve"/> found.
     /// </summary>
-    /// <param name="secretOf">Looks an id up in the vault. Asked for the identity's id, or for the server's own.</param>
+    /// <param name="secretOf">Looks an id up in the vault. Asked for the identity's id, for the server's own, and for those that their keys for one-time codes are filed under.</param>
     public static ResolvedLogin Login(ResolvedHost resolved, Func<Guid, string?> secretOf)
     {
         HostEntry host = resolved.Host;
+        IdentitySecret? kept = resolved.Identity is null ? null : IdentitySecret.Read(secretOf(resolved.Identity.Id));
 
-        if (resolved.Identity is Identity identity && IdentitySecret.Read(secretOf(identity.Id)) is { IsEmpty: false } secret)
+        // The key saved for the server itself comes first: it was set for this server and no other, which is what
+        // one key used everywhere with a code of each server's own needs. Without one the identity brings its
+        // own, and it does so even where it only names the user and the password is the server's.
+        string? oneTimeKey = FirstSet(secretOf(OneTimeKey.SecretId(host.Id)), resolved.Identity is { Id: Guid from } ? secretOf(OneTimeKey.SecretId(from)) : null);
+
+        if (resolved.Identity is Identity identity && kept is { IsEmpty: false } secret)
         {
             bool key = !string.IsNullOrEmpty(secret.PrivateKey);
             return new ResolvedLogin
@@ -178,7 +200,9 @@ public static class ConnectionResolver
                 KeyText = key ? secret.PrivateKey : null,
                 KeyPassphrase = key && !string.IsNullOrEmpty(secret.Passphrase) ? secret.Passphrase : null,
                 UseAgent = resolved.UseAgent,
+                UseKerberos = resolved.UseKerberos && Kerberos.IsSupported,
                 Identity = identity,
+                OneTimeKey = oneTimeKey,
             };
         }
 
@@ -193,6 +217,8 @@ public static class ConnectionResolver
             KeyPath = host.KeyPath,
             KeyPassphrase = host.KeyPath is null ? null : own,
             UseAgent = resolved.UseAgent,
+            UseKerberos = resolved.UseKerberos && Kerberos.IsSupported,
+            OneTimeKey = oneTimeKey,
         };
     }
 

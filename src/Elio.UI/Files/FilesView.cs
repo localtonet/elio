@@ -12,7 +12,11 @@ namespace Elio.UI.Files;
 /// <summary>A server as the file screen knows it: what to call it and how to reach it.</summary>
 /// <param name="Run">Runs a command on the server, for unpacking archives and looking inside files. Null where commands are not wanted.</param>
 /// <param name="Key">What tells this server from the others in the lists that are kept for each of them.</param>
-public sealed record FileServer(string Name, Func<CancellationToken, Task<SftpConnection>> Connect, Func<string, CancellationToken, Task<CommandResult>>? Run = null, string Key = "");
+public sealed record FileServer(string Name, Func<CancellationToken, Task<SftpConnection>> Connect, Func<string, CancellationToken, Task<CommandResult>>? Run = null, string Key = "")
+{
+    /// <summary>Set for a server that is worked on through its shell commands, and then nothing is asked of it over SFTP.</summary>
+    public ShellAccess? Shell { get; init; }
+}
 
 /// <summary>
 /// This computer on the left, the server on the right, and what is moving between them below. The left side can
@@ -58,9 +62,13 @@ public sealed class FilesView : UserControl
     private readonly DialogHost _dialogs;
     private readonly Browser _browse;
     private readonly Browser? _browseOther;
+    private readonly ShellFileSource? _shell;
     private readonly StackPanel _editRows = new() { Spacing = 2 };
     private readonly Dictionary<RemoteEdit, TextBlock> _edits = [];
     private readonly HashSet<TransferJob> _refreshed = [];
+
+    // Downloads that go to this computer's side of another file pane, and which panel that is.
+    private readonly Dictionary<TransferJob, FilePanel> _elsewhere = [];
     private readonly Border _overlay = new() { Background = ElioColors.Elevated, IsVisible = false, Tag = "files-overlay" };
     private readonly string _serverName;
     private readonly string? _otherName;
@@ -91,9 +99,24 @@ public sealed class FilesView : UserControl
 
         if (other is null)
         {
-            Queue = new TransferQueue(server.Connect) { ResolveConflict = ResolveConflictAsync };
-            Local = new FilePanel(new LocalFileSource(), dialogs);
-            Remote = new FilePanel(new RemoteFileSource(_browse.GetAsync, server.Run), dialogs) { FolderKey = KeyOf(server) };
+            if (server.Shell is { } shell)
+            {
+                _shell = new ShellFileSource(shell.Connect);
+                Queue = TransferQueue.ThroughShell(shell.Connect);
+                Queue.ResolveConflict = ResolveConflictAsync;
+
+                // How exact the times are depends on the server's ls, which is no ground to say which of two files is newer.
+                Local = new FilePanel(new LocalFileSource(), dialogs) { CanCompare = false };
+                Remote = new FilePanel(_shell, dialogs) { FolderKey = KeyOf(server), CanCompare = false };
+            }
+            else
+            {
+                Queue = new TransferQueue(server.Connect) { ResolveConflict = ResolveConflictAsync };
+                Local = new FilePanel(new LocalFileSource(), dialogs);
+                Remote = new FilePanel(new RemoteFileSource(_browse.GetAsync, server.Run), dialogs) { FolderKey = KeyOf(server) };
+                Remote.EditRequested += row => _ = EditAsync(row, _browse);
+            }
+
             Local.Counterpart = Remote;
             Remote.Counterpart = Local;
 
@@ -101,8 +124,8 @@ public sealed class FilesView : UserControl
             Remote.TransferRequested += Download;
             Local.RowsDropped += Download;
             Remote.RowsDropped += rows => Upload(rows.Select(r => r.Path).ToList());
+            Remote.RowsWantedElsewhere += (rows, target) => DownloadTo(target, rows, TransferServer.First);
             Remote.PathsDropped += Upload;
-            Remote.EditRequested += row => _ = EditAsync(row, _browse);
             Transfers = new TransferListView(Queue, dialogs);
         }
         else
@@ -118,6 +141,8 @@ public sealed class FilesView : UserControl
             Remote.TransferRequested += rows => Copy(rows, TransferServer.First);
             Local.RowsDropped += rows => Receive(rows, TransferServer.Second);
             Remote.RowsDropped += rows => Receive(rows, TransferServer.First);
+            Local.RowsWantedElsewhere += (rows, target) => DownloadTo(target, rows, TransferServer.Second);
+            Remote.RowsWantedElsewhere += (rows, target) => DownloadTo(target, rows, TransferServer.First);
             Local.PathsDropped += paths =>
             {
                 if (Local.CurrentPath.Length > 0) Queue.Upload(paths, Local.CurrentPath, TransferServer.Second);
@@ -192,7 +217,23 @@ public sealed class FilesView : UserControl
         layout.Children.Add(rowSplitter);
         layout.Children.Add(edits);
         layout.Children.Add(Transfers);
-        Content = new Grid { Children = { layout, _overlay } };
+
+        // The strip is over the preview and the editor as well: at no moment does the pane not say whose files these are.
+        var body = new Grid { Children = { layout, _overlay } };
+        Content = _shell is null ? body : new DockPanel { Children = { Strip(server.Shell!.Note), body } };
+    }
+
+    private static Border Strip(string note)
+    {
+        var text = new TextBlock { Text = note, FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = ElioColors.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Tag = "files-as-text" };
+        Control icon = ElioStyle.Icon(ElioStyle.IconKey, ElioColors.Accent, 14);
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(icon, Dock.Left);
+
+        var strip = new Border { Background = ElioColors.Selection, Padding = new Thickness(12, 5), Child = new DockPanel { Children = { icon, text } }, Tag = "files-as" };
+        DockPanel.SetDock(strip, Dock.Top);
+        return strip;
     }
 
     // A server that was not given a key of its own is the only one, and a list kept for it cannot be mixed up with another.
@@ -275,6 +316,13 @@ public sealed class FilesView : UserControl
         if (Local.CurrentPath.Length > 0) Queue.Download(rows.Select(r => r.Remote!).ToList(), Local.CurrentPath);
     }
 
+    // The panel belongs to another file pane, whose own transfers know only the server of that one.
+    private void DownloadTo(FilePanel target, IReadOnlyList<FileRow> rows, TransferServer from)
+    {
+        if (target.CurrentPath.Length == 0) return;
+        _elsewhere[Queue.Download(rows.Select(r => r.Remote!).ToList(), target.CurrentPath, from)] = target;
+    }
+
     /// <summary>Copies rows of one server's panel into the folder the other server's panel shows.</summary>
     public void Copy(IReadOnlyList<FileRow> rows, TransferServer from)
     {
@@ -299,7 +347,7 @@ public sealed class FilesView : UserControl
     {
         foreach (TransferJob job in Queue.Jobs.Where(j => j.IsFinished && _refreshed.Add(j)))
         {
-            FilePanel target = job.Kind == TransferKind.Download ? Local : PanelOf(job.TargetServer);
+            FilePanel target = _elsewhere.Remove(job, out FilePanel? other) ? other : job.Kind == TransferKind.Download ? Local : PanelOf(job.TargetServer);
             if (job.Target == target.CurrentPath) _ = target.RefreshAsync(searchSubfolders: false);
         }
     }
@@ -357,6 +405,13 @@ public sealed class FilesView : UserControl
     public async Task CompareAsync()
     {
         if (_comparing is not null) return;
+
+        // The two sides have no button for it here, but the command palette offers it for whatever pane is in front.
+        if (_shell is not null)
+        {
+            Remote.ShowProblem(L.T("Folders cannot be compared or synchronised when a server is worked on through shell commands."));
+            return;
+        }
 
         string left = Local.CurrentPath;
         string right = Remote.CurrentPath;
@@ -667,5 +722,6 @@ public sealed class FilesView : UserControl
         await Queue.DisposeAsync();
         _browse.Dispose();
         _browseOther?.Dispose();
+        _shell?.Dispose();
     }
 }

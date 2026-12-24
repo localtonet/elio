@@ -28,7 +28,8 @@ public sealed class LocaltonetAccount
         get
         {
             // Before there could be several, the one account was kept as a name in the settings and a key in the vault.
-            if (!_migrated)
+            // A vault that is shut does not say whether there is one.
+            if (!_migrated && !AppServices.Vault.IsLocked)
             {
                 _migrated = true;
                 if (AppServices.Settings.LocaltonetAccounts.Count == 0 && AppServices.Vault.GetLocal(KeyName) is not null)
@@ -291,16 +292,37 @@ public sealed class LocaltonetAccount
         Notify();
     }
 
-    /// <summary>Asks Localtonet for each account's current device list.</summary>
+    /// <summary>
+    /// Asks Localtonet for each account's current device list. While the vault is shut there is no key to ask with, and
+    /// what is known stays as it is: it is asked for again once the vault is open.
+    /// </summary>
     public async Task RefreshAsync()
     {
+        if (AppServices.Vault.IsLocked) return;
+
         var entries = new List<HostEntry>();
         var details = new Dictionary<Guid, LocaltonetDevice>();
         string? problem = null;
 
+        // What was known about an account's devices is kept until it can be asked again. The names the user gave them and
+        // what they allowed AI tools there are nowhere else.
+        void Keep(LocaltonetLogin account)
+        {
+            foreach (HostEntry known in DevicesOf(account).ToList())
+            {
+                entries.Add(known);
+                if (_details.TryGetValue(known.Id, out LocaltonetDevice? old)) details[known.Id] = old;
+            }
+        }
+
         foreach (LocaltonetLogin account in Accounts.ToList())
         {
-            if (KeyOf(account) is not { } key) continue;
+            // The key is gone without the user having signed out, as after the vault was started empty.
+            if (KeyOf(account) is not { } key)
+            {
+                Keep(account);
+                continue;
+            }
 
             try
             {
@@ -321,13 +343,7 @@ public sealed class LocaltonetAccount
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException or InvalidOperationException)
             {
-                // What was known about this account's devices is kept until it can be asked again.
-                foreach (HostEntry known in DevicesOf(account).ToList())
-                {
-                    entries.Add(known);
-                    if (_details.TryGetValue(known.Id, out LocaltonetDevice? old)) details[known.Id] = old;
-                }
-
+                Keep(account);
                 problem = L.T("Could not get the list: {0}", ErrorText.Of(ex));
             }
         }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -146,6 +147,7 @@ public sealed partial class DialogHost
         if (hadPassword) password.PlaceholderText = L.T("Saved. Leave empty to keep it.");
         if (hadKey) key.PlaceholderText = L.T("A key is saved. Paste another one here to replace it.");
         if (hadKey && !string.IsNullOrEmpty(secret?.Passphrase)) passphrase.PlaceholderText = L.T("Saved. Leave empty to keep it.");
+        var oneTimeKey = new OneTimeKeyField(existing is not null && AppServices.Vault.Get(OneTimeKey.SecretId(existing.Id)) is not null);
 
         Button load = SmallButton(L.T("Load from a file…"), "identity-load");
         load.HorizontalAlignment = HorizontalAlignment.Left;
@@ -209,9 +211,15 @@ public sealed partial class DialogHost
                 return;
             }
 
-            var identity = new Identity { Id = existing?.Id ?? Guid.NewGuid(), Name = label, User = user.Text?.Trim() ?? string.Empty, Kind = (IdentityKind)kind.SelectedIndex };
-            var stored = new IdentitySecret();
+            if (!oneTimeKey.TryRead(out string keyProblem))
+            {
+                Fail(keyProblem);
+                return;
+            }
 
+            var identity = new Identity { Id = existing?.Id ?? Guid.NewGuid(), Name = label, User = user.Text?.Trim() ?? string.Empty, Kind = (IdentityKind)kind.SelectedIndex, Unknown = existing?.Unknown };
+
+            var stored = new IdentitySecret();
             if (identity.Kind == IdentityKind.Password)
             {
                 // No password at all is fine too: the identity then only names the user, and each server keeps its own password.
@@ -253,12 +261,21 @@ public sealed partial class DialogHost
                 }
             }
 
+            // It goes with the identity whichever way that logs in, and stays when the password or the private key is
+            // changed. It is put into the vault before anything else, because the form stays open if that fails.
+            if (!oneTimeKey.Store(identity.Id, ssh: true, out string vaultProblem))
+            {
+                Fail(vaultProblem);
+                return;
+            }
+
             result.TrySetResult(new IdentityEdit(identity, stored));
         }
 
         save.Click += (_, _) => Submit();
         cancel.Click += (_, _) => result.TrySetResult(null);
         foreach (TextBox box in new[] { name, user, password, passphrase }) SubmitOnEnter(box, Submit);
+        oneTimeKey.OnEnter(Submit);
         FocusWhenShown(name);
 
         return Frame(
@@ -278,6 +295,7 @@ public sealed partial class DialogHost
                         Field(L.T("Logs in with"), kind),
                         passwordField,
                         keyFields,
+                        oneTimeKey.View,
                         error,
                     },
                 },
@@ -525,6 +543,7 @@ public sealed partial class DialogHost
         private readonly Control _commandField;
         private readonly StackPanel _details;
         private readonly bool _forServer;
+        private readonly ProxySettings? _current;
 
         // What each entry of the list means: a kind, or null for "leave it to the group".
         private List<ProxyKind?> _choices = [];
@@ -535,6 +554,7 @@ public sealed partial class DialogHost
         public ProxyFields(ProxySettings? current, bool forServer, bool passwordSaved)
         {
             _forServer = forServer;
+            _current = current;
             _host = Input(current?.Host, tag: "proxy-host");
             _port = Input(current is { Port: > 0 } ? current.Port.ToString() : null, tag: "proxy-port");
             _user = Input(current?.User, tag: "proxy-user");
@@ -654,7 +674,7 @@ public sealed partial class DialogHost
                     return false;
                 }
 
-                proxy = new ProxySettings { Kind = ProxyKind.Command, Command = command };
+                proxy = new ProxySettings { Kind = ProxyKind.Command, Command = command, Unknown = UnknownOf(kind) };
                 return true;
             }
 
@@ -665,9 +685,12 @@ public sealed partial class DialogHost
                 return false;
             }
 
-            proxy = new ProxySettings { Kind = kind, Host = host, Port = port, User = _user.Text?.Trim() ?? string.Empty };
+            proxy = new ProxySettings { Kind = kind, Host = host, Port = port, User = _user.Text?.Trim() ?? string.Empty, Unknown = UnknownOf(kind) };
             return true;
         }
+
+        // What a newer Elio keeps with the proxy is about a proxy of that kind.
+        private Dictionary<string, JsonElement>? UnknownOf(ProxyKind kind) => _current?.Kind == kind ? _current.Unknown : null;
 
         /// <summary>Files the proxy password under its owner, or takes it away when the proxy no longer has a login.</summary>
         public void Store(Guid owner, ProxySettings? proxy)
@@ -779,10 +802,12 @@ public sealed partial class DialogHost
         TextBox jumps = Input(existing is null ? null : JumpHostNames(existing.JumpHosts, library.Hosts), tag: "group-jumps");
         if (above.JumpHosts.Count > 0) jumps.PlaceholderText = FromGroup(JumpHostNames(above.JumpHosts, library.Hosts), above.JumpHostsFrom);
         CheckBox agent = Check(L.T("Use the keys in the SSH agent"), existing?.UseAgent == true, "group-agent");
+        CheckBox kerberos = Check(L.T("Log in with Kerberos (the ticket of your domain sign-in, or of kinit)"), existing?.UseKerberos == true, "group-kerberos");
+        kerberos.IsVisible = Kerberos.IsSupported;
         CheckBox mosh = Check(L.T("Use Mosh, which survives sleep and changing networks (the server needs mosh-server)"), existing?.UseMosh == true, "group-mosh");
         var proxy = new ProxyFields(existing?.Proxy, forServer: false, existing is not null && !AppServices.Vault.IsLocked && AppServices.Vault.Get(ProxySettings.SecretId(existing.Id)) is not null);
 
-        bool hasDefaults = existing is not null && (existing.IdentityId is not null || !string.IsNullOrEmpty(existing.User) || existing.Port is not null || existing.JumpHosts.Count > 0 || existing.UseAgent == true || existing.UseMosh == true || existing.Proxy is not null);
+        bool hasDefaults = existing is not null && (existing.IdentityId is not null || !string.IsNullOrEmpty(existing.User) || existing.Port is not null || existing.JumpHosts.Count > 0 || existing.UseAgent == true || existing.UseKerberos == true || existing.UseMosh == true || existing.Proxy is not null);
         TextBlock hint = Paragraph(L.T("Servers in this group, and in groups inside it, connect with these unless they set their own."));
         hint.Foreground = ElioColors.TextMuted;
         var defaults = new StackPanel
@@ -797,6 +822,7 @@ public sealed partial class DialogHost
                 Field(L.T("Port"), port),
                 Field(L.T("Jump hosts (in order, by saved name, separated by commas)"), jumps),
                 agent,
+                kerberos,
                 mosh,
                 proxy.View,
             },
@@ -856,8 +882,10 @@ public sealed partial class DialogHost
 
                 // Unticked says nothing, which lets a group further up decide.
                 UseAgent = agent.IsChecked == true ? true : null,
+                UseKerberos = kerberos.IsChecked == true ? true : null,
                 UseMosh = mosh.IsChecked == true ? true : null,
                 Proxy = through,
+                Unknown = existing?.Unknown,
             };
             proxy.Store(group.Id, through);
             result.TrySetResult(group);

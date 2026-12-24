@@ -210,6 +210,10 @@ internal sealed class TransferFile(TransferJob job, string source, string destin
 
     /// <summary>Where the file ends up: a path here for a download, on a server otherwise.</summary>
     public string Destination { get; } = destination;
+
+    /// <summary>Where the file is kept over SFTP until it is whole.</summary>
+    public string Part => Job.PartOf(Destination);
+
     public long Size { get; } = size;
     public DateTime ModifiedUtc { get; } = modifiedUtc;
 
@@ -230,6 +234,8 @@ public sealed class TransferJob
 {
     private readonly object _gate = new();
     private readonly List<string> _errors = [];
+    private readonly List<string> _destinations = [];
+    private readonly HashSet<string> _leftovers = [];
     private long _doneBytes;
     private long _totalBytes;
     private int _doneFiles;
@@ -270,6 +276,12 @@ public sealed class TransferJob
 
     internal ConflictChoice? DecisionForAll { get; set; }
 
+    /// <summary>The names the job has given in each folder it fills, by the folder and what <see cref="GivenName.Folded"/> makes of the name.</summary>
+    internal Dictionary<(string Folder, string Folded), GivenName> Names { get; } = [];
+
+    /// <summary>The files that did not get their own name, by the folder they go into and the path they are read from.</summary>
+    internal Dictionary<(string Folder, string Source), string> Renamed { get; } = [];
+
     internal CancellationTokenSource Control { get; set; } = new();
 
     internal bool CancelRequested { get; set; }
@@ -301,6 +313,18 @@ public sealed class TransferJob
         }
     }
 
+    /// <summary>
+    /// Where the files and folders go that the job was given, without what is in them. Not always under their own names:
+    /// see <see cref="GivenName"/>. Known once the job has been planned.
+    /// </summary>
+    public IReadOnlyList<string> Destinations
+    {
+        get
+        {
+            lock (_gate) return _destinations.ToArray();
+        }
+    }
+
     public bool IsFinished => State is TransferState.Completed or TransferState.CompletedWithErrors or TransferState.Failed or TransferState.Canceled;
 
     internal void AddBytes(long bytes) => Interlocked.Add(ref _doneBytes, bytes);
@@ -317,6 +341,32 @@ public sealed class TransferJob
         lock (_gate) _errors.Clear();
     }
 
+    internal void AddDestination(string path)
+    {
+        lock (_gate) _destinations.Add(path);
+    }
+
+    /// <summary>
+    /// Says that one of the job's own files goes to this path, which is one that unfinished files are kept under. That is
+    /// what a broken transfer left in a folder, and it is copied like everything else there.
+    /// </summary>
+    internal void AddLeftover(string destination)
+    {
+        lock (_gate) _leftovers.Add(GivenName.Folded(destination));
+    }
+
+    /// <summary>Where a file is kept over SFTP until it is whole: under a name that no other file of the job goes to.</summary>
+    internal string PartOf(string destination)
+    {
+        string part = destination + SftpCopy.PartSuffix;
+        lock (_gate)
+        {
+            while (_leftovers.Contains(GivenName.Folded(part))) part += "~";
+        }
+
+        return part;
+    }
+
     internal void AddPlanned(long bytes, int files)
     {
         Interlocked.Add(ref _totalBytes, bytes);
@@ -329,6 +379,7 @@ public sealed class TransferJob
         Interlocked.Exchange(ref _totalBytes, 0);
         Volatile.Write(ref _doneFiles, 0);
         Volatile.Write(ref _totalFiles, 0);
+        lock (_gate) _destinations.Clear();
     }
 }
 
@@ -337,7 +388,7 @@ public sealed class TransferJob
 /// file carries on from where it stopped. A queue given two servers can also copy from one to the other,
 /// with a connection to each.
 /// </summary>
-public sealed class TransferQueue : IAsyncDisposable
+public sealed partial class TransferQueue : IAsyncDisposable
 {
     private const int ParallelFiles = 4;
     private const int MaxRetrySeconds = 30;
@@ -457,6 +508,8 @@ public sealed class TransferQueue : IAsyncDisposable
     /// <param name="whenExists">What to do with a file that is already there, decided beforehand, such as by a synchronisation the user has looked over. Null asks.</param>
     public TransferJob Upload(IReadOnlyList<string> localPaths, string remoteFolder, TransferServer server = TransferServer.First, ConflictChoice? whenExists = null)
     {
+        // A search of what files say finds the same file once for each place in it, and all of them can be dragged at once.
+        localPaths = localPaths.Distinct().ToList();
         string title = TitleFor(localPaths.Select(p => Path.GetFileName(p.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))).ToList());
         return Add(new TransferJob(TransferKind.Upload, title, localPaths, [], remoteFolder, server), whenExists);
     }
@@ -485,7 +538,7 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         lock (_gate)
         {
-            if (job.IsFinished || job.State == TransferState.Paused) return;
+            if (!CanPause || job.IsFinished || job.State == TransferState.Paused) return;
             job.State = TransferState.Paused;
             job.Note = null;
         }
@@ -528,9 +581,9 @@ public sealed class TransferQueue : IAsyncDisposable
     {
         foreach (TransferFile file in files)
         {
-            if (file.Job.Kind == TransferKind.Download) SftpCopy.DeleteLocalPart(file.Destination);
+            if (file.Job.Kind == TransferKind.Download) SftpCopy.DeleteLocalPart(file.Destination, file.Part);
             else if (_links[(int)file.Job.TargetServer].Connection is { IsConnected: true } connection)
-                await SftpCopy.DeleteRemotePartAsync(connection.Client, file.Destination, _stop.Token).ConfigureAwait(false);
+                await SftpCopy.DeleteRemotePartAsync(connection.Client, file.Destination, _stop.Token, file.Part).ConfigureAwait(false);
         }
     }
 
@@ -741,7 +794,7 @@ public sealed class TransferQueue : IAsyncDisposable
     }
 
     // These need the user, so retrying on a timer would only repeat the refusal.
-    private static bool IsLoginProblem(Exception ex) => ex is HostKeyRejectedException or LoginRefusedException or KeyPassphraseNeededException or OperationCanceledException;
+    internal static bool IsLoginProblem(Exception ex) => ex is HostKeyRejectedException or LoginRefusedException or KeyPassphraseNeededException or OperationCanceledException;
 
     private void FailAll(string message)
     {
@@ -851,9 +904,9 @@ public sealed class TransferQueue : IAsyncDisposable
         {
             await (job.Kind switch
             {
-                TransferKind.Upload => SftpCopy.UploadAsync(client, file.Source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind)),
-                TransferKind.Download => SftpCopy.DownloadAsync(client, file.Source, file.Destination, file.ModifiedUtc, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind)),
-                _ => SftpCopy.CopyAsync(client, session.Get(job.TargetServer).Client, file.Source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind)),
+                TransferKind.Upload => SftpCopy.UploadAsync(client, file.Source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part),
+                TransferKind.Download => SftpCopy.DownloadAsync(client, file.Source, file.Destination, file.ModifiedUtc, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part),
+                _ => SftpCopy.CopyAsync(client, session.Get(job.TargetServer).Client, file.Source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part),
             }).ConfigureAwait(false);
 
             job.FileDone();
@@ -925,11 +978,13 @@ public sealed class TransferQueue : IAsyncDisposable
         }
         catch (Exception ex) when (job.Control.IsCancellationRequested || session.IsOver)
         {
-            // Planned again from the top once it can continue. Earlier answers to conflict questions are kept.
+            // Planned again from the top once it can continue. Earlier answers to conflict questions are kept. The files that
+            // were counted are not, since a job with files counts as planned: it would end with none of them transferred.
             _ = ex;
             lock (_gate)
             {
                 job.Pending.Clear();
+                job.ResetProgress();
                 if (job.State == TransferState.Preparing) job.State = TransferState.Queued;
             }
         }
@@ -961,38 +1016,40 @@ public sealed class TransferQueue : IAsyncDisposable
     private void Plan(TransferJob job, TransferFile file)
     {
         job.AddPlanned(file.Size, 1);
+        if (file.Destination.TrimEnd('~').EndsWith(SftpCopy.PartSuffix, StringComparison.OrdinalIgnoreCase)) job.AddLeftover(file.Destination);
         lock (_gate) job.Pending.AddLast(file);
     }
 
     private async Task PlanUploadAsync(TransferJob job, SftpConnection connection, CancellationToken cancellation)
     {
+        var names = new Naming(this, job, On(connection, cancellation), cancellation);
+
         async Task PlanFolderAsync(string local, string remote)
         {
             cancellation.ThrowIfCancellationRequested();
             if (await connection.StatAsync(remote, cancellation).ConfigureAwait(false) is null)
                 await connection.CreateDirectoryAsync(remote, cancellation).ConfigureAwait(false);
 
-            HashSet<string> existing = (await connection.ListAsync(remote, cancellation).ConfigureAwait(false)).Select(e => e.Name).ToHashSet();
+            Dictionary<string, string> existing = Listed(await connection.ListAsync(remote, cancellation).ConfigureAwait(false));
 
             foreach (string entry in Directory.EnumerateFileSystemEntries(local))
             {
                 string name = Path.GetFileName(entry);
-                string target = RemotePath.Combine(remote, name);
 
                 if (Directory.Exists(entry))
                 {
                     // A link could lead back up the tree and never end.
-                    if (new DirectoryInfo(entry).LinkTarget is null) await PlanFolderAsync(entry, target).ConfigureAwait(false);
+                    if (new DirectoryInfo(entry).LinkTarget is null) await PlanFolderAsync(entry, await names.FolderAsync(remote, name).ConfigureAwait(false)).ConfigureAwait(false);
                     continue;
                 }
 
-                await PlanFileAsync(entry, target, existing.Contains(name)).ConfigureAwait(false);
+                await PlanFileAsync(entry, remote, name, existing).ConfigureAwait(false);
             }
         }
 
-        async Task PlanFileAsync(string local, string target, bool exists)
+        async Task PlanFileAsync(string local, string folder, string name, Dictionary<string, string>? existing)
         {
-            if (exists && !await ShouldCopyAsync(job, target, cancellation).ConfigureAwait(false)) return;
+            if (await names.FileAsync(folder, name, local, existing).ConfigureAwait(false) is not string target) return;
             var info = new FileInfo(local);
             Plan(job, new TransferFile(job, local, target, info.Length, info.LastWriteTimeUtc));
         }
@@ -1000,32 +1057,35 @@ public sealed class TransferQueue : IAsyncDisposable
         foreach (string source in job.LocalSources)
         {
             string trimmed = source.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string target = RemotePath.Combine(job.Target, Path.GetFileName(trimmed));
+            string name = Path.GetFileName(trimmed);
 
-            if (Directory.Exists(trimmed)) await PlanFolderAsync(trimmed, target).ConfigureAwait(false);
-            else await PlanFileAsync(trimmed, target, await connection.StatAsync(target, cancellation).ConfigureAwait(false) is not null).ConfigureAwait(false);
+            if (Directory.Exists(trimmed)) await PlanFolderAsync(trimmed, await names.FolderAsync(job.Target, name).ConfigureAwait(false)).ConfigureAwait(false);
+            else await PlanFileAsync(trimmed, job.Target, name, null).ConfigureAwait(false);
         }
     }
 
     private async Task PlanDownloadAsync(TransferJob job, SftpConnection connection, CancellationToken cancellation)
     {
+        var names = new Naming(this, job, Here, cancellation);
+
         async Task PlanEntryAsync(RemoteEntry entry, string folder)
         {
             cancellation.ThrowIfCancellationRequested();
-            string target = Path.Combine(folder, LocalNames.Safe(entry.Name));
+            string name = LocalNames.Safe(entry.Name);
 
             if (entry.IsDirectory)
             {
                 // Same reason as for uploads: a link can point back at a parent.
                 if (entry.IsSymbolicLink) return;
 
-                Directory.CreateDirectory(target);
+                string inside = await names.FolderAsync(folder, name).ConfigureAwait(false);
+                Directory.CreateDirectory(inside);
                 foreach (RemoteEntry child in await connection.ListAsync(entry.FullPath, cancellation).ConfigureAwait(false))
-                    await PlanEntryAsync(child, target).ConfigureAwait(false);
+                    await PlanEntryAsync(child, inside).ConfigureAwait(false);
                 return;
             }
 
-            if (File.Exists(target) && !await ShouldCopyAsync(job, target, cancellation).ConfigureAwait(false)) return;
+            if (await names.FileAsync(folder, name, entry.FullPath).ConfigureAwait(false) is not string target) return;
             Plan(job, new TransferFile(job, entry.FullPath, target, entry.Size, entry.ModifiedUtc));
         }
 
@@ -1035,37 +1095,38 @@ public sealed class TransferQueue : IAsyncDisposable
 
     private async Task PlanCopyAsync(TransferJob job, SftpConnection source, SftpConnection target, CancellationToken cancellation)
     {
+        var names = new Naming(this, job, On(target, cancellation), cancellation);
+
         // What is already in the folder being filled, or null to ask about one name at a time.
-        async Task PlanEntryAsync(RemoteEntry entry, string folder, HashSet<string>? existing)
+        async Task PlanEntryAsync(RemoteEntry entry, string folder, Dictionary<string, string>? existing)
         {
             cancellation.ThrowIfCancellationRequested();
 
             // A server chooses the names it reports, and none of them may lead out of the folder being filled.
             string name = entry.Name.Replace('/', '_');
             if (name is "" or "." or "..") name = "_";
-            string destination = RemotePath.Combine(folder, name);
 
             if (entry.IsDirectory)
             {
                 // Same reason as for uploads: a link can point back at a parent.
                 if (entry.IsSymbolicLink) return;
 
-                if (SameServer && (destination == entry.FullPath || destination.StartsWith(entry.FullPath.TrimEnd('/') + "/", StringComparison.Ordinal)))
+                string inside = await names.FolderAsync(folder, name).ConfigureAwait(false);
+                if (SameServer && (inside == entry.FullPath || inside.StartsWith(entry.FullPath.TrimEnd('/') + "/", StringComparison.Ordinal)))
                     throw new IOException(L.T("A folder cannot be copied into itself."));
 
                 // Read first, so that a folder that cannot be read leaves nothing behind on the other server.
                 List<RemoteEntry> children = await source.ListAsync(entry.FullPath, cancellation).ConfigureAwait(false);
 
-                if (!(existing?.Contains(name) ?? await target.StatAsync(destination, cancellation).ConfigureAwait(false) is not null))
-                    await target.CreateDirectoryAsync(destination, cancellation).ConfigureAwait(false);
+                if (await target.StatAsync(inside, cancellation).ConfigureAwait(false) is null)
+                    await target.CreateDirectoryAsync(inside, cancellation).ConfigureAwait(false);
 
-                HashSet<string> inside = (await target.ListAsync(destination, cancellation).ConfigureAwait(false)).Select(e => e.Name).ToHashSet();
-                foreach (RemoteEntry child in children) await PlanEntryAsync(child, destination, inside).ConfigureAwait(false);
+                Dictionary<string, string> there = Listed(await target.ListAsync(inside, cancellation).ConfigureAwait(false));
+                foreach (RemoteEntry child in children) await PlanEntryAsync(child, inside, there).ConfigureAwait(false);
                 return;
             }
 
-            bool exists = existing?.Contains(name) ?? await target.StatAsync(destination, cancellation).ConfigureAwait(false) is not null;
-            if (exists && !await ShouldCopyAsync(job, destination, cancellation).ConfigureAwait(false)) return;
+            if (await names.FileAsync(folder, name, entry.FullPath, existing).ConfigureAwait(false) is not string destination) return;
             Plan(job, new TransferFile(job, entry.FullPath, destination, entry.Size, entry.ModifiedUtc));
         }
 
@@ -1093,18 +1154,33 @@ public static class LocalNames
 {
     private static readonly HashSet<string> ReservedOnWindows = new(StringComparer.OrdinalIgnoreCase)
     {
-        "CON", "PRN", "AUX", "NUL",
-        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "CON", "CONIN$", "CONOUT$", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM\u00B9", "COM\u00B2", "COM\u00B3",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT\u00B9", "LPT\u00B2", "LPT\u00B3",
     };
 
-    /// <summary>Removes anything that could reach outside the chosen folder or that the file system would refuse.</summary>
+    /// <summary>
+    /// Removes anything that could reach outside the chosen folder, that the file system would refuse, or that makes a name
+    /// look like another one.
+    /// </summary>
     public static string Safe(string name)
     {
-        string cleaned = string.Concat(name.Select(c => c is '/' or '\\' || c < ' ' || (OperatingSystem.IsWindows() && "<>:\"|?*".Contains(c)) ? '_' : c));
+        string cleaned = string.Concat(name.Select(c => c is '/' or '\\' || char.IsControl(c) || TurnsAround(c) || (OperatingSystem.IsWindows() && "<>:\"|?*".Contains(c)) ? '_' : c));
         if (OperatingSystem.IsWindows()) cleaned = cleaned.TrimEnd('.', ' ');
         if (cleaned.Length == 0 || cleaned is "." or "..") return "_";
-        if (OperatingSystem.IsWindows() && ReservedOnWindows.Contains(cleaned.Split('.')[0])) return "_" + cleaned;
+
+        // Windows looks at what stands before the first dot, and overlooks spaces there: "COM1 .txt" is the serial port too.
+        if (OperatingSystem.IsWindows() && ReservedOnWindows.Contains(cleaned.Split('.')[0].TrimEnd(' '))) return "_" + cleaned;
         return cleaned;
     }
+
+    /// <summary>
+    /// The characters that turn the reading direction around for what follows them. With one of them "invoice", "fdp.exe"
+    /// is shown as "invoiceexe.pdf", and the user says yes to a document and gets a program.
+    /// </summary>
+    /// <remarks>
+    /// The three marks that only belong to one direction (U+200E, U+200F, U+061C) are left alone. They cannot turn Latin
+    /// letters around, and in Hebrew and Arabic they are part of ordinary names.
+    /// </remarks>
+    private static bool TurnsAround(char c) => c is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
 }

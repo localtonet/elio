@@ -49,19 +49,19 @@ public static class UpdateCheck
     internal static string Show(Version? version) => version is null ? string.Empty : $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
 
     /// <summary>
-    /// Starts the checks, the first time it is called, and shows what they find in the given window: one now, and one
-    /// every few hours for as long as Elio keeps running, since a copy that sits in the tray can run for weeks. Call it
-    /// from the thread the window lives on.
+    /// Starts the checks, the first time it is called, and shows what they find in the window that is in front then: one
+    /// check now, and one every few hours for as long as Elio keeps running, since a copy that sits in the tray can run
+    /// for weeks. Call it from the thread the windows live on.
     /// </summary>
-    public static void Start(WorkspaceView workspace)
+    public static void Start()
     {
         if (AppServices.MobileLayout || !AppServices.Settings.CheckForUpdates) return;
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
 
-        _ = RunAsync(workspace);
+        _ = RunAsync();
     }
 
-    private static async Task RunAsync(WorkspaceView workspace)
+    private static async Task RunAsync()
     {
         while (true)
         {
@@ -81,7 +81,7 @@ public static class UpdateCheck
                 AppServices.Settings.UpdateNoticeVersion = release.Version;
                 AppServices.Settings.UpdateNoticeAt = DateTimeOffset.UtcNow;
                 AppServices.SaveSettings();
-                Avalonia.Threading.Dispatcher.UIThread.Post(() => workspace.ShowUpdateNotice(release));
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => OpenViews.Front?.Workspace.ShowUpdateNotice(release));
             }
         }
     }

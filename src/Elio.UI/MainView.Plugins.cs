@@ -9,8 +9,14 @@ namespace Elio.UI;
 public partial class MainView : IPluginActions
 {
     private PluginHost? _plugins;
+    private EventHandler? _endPlugins;
+    private Action? _vaultOpened;
 
-    private void StartPlugins()
+    // Which plugins are allowed is kept in the vault. Found shut, it allows none of them, and an answer could not be kept
+    // either, so there is no use in asking. They get their turn when it is opened.
+    private volatile bool _pluginsWait;
+
+    internal void StartPlugins()
     {
         // Phones do not let an app start other programs.
         if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) return;
@@ -20,15 +26,24 @@ public partial class MainView : IPluginActions
         var approvals = new PluginApprovals(AppServices.Vault);
         var plugins = new PluginHost(this) { IsApproved = approvals.Contains };
         _plugins = plugins;
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => plugins.Dispose();
-        _ = Task.Run(async () =>
+        _endPlugins = (_, _) => plugins.Dispose();
+        AppDomain.CurrentDomain.ProcessExit += _endPlugins;
+        _ = LoadPluginsAsync(plugins, approvals);
+        _vaultOpened = () =>
+        {
+            if (_pluginsWait) _ = LoadPluginsAsync(plugins, approvals);
+        };
+        AppServices.VaultOpened += _vaultOpened;
+    }
+
+    private Task LoadPluginsAsync(PluginHost plugins, PluginApprovals approvals) =>
+        Task.Run(async () =>
         {
             try
             {
+                bool shut = _pluginsWait = AppServices.Vault.IsLocked;
                 IReadOnlyList<PluginInfo> found = await plugins.LoadAsync();
-
-                // With the vault shut an answer could not be kept, so there is no use in asking.
-                if (AppServices.Vault.IsLocked) return;
+                if (shut) return;
 
                 foreach (PluginInfo plugin in found.Where(p => p.Approval.Length > 0 && !approvals.Contains(p.Approval)))
                 {
@@ -48,6 +63,18 @@ public partial class MainView : IPluginActions
                 // No plugins then. Each plugin's own trouble is kept with the plugin.
             }
         });
+
+    /// <summary>
+    /// Ends the plugins that were started for this view, whose window closes while others stay open. Those of the last
+    /// window end with Elio itself, which waits for it.
+    /// </summary>
+    private void StopPlugins()
+    {
+        AppServices.VaultOpened -= _vaultOpened;
+        if (_plugins is not { } plugins || OpenViews.Front is null) return;
+
+        plugins.Dispose();
+        AppDomain.CurrentDomain.ProcessExit -= _endPlugins;
     }
 
     private IEnumerable<PaletteItem> PluginItems() =>

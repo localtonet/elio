@@ -15,7 +15,7 @@ public static class SshEndpoints
         ResolvedLogin login = ConnectionResolver.Login(resolved, secretOf);
         // A keep-alive more often than every five seconds is noise, and one rarer than an hour is no keep-alive at all.
         TimeSpan? keepAlive = resolved.Host.KeepAliveSeconds > 0 ? TimeSpan.FromSeconds(Math.Clamp(resolved.Host.KeepAliveSeconds, 5, 3600)) : null;
-        return new SshEndpoint(resolved.Host.Address, resolved.Port, login.User, login.Password, login.KeyPath, login.KeyPassphrase, login.UseAgent, login.KeyText, KeepAlive: keepAlive);
+        return new SshEndpoint(resolved.Host.Address, resolved.Port, login.User, login.Password, login.KeyPath, login.KeyPassphrase, login.UseAgent, login.KeyText, KeepAlive: keepAlive, OneTimeKey: login.OneTimeKey, UseKerberos: login.UseKerberos);
     }
 
     /// <summary>

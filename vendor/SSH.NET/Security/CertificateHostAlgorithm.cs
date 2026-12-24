@@ -112,8 +112,10 @@ namespace Renci.SshNet.Security
         /// <returns>
         /// <see langword="true"/> if <paramref name="signatureBlob"/> is the result of signing
         /// <paramref name="data"/> with the corresponding private key to <see cref="Certificate"/>,
-        /// and <see cref="Certificate"/> is valid with respect to its validity period and to its
+        /// and <see cref="Certificate"/> is valid with respect to its
         /// signature therein as signed by the certificate authority.
+        /// Elio: the validity period is no longer part of it, and neither is a signature of the authority that
+        /// cannot be verified here at all, see below.
         /// </returns>
         internal override bool VerifySignatureBlob(byte[] data, byte[] signatureBlob)
         {
@@ -124,14 +126,13 @@ namespace Renci.SshNet.Security
                 return false;
             }
 
-            // Validate the validity period of the certificate.
-
-            var unixNow = (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-
-            if (unixNow < Certificate.ValidAfterUnixSeconds || unixNow > Certificate.ValidBeforeUnixSeconds)
-            {
-                return false;
-            }
+            // Elio: the validity period of the certificate is not looked at here any more. A certificate that had
+            // expired, or was not valid yet, made this method say that the server's signature was wrong, which ended
+            // the connection with "Host key could not be verified". OpenSSH does not turn such a server away: it goes
+            // on with the server's plain key, as for a server that shows no certificate. Nothing was ever trusted
+            // because of the check that stood here, it could only refuse. Whether a certificate makes a server
+            // trusted, its validity period included, is decided by the application in HostKeyReceived, which gets
+            // the certificate in HostKeyEventArgs.Certificate.
 
             // Validate the certificate (i.e. the signature contained within) against
             // the CA public key (also contained in the certificate).
@@ -145,8 +146,18 @@ namespace Renci.SshNet.Security
                     $"Use a constructor which passes key algorithms.");
             }
 
-            return _keyAlgorithms.TryGetValue(certSignatureData.AlgorithmName, out var keyAlgFactory) &&
-                keyAlgFactory(Certificate.CertificateAuthorityKey).VerifySignatureBlob(Certificate.BytesForSignature, certSignatureData.Signature);
+            // Elio: a kind of signature that is not known here no longer counts as a wrong signature. An authority may
+            // keep its key on a FIDO security key, and what such a key signs cannot be verified here. That ended the
+            // connection too, although the server had just proven that it holds its own key, where OpenSSH goes on
+            // with that key. So the application is shown a certificate whose signature nobody has verified, and must
+            // verify it itself before the certificate counts for anything, as Elio does with every certificate. A
+            // signature that can be verified here and is wrong ends the connection as before, in OpenSSH as well.
+            if (!_keyAlgorithms.TryGetValue(certSignatureData.AlgorithmName, out var keyAlgFactory))
+            {
+                return true;
+            }
+
+            return keyAlgFactory(Certificate.CertificateAuthorityKey).VerifySignatureBlob(Certificate.BytesForSignature, certSignatureData.Signature);
         }
     }
 }

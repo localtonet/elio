@@ -28,6 +28,9 @@ public static class RemotePath
     public static string NameOf(string path) => path.TrimEnd('/')[(path.TrimEnd('/').LastIndexOf('/') + 1)..];
 }
 
+/// <summary>The login went through, but the server offers no SFTP: its files can only be reached another way.</summary>
+public sealed class SftpMissingException(Exception inner) : IOException(L.T("This server does not offer SFTP."), inner);
+
 /// <summary>
 /// A connection used only for files. It is never shared with a shell, so a large transfer cannot
 /// make typing lag or take a terminal down with it.
@@ -83,8 +86,25 @@ public sealed class SftpConnection : IDisposable
     public string HomeDirectory => Client.WorkingDirectory;
 
     /// <summary>Opens a file connection at the end of a path whose earlier servers are jump hosts.</summary>
-    public static async Task<SftpConnection> ConnectAsync(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, CancellationToken cancellation) =>
-        new(await SshChain.OpenForFilesAsync(path, policy, cancellation).ConfigureAwait(false));
+    /// <exception cref="SftpMissingException">The server took the login and has no SFTP to offer.</exception>
+    public static async Task<SftpConnection> ConnectAsync(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, CancellationToken cancellation)
+    {
+        try
+        {
+            return new(await SshChain.OpenForFilesAsync(path, policy, cancellation).ConfigureAwait(false));
+        }
+        catch (SshException ex) when (IsSftpMissing(ex))
+        {
+            throw new SftpMissingException(ex);
+        }
+    }
+
+    // Once the login is through, starting SFTP is all that is left, and it fails in one of two ways on a server without it:
+    // the request is refused, or it is taken and the program meant to serve it is not there, so the channel closes before
+    // it said a word. The SSH library has no type for either. What else can go wrong by then comes as a type of its own,
+    // or, for a connection that broke at that very moment, with other words.
+    private static bool IsSftpMissing(SshException ex) =>
+        ex.GetType() == typeof(SshException) && ex.Message is "Subsystem 'sftp' could not be executed." or "Channel was closed.";
 
     /// <summary>The contents of a folder, without "." and "..".</summary>
     public async Task<List<RemoteEntry>> ListAsync(string path, CancellationToken cancellation)

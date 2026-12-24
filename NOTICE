@@ -16,3 +16,30 @@ vendor/SSH.NET/THIRD-PARTY-NOTICES.TXT.
 
 The Android app reads QR codes with ZXing.Net (https://github.com/micjahn/ZXing.Net),
 Copyright (c) Michael Jahn and the ZXing authors, Apache License 2.0.
+
+The packages of Elio also contain these libraries, each under its own license:
+
+Avalonia (https://github.com/AvaloniaUI/Avalonia),
+Copyright 2013-2026 The AvaloniaUI Project, MIT License.
+
+SkiaSharp and HarfBuzzSharp (https://github.com/mono/SkiaSharp),
+Copyright (c) Microsoft Corporation, MIT License. They contain Skia
+(https://skia.org), Copyright (c) Google Inc., BSD 3-Clause License, and HarfBuzz
+(https://github.com/harfbuzz/harfbuzz), Copyright (c) the HarfBuzz authors, under the
+MIT-style license in its COPYING file.
+
+IronRDP (https://github.com/Devolutions/IronRDP), Copyright (c) Devolutions Inc.,
+MIT License or Apache License 2.0.
+
+Bouncy Castle (https://www.bouncycastle.org),
+Copyright (c) Legion of the Bouncy Castle Inc., MIT License.
+
+Konscious.Security.Cryptography (https://github.com/kmaragon/Konscious.Security.Cryptography),
+Copyright (c) Keef Aragon, MIT License.
+
+.NET (https://github.com/dotnet/runtime),
+Copyright (c) .NET Foundation and Contributors, MIT License.
+
+The sync server in server/Elio.SyncServer also uses SQLitePCLRaw
+(https://github.com/ericsink/SQLitePCL.raw), Copyright SourceGear, LLC,
+Apache License 2.0, and SQLite (https://sqlite.org), which is in the public domain.

@@ -1,6 +1,17 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Elio.Core;
+
+/// <summary>
+/// Something that goes to the user's other devices, where a newer Elio may keep more in it than this one knows. That
+/// is written back as it came, or this device would take it away from all of them.
+/// </summary>
+public abstract class CarriesUnknown
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
+}
 
 /// <summary>What a saved entry connects to.</summary>
 public enum HostKind
@@ -12,6 +23,9 @@ public enum HostKind
 
     /// <summary>A Windows desktop, over the Remote Desktop Protocol.</summary>
     Rdp,
+
+    /// <summary>A desktop of any system, over VNC.</summary>
+    Vnc,
 }
 
 public enum SerialParity
@@ -36,7 +50,7 @@ public enum SerialEnter
     CrLf,
 }
 
-public sealed class SerialSettings
+public sealed class SerialSettings : CarriesUnknown
 {
     public int BaudRate { get; set; } = 115200;
     public int DataBits { get; set; } = 8;
@@ -55,7 +69,7 @@ public sealed class SerialSettings
     public bool HexDump { get; set; }
 }
 
-public sealed class HostEntry
+public sealed class HostEntry : CarriesUnknown
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
@@ -76,10 +90,19 @@ public sealed class HostEntry
     public Guid? GroupId { get; set; }
     public List<string> Tags { get; set; } = [];
 
+    /// <summary>
+    /// What the user wrote down about this server: what it is for, who to ask, what to mind before touching it. It is
+    /// only ever shown to the user, and nothing in it is sent to the server.
+    /// </summary>
+    public string? Notes { get; set; }
+
     /// <summary>Servers to pass through on the way, outermost first.</summary>
     public List<Guid> JumpHosts { get; set; } = [];
 
     public bool UseAgent { get; set; }
+
+    /// <summary>Whether the login tries the Kerberos ticket this computer has, before any key or password.</summary>
+    public bool UseKerberos { get; set; }
 
     /// <summary>Programs on the server may use the keys in this computer's SSH agent.</summary>
     public bool ForwardAgent { get; set; }
@@ -126,6 +149,18 @@ public sealed class HostEntry
     /// <summary>Whether new terminals to this server open over the connection already open to it, as OpenSSH's ControlMaster does.</summary>
     public bool ShareConnection { get; set; }
 
+    /// <summary>
+    /// What the terminal calls itself to this server, which the server puts in TERM. Null means xterm-256color.
+    /// Always read through <see cref="TerminalTypes.For"/>: the value may come from a file someone else made.
+    /// </summary>
+    public string? TerminalType { get; set; }
+
+    /// <summary>
+    /// The character set this server speaks when that is not UTF-8, by its usual name, such as ISO-8859-2 or GBK.
+    /// Null means UTF-8. Always read through <see cref="Charsets.Find"/>, which takes a name it does not know for UTF-8.
+    /// </summary>
+    public string? Charset { get; set; }
+
     /// <summary>Line settings, for a serial entry.</summary>
     public SerialSettings? Serial { get; set; }
 
@@ -146,6 +181,40 @@ public sealed class HostEntry
 
     /// <summary>When this entry last changed, so syncing can keep the newer copy.</summary>
     public DateTime ModifiedUtc { get; set; }
+
+    /// <summary>
+    /// When this entry was last changed by an Elio that knows all of it. Versions up to 0.3.0 leave out what is in
+    /// <see cref="Later"/> when they pass an entry on, whether they changed it or not, and this time with it. So when
+    /// two copies are merged, that part goes by this time and not by <see cref="ModifiedUtc"/>.
+    /// </summary>
+    public DateTime WholeUtc { get; set; }
+
+    // What an entry did not have in 0.3.0. Whatever is added to it from now on belongs here as well: the versions after
+    // that one carry along what they do not know, but that one goes on dropping it.
+    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, Dictionary<string, JsonElement>? Unknown) Later
+    {
+        get => (Notes, UseKerberos, TerminalType, Charset, Unknown);
+        set => (Notes, UseKerberos, TerminalType, Charset, Unknown) = value;
+    }
+
+    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{Unknown?.Count}";
+
+    /// <summary>The user has changed this entry on this device.</summary>
+    public void Changed(DateTime now) => ModifiedUtc = WholeUtc = now;
+
+    /// <summary>
+    /// This entry, with what came after 0.3.0 taken from another copy of it if that is the newer one there. Neither of
+    /// the two is changed. Of two from the same moment the one that says more is taken, whichever is asked.
+    /// </summary>
+    public HostEntry CompletedFrom(HostEntry other)
+    {
+        if (WholeUtc > other.WholeUtc || (WholeUtc == other.WholeUtc && string.CompareOrdinal(LaterText, other.LaterText) >= 0)) return this;
+
+        HostEntry whole = HostCopy.Of(this);
+        whole.Later = other.Later;
+        whole.WholeUtc = other.WholeUtc;
+        return whole;
+    }
 }
 
 public enum ForwardKind
@@ -155,7 +224,7 @@ public enum ForwardKind
     Dynamic,
 }
 
-public sealed class PortForward
+public sealed class PortForward : CarriesUnknown
 {
     public ForwardKind Kind { get; set; }
     public string BindAddress { get; set; } = "127.0.0.1";
@@ -236,7 +305,7 @@ public sealed class PortForward
     };
 }
 
-public sealed class Snippet
+public sealed class Snippet : CarriesUnknown
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
@@ -262,7 +331,7 @@ public sealed class HighlightRule
     public uint Color { get; set; }
 }
 
-public sealed class HostGroup
+public sealed class HostGroup : CarriesUnknown
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
@@ -287,12 +356,41 @@ public sealed class HostGroup
     /// <summary>Whether the group's servers try the keys in the SSH agent.</summary>
     public bool? UseAgent { get; set; }
 
+    /// <summary>Whether the group's servers try the Kerberos ticket this computer has.</summary>
+    public bool? UseKerberos { get; set; }
+
     /// <summary>Whether the group's servers run their shell over Mosh.</summary>
     public bool? UseMosh { get; set; }
 
     /// <summary>The proxy the group's servers connect through.</summary>
     public ProxySettings? Proxy { get; set; }
     public DateTime ModifiedUtc { get; set; }
+
+    /// <summary>As <see cref="HostEntry.WholeUtc"/>.</summary>
+    public DateTime WholeUtc { get; set; }
+
+    // As for a server: what came after 0.3.0, which what is added from now on belongs to.
+    private (bool? UseKerberos, Dictionary<string, JsonElement>? Unknown) Later
+    {
+        get => (UseKerberos, Unknown);
+        set => (UseKerberos, Unknown) = value;
+    }
+
+    private string LaterText => $"{UseKerberos}\n{Unknown?.Count}";
+
+    /// <summary>The user has changed this group on this device.</summary>
+    public void Changed(DateTime now) => ModifiedUtc = WholeUtc = now;
+
+    /// <summary>As <see cref="HostEntry.CompletedFrom"/>.</summary>
+    public HostGroup CompletedFrom(HostGroup other)
+    {
+        if (WholeUtc > other.WholeUtc || (WholeUtc == other.WholeUtc && string.CompareOrdinal(LaterText, other.LaterText) >= 0)) return this;
+
+        HostGroup whole = HostCopy.Of(this);
+        whole.Later = other.Later;
+        whole.WholeUtc = other.WholeUtc;
+        return whole;
+    }
 }
 
 /// <summary>What kind of proxy stands between this computer and the first server.</summary>
@@ -308,7 +406,7 @@ public enum ProxyKind
 }
 
 /// <summary>A proxy to connect through. Its password is kept in the vault, never here.</summary>
-public sealed class ProxySettings
+public sealed class ProxySettings : CarriesUnknown
 {
     public ProxyKind Kind { get; set; }
     public string Host { get; set; } = string.Empty;
@@ -330,18 +428,27 @@ public sealed class ProxySettings
 }
 
 /// <summary>
-/// What the Remote Desktop of an SSH server or a Localtonet device logs in with. It is kept in the vault, apart
-/// from what opens the connection to the computer.
+/// What the Remote Desktop of an SSH server or a Localtonet device logs in with, or its VNC server. It is kept in the
+/// vault, apart from what opens the connection to the computer.
 /// </summary>
 public sealed record DesktopLogin(string User, string Password, int Port = DesktopLogin.UsualPort)
 {
     public const int UsualPort = 3389;
 
+    /// <summary>Where a VNC server shows its first screen. Those after it have the ports after it.</summary>
+    public const int UsualVncPort = 5900;
+
     private static readonly byte[] SecretContext = "elio-desktop-secret"u8.ToArray();
+    private static readonly byte[] VncSecretContext = "elio-vnc-secret"u8.ToArray();
 
     /// <summary>Where the vault keeps it: an id worked out from the server's, the same on every device.</summary>
-    public static Guid SecretId(Guid host) =>
-        new(System.Security.Cryptography.SHA256.HashData([.. SecretContext, .. host.ToByteArray()]).AsSpan(0, 16));
+    public static Guid SecretId(Guid host) => IdFrom(SecretContext, host);
+
+    /// <summary>The same for the computer's VNC server, whose password is not that of its Remote Desktop.</summary>
+    public static Guid VncSecretId(Guid host) => IdFrom(VncSecretContext, host);
+
+    private static Guid IdFrom(byte[] context, Guid host) =>
+        new(System.Security.Cryptography.SHA256.HashData([.. context, .. host.ToByteArray()]).AsSpan(0, 16));
 
     public string Write() => $"{Port}\n{User}\n{Password}";
 
@@ -370,7 +477,7 @@ public enum IdentityKind
 /// A named way of logging in that any number of servers can share: a user name with a password or a private key.
 /// The password, or the key and its passphrase, are in the vault under <see cref="Id"/>, never here.
 /// </summary>
-public sealed class Identity
+public sealed class Identity : CarriesUnknown
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
@@ -422,18 +529,21 @@ public sealed class IdentitySecret
 /// <summary>Everything saved about the user's servers. Passwords never go in here.</summary>
 public sealed class HostLibrary : IVersionedFile
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     private int _read = 1;
 
     // A version of Elio from before Remote Desktop takes an entry of a kind it does not know for a local shell, and
     // would run its address as a command. A library that holds one therefore says it needs a newer Elio; one that
-    // holds none stays readable by the old ones.
+    // holds none stays readable by the old ones. The same goes for VNC, once more: the first versions with Remote Desktop
+    // would not run such an entry, but hand it on through sync to those that do.
     public int SchemaVersion
     {
-        get => _read > CurrentVersion ? _read : Hosts?.Exists(host => host?.Kind == HostKind.Rdp) == true ? CurrentVersion : 1;
+        get => _read > CurrentVersion ? _read : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
         set => _read = value;
     }
+
+    private bool Holds(HostKind kind) => Hosts?.Exists(host => host?.Kind == kind) == true;
 
     int IVersionedFile.SupportedVersion => CurrentVersion;
     public List<HostEntry> Hosts { get; set; } = [];
@@ -441,6 +551,10 @@ public sealed class HostLibrary : IVersionedFile
     /// <summary>Remote Desktop servers in a file made to be shared, apart from <see cref="Hosts"/> for the same reason.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HostEntry>? Desktops { get; set; }
+
+    /// <summary>VNC servers in such a file, apart from <see cref="Desktops"/> as well, which older versions do read.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? VncDesktops { get; set; }
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 
@@ -484,8 +598,60 @@ public sealed class AppSettings : IVersionedFile
     /// <summary>The language tag the interface is shown in. Null follows the operating system.</summary>
     public string? Language { get; set; }
     public double FontSize { get; set; } = 14;
+
+    /// <summary>
+    /// The terminal's font, by the name this computer knows it under. Null is the JetBrains Mono that comes with Elio,
+    /// which is also what is used where the named font is not installed: settings may be carried to another computer.
+    /// </summary>
+    public string? FontFamily { get; set; }
     public bool Ligatures { get; set; } = true;
+
+    /// <summary>
+    /// The shape of the terminal's cursor while the program in it has not asked for one of its own. A program that
+    /// asks, as an editor does for its modes, gets what it asks for until it gives that up again.
+    /// </summary>
+    public TerminalCursor CursorShape { get; set; }
+
+    /// <summary>
+    /// Whether that cursor blinks. Off unless turned on, as it was before there was a choice. A program can still
+    /// ask for a cursor that blinks, or for one that does not.
+    /// </summary>
+    public bool CursorBlink { get; set; }
+
+    /// <summary>
+    /// How much of the terminal's own background is painted, in percent. At 100 nothing behind the window shows, as
+    /// it always was. Below that, what is behind the window shows through the terminal's background, behind text
+    /// that stays as it is. A file can hold any number, so whoever reads this holds it between
+    /// <see cref="MinBackgroundOpacity"/> and <see cref="OpaqueBackground"/>. Not used on a phone.
+    /// </summary>
+    public int BackgroundOpacity { get; set; } = OpaqueBackground;
+
+    public const int OpaqueBackground = 100;
+
+    // With less of it, text can no longer be read over a bright window behind the terminal.
+    public const int MinBackgroundOpacity = 30;
+
+    /// <summary>How many lines of output a terminal keeps to scroll back through. Terminals already open keep what they had.</summary>
+    public int ScrollbackLines { get; set; } = DefaultScrollbackLines;
+
+    public const int DefaultScrollbackLines = 10_000;
+    public const int MinScrollbackLines = 100;
+
+    // Every line kept is memory held for as long as the terminal is open, in every terminal.
+    public const int MaxScrollbackLines = 1_000_000;
     public bool RestoreSessions { get; set; } = true;
+
+    /// <summary>
+    /// Whether closing a window asks first while it still has connections open. On unless turned off: a window closed
+    /// by a slip of the hand ends every program running in its terminals.
+    /// </summary>
+    public bool ConfirmClose { get; set; } = true;
+
+    /// <summary>
+    /// Whether Elio keeps running, behind a notification, while connections are open and another app is in front. Only
+    /// Android has the choice: without it the system ends an app soon after it is out of sight, and the connections with it.
+    /// </summary>
+    public bool KeepConnectionsInBackground { get; set; } = true;
     public bool CopyOnSelect { get; set; }
 
     /// <summary>Whether tabs working in the same git repository are kept next to each other.</summary>
@@ -535,6 +701,13 @@ public sealed class AppSettings : IVersionedFile
     /// Off unless turned on, because that copies commands typed elsewhere into Elio's own files.
     /// </summary>
     public bool SeedSuggestionsFromShellHistory { get; set; }
+
+    /// <summary>
+    /// Whether the line under a terminal says how its SSH server is doing: processor, memory, disk and load. Off
+    /// unless turned on, because the numbers are read by running a command on the server every few seconds that
+    /// nobody typed, and some servers record or report every command.
+    /// </summary>
+    public bool ShowServerStatus { get; set; }
     public bool RightClickPaste { get; set; }
 
     /// <summary>Whether the interface around the terminal is light. The terminal's own colors are its theme.</summary>
@@ -545,6 +718,13 @@ public sealed class AppSettings : IVersionedFile
     /// offers it. It is a screen lock on top of the vault, which is protected the same with or without it.
     /// </summary>
     public bool LockApp { get; set; }
+
+    /// <summary>
+    /// Whether the state of the servers and what goes with them is kept on this device as it changes, to go back to after
+    /// a mistake. On unless turned off, which also removes what was kept: a state has passwords and keys in it that
+    /// may have been removed since. They are locked the way the vault is, and never leave the device.
+    /// </summary>
+    public bool KeepEarlierStates { get; set; } = true;
 
     /// <summary>Whether AI tools connected through `elio --mcp` may run commands on the saved servers.</summary>
     public bool McpRunCommands { get; set; }
@@ -599,6 +779,12 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public List<string> Triggers { get; set; } = [];
 
+    /// <summary>
+    /// Whether what asks for attention in a tab also shows as a notification of the operating system while Elio's
+    /// window is not in front. On unless turned off. Only a computer shows them; a phone is sent none.
+    /// </summary>
+    public bool SystemNotifications { get; set; } = true;
+
     /// <summary>The Localtonet account Elio is signed in to, for showing. The key itself is in the vault.</summary>
     public string? LocaltonetAccount { get; set; }
 
@@ -610,6 +796,18 @@ public sealed class AppSettings : IVersionedFile
 
     /// <summary>Whether saved passwords travel with the library. They are encrypted end to end either way.</summary>
     public bool SyncSecrets { get; set; } = true;
+
+    /// <summary>
+    /// Whether how Elio looks follows the user to their other devices, and theirs come here. Off unless turned on.
+    /// Only the settings <see cref="SyncedSettings"/> lists take part.
+    /// </summary>
+    public bool SyncSettings { get; set; }
+
+    /// <summary>
+    /// When each of those settings was last changed, on whichever device changed it. Null until this device has
+    /// taken part in a sync of them: it then takes the settings that are shared already, rather than its own.
+    /// </summary>
+    public Dictionary<string, DateTime>? SyncedSettingTimes { get; set; }
 
     /// <summary>
     /// The program a server's file is opened in for editing, with any arguments that go before the file, such as
@@ -646,7 +844,7 @@ public sealed class AppSettings : IVersionedFile
 }
 
 /// <summary>One pane, or a division into two.</summary>
-public sealed class PaneLayout
+public sealed class PaneLayout : CarriesUnknown
 {
     public Guid? HostId { get; set; }
 
@@ -658,6 +856,9 @@ public sealed class PaneLayout
 
     /// <summary>The pane shows the Remote Desktop of the server, reached through its SSH connection.</summary>
     public bool Desktop { get; set; }
+
+    /// <summary>The same, for the desktop that the server's VNC server shows.</summary>
+    public bool Vnc { get; set; }
 
     /// <summary>The second server of a file pane that shows two servers side by side, in place of this computer.</summary>
     public Guid? OtherHostId { get; set; }
@@ -674,7 +875,7 @@ public sealed class PaneLayout
     public PaneLayout? Second { get; set; }
 }
 
-public sealed class TabLayout
+public sealed class TabLayout : CarriesUnknown
 {
     public PaneLayout Root { get; set; } = new();
 
@@ -700,7 +901,7 @@ public sealed class SessionLayout : IVersionedFile
 }
 
 /// <summary>A layout the user saved under a name, to open again whenever they like.</summary>
-public sealed class SavedWorkspace
+public sealed class SavedWorkspace : CarriesUnknown
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = string.Empty;
@@ -742,6 +943,7 @@ public sealed class WorkspaceFile : IVersionedFile
 [JsonSerializable(typeof(IdentitySecret))]
 [JsonSerializable(typeof(LocaltonetCache))]
 [JsonSerializable(typeof(FrequentFoldersFile))]
+[JsonSerializable(typeof(HostAuthoritiesFile))]
 internal sealed partial class CoreJsonContext : JsonSerializerContext;
 
 /// <summary>One saved secret, with the time it was set.</summary>

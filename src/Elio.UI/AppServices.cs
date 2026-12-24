@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Elio.Core;
+using Elio.Sync;
 using Elio.Terminal;
 using Elio.UI.Terminal;
 
@@ -41,10 +42,10 @@ public static class AppServices
     public static ILinkRegistration? Links { get; set; }
 
     /// <summary>
-    /// Raised when Elio is asked to open something: a link the system hands over, such as a QR code read by the
-    /// phone's own camera or an ssh:// link, or what Elio was started with on the command line.
+    /// Shows a notification of the operating system about something in a window the user is not looking at. Set by a
+    /// desktop head, which knows how its system shows one; null on a phone, where none is sent.
     /// </summary>
-    public static event Action<LaunchRequest>? LaunchRequested;
+    public static Action<Avalonia.Controls.Window, SystemNotification>? ShowNotification { get; set; }
 
     private static LaunchRequest? _pendingLaunch;
 
@@ -95,18 +96,49 @@ public static class AppServices
 
     public static event Action? CameToForeground;
 
+    /// <summary>The port forwards that run without a terminal. They belong to no window and end with Elio.</summary>
+    public static AppTunnels Tunnels { get; } = MakeTunnels();
+
+    private static AppTunnels MakeTunnels()
+    {
+        var tunnels = new AppTunnels();
+
+        // A tunnel is a connection like a terminal's: a phone keeps Elio running for it.
+        tunnels.Changed += RaiseConnectionsChanged;
+        return tunnels;
+    }
+
+    /// <summary>
+    /// How many connections are open: the terminals, desktops and file panels of all windows together, and one for
+    /// each server that tunnels run to.
+    /// </summary>
+    public static int OpenConnections => WorkspaceView.All.Sum(w => w.OpenConnections) + Tunnels.OpenConnections;
+
+    /// <summary>
+    /// Raised on the UI thread whenever a connection may have opened or ended. It says "look again" and not what
+    /// changed: <see cref="OpenConnections"/> has the number.
+    /// </summary>
+    public static event Action? ConnectionsChanged;
+
+    internal static void RaiseConnectionsChanged() => ConnectionsChanged?.Invoke();
+
     /// <summary>Takes a link from the system. One that arrives before the window is up, or while Elio is locked, waits.</summary>
     public static void OpenLink(string link) => Launch(LaunchRequest.FromLinkText(link));
 
-    /// <summary>Takes a request to open something. One that arrives before the window is up, or while Elio is locked, waits.</summary>
+    /// <summary>
+    /// Takes a request to open something: a link the system hands over, such as a QR code read by the phone's own
+    /// camera or an ssh:// link, or what Elio was started with on the command line. One window carries it out, the one
+    /// in front. One that arrives before the window is up, or while Elio is locked, waits.
+    /// </summary>
     public static void Launch(LaunchRequest request)
     {
-        if (request.Kind == LaunchKind.NewTab && LaunchRequested is null) return;
-        if (!Lock.IsLocked && LaunchRequested is { } launched) launched(request);
+        MainView? view = OpenViews.Front;
+        if (request.Kind == LaunchKind.NewTab && view is null) return;
+        if (!Lock.IsLocked && view is not null) view.HandleLaunch(request);
         else _pendingLaunch = request;
     }
 
-    /// <summary>The request that arrived before anything was listening, once. Nothing while Elio is locked: it is handed over at unlocking.</summary>
+    /// <summary>The request that arrived before there was a view, once. Nothing while Elio is locked: it is handed over at unlocking.</summary>
     public static LaunchRequest? TakePendingLaunch()
     {
         if (Lock.IsLocked) return null;
@@ -142,6 +174,9 @@ public static class AppServices
 
     public static AppSettings Settings { get; } = SettingsStore.Load();
 
+    /// <summary>This device's side of the settings that follow the user to their other devices.</summary>
+    internal static SettingsFollower FollowedSettings { get; } = new(Settings);
+
     public static event Action? SettingsChanged;
 
     /// <summary>The saved servers and commands. One copy for every window, so no window can overwrite another's changes.</summary>
@@ -155,6 +190,38 @@ public static class AppServices
         LibraryChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Takes out of the vault what belonged to a server, a group or an identity that is gone: deleted on another device,
+    /// or here while the vault was shut. A vault that is shut is left alone, since nobody should have to open it to
+    /// delete something. What is in it goes when it is opened the next time.
+    /// </summary>
+    internal static void ForgetSecretsOfDeleted()
+    {
+        if (Vault.IsLocked) return;
+
+        HashSet<Guid> here = [.. Library.Hosts.Select(h => h.Id), .. Library.Groups.Select(g => g.Id), .. Library.Identities.Select(i => i.Id)];
+        foreach (Guid gone in Library.Deleted.Keys.Where(id => !here.Contains(id)).ToList())
+            foreach (Guid id in ServerSecrets.IdsOf(gone)) Vault.Remove(id);
+    }
+
+    /// <summary>Raised on the window's thread when a vault that was shut has been opened.</summary>
+    internal static event Action? VaultOpened;
+
+    /// <summary>A vault that was shut is open now, and whatever found it shut when Elio started is done now.</summary>
+    internal static void VaultWasOpened()
+    {
+        ForgetSecretsOfDeleted();
+
+        // What the other devices saved meanwhile could not be taken in.
+        Sync.Schedule();
+
+        // These found no key to ask with, or to let anyone in by.
+        _ = Localtonet.RefreshAsync();
+        McpHttpHost.Apply();
+        McpRelayHost.Apply();
+        VaultOpened?.Invoke();
+    }
+
     private static CommandIndex? _localCommands;
 
     /// <summary>The commands on this computer's path, read once and shared by every terminal that runs here.</summary>
@@ -166,7 +233,12 @@ public static class AppServices
         TerminalTheme.Named(Settings.FollowSystemTheme && !SystemIsDark ? Settings.LightTheme : Settings.Theme),
         Settings.CopyOnSelect,
         Settings.RightClickPaste,
-        _highlights ??= CompileHighlights());
+        _highlights ??= CompileHighlights(),
+        Settings.FontFamily,
+        Settings.ScrollbackLines,
+        Settings.CursorShape,
+        Settings.CursorBlink,
+        SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout));
 
     /// <summary>Whether the operating system is set to dark. True where that cannot be told, since dark is Elio's own look.</summary>
     public static bool SystemIsDark =>
@@ -187,8 +259,12 @@ public static class AppServices
     public static void SaveSettings()
     {
         _highlights = null;
+
+        // Before the file is written, so that when each setting was changed is saved with the change itself.
+        bool toSend = FollowedSettings.NoteChanges(DateTime.UtcNow);
         SettingsStore.Save(Settings);
         SettingsChanged?.Invoke();
+        if (toSend) Sync.Schedule();
     }
 
     private static List<(Regex Pattern, uint Color)> CompileHighlights()
@@ -297,6 +373,14 @@ public static class AppServices
         WorkspaceStore.Save(Workspaces);
         WorkspacesChanged?.Invoke();
     }
+
+    /// <summary>Keeps what all this comes to as it changes, so that there is a way back from a mistake.</summary>
+    internal static EarlierStateKeeper EarlierStates { get; } = new(
+        new EarlierStateStore(EarlierStateStore.DefaultFolder),
+        Vault,
+        () => Settings.KeepEarlierStates,
+        () => SyncCoordinator.Snapshot(withSecrets: true),
+        () => DateTime.UtcNow);
 
     /// <summary>Records the tabs open in every window, so a restart can bring them back.</summary>
     public static void SaveLayout()

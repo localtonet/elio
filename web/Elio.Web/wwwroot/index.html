@@ -151,8 +151,9 @@
               <li><strong>Windows</strong>: turn Remote Desktop on there (Windows Home does not have it).</li>
               <li><strong>Linux</strong>: install <code>xrdp</code> and a desktop such as GNOME or Xfce. The screen sharing built into GNOME and KDE is not supported.</li>
               <li><strong>Mac</strong>: nothing to install by hand. Elio sends its own small helper over SSH and shows the screen as H.264 video; you allow it once on the Mac. Opened from Elio on Windows, so far.</li>
-              <li><strong>Remote Desktop (RDP) servers</strong> can be added and connected to directly, too.</li>
-              <li>Copied text goes both ways. On Windows the same desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
+              <li><strong>VNC</strong>: any computer with a VNC server, such as TigerVNC or x11vnc. A server that allows only encrypted VNC logins is not supported.</li>
+              <li><strong>Remote Desktop (RDP) and VNC servers</strong> can be added and connected to directly, too. VNC itself is not encrypted, so where the computer has SSH, open its desktop through that.</li>
+              <li>Copied text goes both ways. On Windows, a Windows or <code>xrdp</code> desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
               <li>On Android a finger moves the pointer, with a touchpad and a key row when you want them.</li>
             </ul>
           </div>
@@ -161,6 +162,14 @@
               <img src="img/desktop-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
                    alt="A Linux desktop open in an Elio tab: the server list on the left, and a GNOME desktop with its file manager in the pane.">
               <figcaption>A Linux desktop, reached through its SSH login.</figcaption>
+            </figure>
+            <figure class="shot">
+              <picture>
+                <source srcset="img/desktop-vnc-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/desktop-vnc-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
+                     alt="An Xfce desktop with its file manager open in an Elio pane, reached over VNC. Below it, a terminal on the same computer lists a folder.">
+              </picture>
+              <figcaption>A desktop over VNC, above a terminal on the same computer.</figcaption>
             </figure>
           </div>
         </article>
@@ -171,13 +180,14 @@
             <p class="feature-lead">A terminal that keeps up with you, and remembers where you were.</p>
             <ul class="ticks">
               <li>Tabs, nested split panes, and tabs you can drag out into their own window without dropping the connection.</li>
-              <li>More than 200 colour themes built in; the terminal can switch between two of them as the system goes light or dark.</li>
+              <li>More than 200 colour themes built in, and your own from a theme file made for Ghostty, Kitty, iTerm2, Windows Terminal or Alacritty. The terminal can switch between two themes as the system goes light or dark.</li>
+              <li>Any fixed-width <strong>font</strong> installed on the computer, a block, bar or underline <strong>cursor</strong>, and a <strong>background you can see through</strong>, on desktops that can show a window that way.</li>
               <li>Search through everything a terminal has printed, history included, as plain text or as a regular expression.</li>
               <li>Suggestions while you type: commands you ran before on that server appear dimmed after the cursor, and the right arrow takes them.</li>
               <li>Pictures in the terminal: programs that speak the Kitty graphics protocol or Sixel show images, plots and animations right in the output.</li>
               <li>Links that programs mark open with Ctrl+click, and show where they go before you click.</li>
               <li>Take a picture of a terminal, save a pane's output to a file, or record it to play back with asciinema.</li>
-              <li>Tell Elio which words to watch for, such as <code>BUILD FAILED</code>, and the tab asks for your attention when they show.</li>
+              <li>Tell Elio which words to watch for, such as <code>BUILD FAILED</code>, and the tab asks for your attention when they show. While Elio is not in front, such a line, a bell or a finished task reaches you as a <strong>notification</strong> of Windows, macOS or Linux.</li>
               <li>A command palette, and keyboard shortcuts you can change from inside the app.</li>
             </ul>
           </div>
@@ -198,6 +208,14 @@
               </picture>
               <figcaption>Suggestions from the commands you ran before.</figcaption>
             </figure>
+            <figure class="shot">
+              <picture>
+                <source srcset="img/terminal-look-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/terminal-look-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
+                     alt="Elio on a Linux desktop. The wallpaper shows through the terminal, where a deployment has just ended. Another program is in front, and a notification at the top right shows the line with the watched word.">
+              </picture>
+              <figcaption>On Linux, with a see-through background and a notification of the system.</figcaption>
+            </figure>
           </div>
         </article>
 
@@ -206,14 +224,16 @@
             <h3><svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>Connections</h3>
             <p class="feature-lead">SSH done thoroughly, and the other ways into a machine as well.</p>
             <ul class="ticks">
-              <li><strong>SSH</strong> with passwords, Ed25519, ECDSA and RSA keys, encrypted keys, OpenSSH certificates, the OpenSSH agent and Pageant.</li>
-              <li><strong>FIDO2 security keys</strong>: log in with a key that never leaves the hardware.</li>
+              <li><strong>SSH</strong> with passwords, Ed25519, ECDSA and RSA keys, encrypted keys, OpenSSH certificates, the OpenSSH agent and Pageant, and on a computer <strong>Kerberos</strong>, with the ticket it already has.</li>
+              <li><strong>FIDO2 security keys</strong>: log in with a key that never leaves the hardware. <strong>One-time codes</strong>: type the code when the server asks, or save the key it is made from in the vault and let Elio answer.</li>
+              <li><strong>Certificate authorities</strong>: add the one that signs your servers' host keys, and a server that shows a valid certificate is trusted without a question.</li>
               <li>Any number of <strong>jump hosts</strong>, each verified on its own, a SOCKS5 or HTTP <strong>proxy</strong>, or a command such as <code>cloudflared</code> to connect through.</li>
               <li><strong>Passwords from 1Password or Bitwarden</strong>, fetched when you connect, and one connection shared by every terminal you open to a server.</li>
               <li>A <strong>keychain</strong> of identities: a user name with a password or a key, saved once and used on any number of servers. Generate a key and install it on your servers from the same window.</li>
               <li><strong>Group defaults</strong>: a group says what its servers connect with, and a server uses that wherever it sets nothing of its own.</li>
-              <li><strong>Import</strong> from OpenSSH config, PuTTY, an Ansible inventory or a CSV file, and from AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode, Vultr, Proxmox VE and Tailscale. Export your servers as an OpenSSH config too.</li>
+              <li><strong>Import</strong> from OpenSSH config, PuTTY, WinSCP, FileZilla, mRemoteNG, MobaXterm, <code>.rdp</code> files, an Ansible inventory or a CSV file, and from AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode, Vultr, Proxmox VE and Tailscale. Passwords are never read from another program's file. Export your servers as an OpenSSH config too.</li>
               <li>Local, remote and dynamic (SOCKS5) <strong>port forwarding</strong>, <strong>agent forwarding</strong> and <strong>X11 forwarding</strong>.</li>
+              <li><strong>A server at a glance</strong>: turn it on, and the line under an SSH terminal shows a Linux server's processor use, memory, disk and load.</li>
               <li><strong>Mosh</strong>: a shell that survives a sleeping laptop and a change of network. Elio speaks the protocol itself; the server needs <code>mosh-server</code>.</li>
               <li><strong>tmux, natively</strong>: run <code>tmux -CC</code> and its windows become Elio tabs and its panes Elio panes.</li>
               <li><strong>Local shells</strong>, found automatically, including shells that outlive the window: close Elio and they keep running for the next window to pick up.</li>
@@ -222,11 +242,32 @@
             </ul>
           </div>
           <div class="feature-media">
-            <figure class="shot narrow">
-              <img src="img/add-server-dark.webp" width="480" height="650" loading="lazy" decoding="async"
-                   alt="The Add server window: type SSH, a name, an address and port, an identity from the keychain, a user name, an optional private key file, a group and tags.">
-              <figcaption>Adding a server.</figcaption>
+            <!-- The box around a narrow picture keeps its place free until it has loaded. -->
+            <div>
+              <figure class="shot narrow">
+                <img src="img/add-server-dark.webp" width="480" height="650" loading="lazy" decoding="async"
+                     alt="The Add server window: type SSH, a name, an address and port, an identity from the keychain, a user name, an optional private key file, a group and tags.">
+                <figcaption>Adding a server.</figcaption>
+              </figure>
+            </div>
+            <figure class="shot">
+              <picture>
+                <source srcset="img/server-status-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/server-status-dark.webp" width="656" height="361" loading="lazy" decoding="async"
+                     alt="A terminal following a web server's log. The line under it shows the server's processor use, memory, disk and load.">
+              </picture>
+              <figcaption>How the server is doing, under its terminal.</figcaption>
             </figure>
+            <div>
+              <figure class="shot narrow">
+                <picture>
+                  <source srcset="img/login-code-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                  <img src="img/login-code-dark.webp" width="480" height="346" loading="lazy" decoding="async"
+                       alt="The question a server asks while logging in: Verification code, with a field to type it in.">
+                </picture>
+                <figcaption>A server asking for a one-time code.</figcaption>
+              </figure>
+            </div>
           </div>
         </article>
 
@@ -238,6 +279,7 @@
               <li>Drag a server onto a pane to open it beside what is already there, or open a whole group side by side in one tab.</li>
               <li><strong>Broadcast input</strong>: type once, reach every pane, with a clear warning while it is on.</li>
               <li>Run a command on many servers and read exit codes and output in one table.</li>
+              <li>The <strong>port forwards</strong> of all your servers in one list, started and stopped with no terminal open.</li>
               <li><strong>Workspaces</strong>: save the window's tabs and splits under a name, open them again with one click, and find them on your other devices too.</li>
               <li>Snippets for the commands you run often, in folders, for some servers only if you like, and with blanks to fill in: <code>git checkout {{branch:main}}</code>.</li>
             </ul>
@@ -259,6 +301,16 @@
               </picture>
               <figcaption>Broadcast input, shown here with four local shells.</figcaption>
             </figure>
+            <div>
+              <figure class="shot narrow">
+                <picture>
+                  <source srcset="img/port-forwards-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                  <img src="img/port-forwards-dark.webp" width="600" height="546" loading="lazy" decoding="async"
+                       alt="The Port forwards window: one forward of db-primary and one of web-1 are running and say which address they listen on, and a SOCKS proxy on web-1 is not running. Each has a button to start or stop it.">
+                </picture>
+                <figcaption>Port forwards, with no terminal open.</figcaption>
+              </figure>
+            </div>
           </div>
         </article>
 
@@ -272,44 +324,20 @@
               <li>Interrupted transfers continue where they stopped, and a half-written file never replaces a good one.</li>
               <li>Copy from one server straight to another.</li>
               <li>Drag and drop of files and folders, and editing a remote file in place.</li>
+              <li>Work <strong>as root or another user</strong> through <code>sudo</code>, and on servers without SFTP: browse, edit, upload and download. Transfers there cannot be paused or resumed.</li>
               <li><strong>Compare two folders</strong> and synchronise them after a preview of what would be copied. Nothing is ever deleted.</li>
               <li>Permissions on a folder and everything in it, and a speed limit for transfers.</li>
+              <li><strong>Zmodem</strong> in the terminal, and <strong>Xmodem and Ymodem</strong> for devices that know nothing newer, such as switches, routers and boot loaders.</li>
             </ul>
           </div>
           <div class="feature-media">
-            <figure class="mock">
-              <div class="mock-panel files" role="img" aria-label="Illustration of the file browser: this computer in the left pane, the server web-1 in the right pane, and a transfer queue below with one finished and one running transfer.">
-                <span class="mock-tag">Illustration</span>
-                <div class="files-panes" aria-hidden="true">
-                  <div class="files-pane">
-                    <p class="files-head">This computer</p>
-                    <p class="files-path">~/site</p>
-                    <ul>
-                      <li class="dir">assets</li>
-                      <li class="dir">pages</li>
-                      <li class="sel">site.tar.gz</li>
-                      <li>nginx.conf</li>
-                      <li>deploy.sh</li>
-                    </ul>
-                  </div>
-                  <div class="files-pane">
-                    <p class="files-head">web-1</p>
-                    <p class="files-path">/var/www</p>
-                    <ul>
-                      <li class="dir">releases</li>
-                      <li class="dir">shared</li>
-                      <li>current</li>
-                      <li>nginx.conf</li>
-                    </ul>
-                  </div>
-                </div>
-                <div class="files-queue" aria-hidden="true">
-                  <p><span>nginx.conf</span><span class="done">done</span></p>
-                  <p><span>site.tar.gz</span><span>62%</span></p>
-                  <div class="bar"><i></i></div>
-                </div>
-              </div>
-              <figcaption>An illustration of the two-pane file browser and its queue, not a screenshot.</figcaption>
+            <figure class="shot">
+              <picture>
+                <source srcset="img/files-as-root-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/files-as-root-dark.webp" width="706" height="521" loading="lazy" decoding="async"
+                     alt="The file browser with a strip that reads: Working as root on web-1, through sudo. A folder of this computer is on the left, /etc/nginx/ssl on the right, and two finished uploads are below.">
+              </picture>
+              <figcaption>The file browser, working as root in a folder the login user may not open.</figcaption>
             </figure>
           </div>
         </article>
@@ -357,13 +385,14 @@
         <article class="feature flip" id="sync">
           <div class="feature-text">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-sync"/></svg>Sync</h3>
-            <p class="feature-lead">Your servers, groups, snippets, workspaces and known host keys on every device. Passwords too, if you choose.</p>
+            <p class="feature-lead">Your servers, groups, snippets, workspaces and known host keys on every device. Passwords and how Elio looks too, if you choose.</p>
             <ul class="ticks">
               <li>End-to-end encrypted with a key derived from your passphrase with Argon2id. A recovery key protects you from a forgotten passphrase.</li>
               <li>No account needed: the first device starts sync with a password of your choosing.</li>
               <li>Adding a device takes a code, not the password: type the one-time code the first device shows, or scan its QR code with a phone. It works once, for ten minutes.</li>
               <li>Signed in with Localtonet, there is no code to type at all. That sign-in is optional.</li>
               <li>Changes merge per item, so editing on two devices at once loses nothing.</li>
+              <li><strong>Back up</strong> your servers, snippets, passwords and keys to one file locked with a password of your own; restoring it removes nothing. After a mistake, <strong>go back to an earlier state</strong>, kept on the device for up to a month.</li>
               <li>The server is open source: <a href="#self-host">run your own</a>.</li>
             </ul>
           </div>
@@ -379,6 +408,16 @@
               </div>
               <figcaption>Adding a device. The code shown is an example.</figcaption>
             </figure>
+            <div>
+              <figure class="shot narrow">
+                <picture>
+                  <source srcset="img/earlier-states-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                  <img src="img/earlier-states-dark.webp" width="560" height="424" loading="lazy" decoding="async"
+                       alt="The window Go back to an earlier state: four dates, each with how many servers, snippets, passwords and keys would come back, go or change.">
+                </picture>
+                <figcaption>Earlier states, with what each would bring back.</figcaption>
+              </figure>
+            </div>
           </div>
         </article>
 
@@ -455,7 +494,7 @@
             <ul class="ticks">
               <li>Elio follows the language of the operating system, and it can be changed in Settings.</li>
               <li>On Android and iOS the layout is made for a small screen: the terminal fills it, the server list slides in from the side, and a row of keys above the keyboard adds Esc, Tab, Ctrl, Alt, the arrows and the symbols a shell needs.</li>
-              <li>On a phone Elio can be locked behind the device's fingerprint, face or passcode, and its camera reads the QR code that adds it to sync.</li>
+              <li>On a phone Elio can be locked behind the device's fingerprint, face or passcode, and its camera reads the QR code that adds it to sync. On Android, connections stay open while another app is in front or the screen is off.</li>
               <li>Portable mode: create a folder named <code>data</code> beside the program and Elio keeps everything in it.</li>
             </ul>
           </div>
@@ -480,11 +519,11 @@
         <p class="eyebrow">security</p>
         <h2 id="security-title">What Elio does with your secrets, plainly.</h2>
         <ul class="security">
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>An encrypted vault</h3><p>Passwords and passphrases live in a vault encrypted with AES-GCM. Its key is kept by the operating system's own key store.</p></div></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Windows Hello, if you want it</h3><p>On Windows the vault can also be put behind Windows Hello, so saved passwords are only used after a fingerprint, a face or a PIN.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>An encrypted vault</h3><p>Passwords and passphrases live in a vault encrypted with AES-GCM. Its key is kept by the operating system's own key store, unless you lock the vault with a password of your own.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Windows Hello, or a password of your own</h3><p>On Windows the vault can also be put behind Windows Hello, so saved passwords are only used after a fingerprint, a face or a PIN. Or lock it with a password instead: Elio asks for it at each start, and nobody can recover it.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Sync the server cannot read</h3><p>Sync is end-to-end encrypted. The server cannot read what it stores, and without the passphrase or the recovery key nobody can.</p></div></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Host keys are pinned</h3><p>A server's key is pinned on first use. If it ever changes, Elio stops and asks before sending anything.</p></div></li>
-          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Desktops inside SSH</h3><p>A desktop opened through SSH travels inside that connection, after the server's key was checked. A Mac's helper listens on the Mac alone and needs a one-time token.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Host keys are pinned</h3><p>A server's key is pinned on first use. If it ever changes, Elio stops and asks before sending anything. A server that shows a valid certificate from an authority you added is trusted without a question.</p></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Desktops inside SSH</h3><p>A desktop opened through SSH travels inside that connection, after the server's key was checked. A Mac's helper listens on the Mac alone and needs a one-time token. A VNC server reached directly is neither encrypted nor able to prove who it is.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>End to end to your devices</h3><p>Connections to Localtonet devices go end to end, and the device's key is checked against the one recorded when it was paired.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>A sign-in that cannot open a shell</h3><p>The key Elio receives from Localtonet can only list devices and prove your identity to the sync server. It can be revoked from your Localtonet account at any time.</p></div></li>
           <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><h3>Shells need their own approval</h3><p>Opening a shell on a device takes that device's access key, or your approval in the browser. Access keys stay in the vault on your computer and can be revoked from each device's page.</p></div></li>

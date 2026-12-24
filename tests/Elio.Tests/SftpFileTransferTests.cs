@@ -45,7 +45,7 @@ public sealed class SftpFileTransferTests : TempDataDirectoryTest
 
     [Fact]
     public void CheckLocalPath_TakesACompletePath() =>
-        Assert.Null(SftpFileTransfer.CheckLocalPath(Path.Combine(DataDirectory, "notes.txt")));
+        Assert.Null(SftpFileTransfer.CheckLocalPath(Path.Combine(LocalFiles, "notes.txt")));
 
     [Theory]
     [InlineData(@"\\attacker\share\notes.txt")]
@@ -56,6 +56,34 @@ public sealed class SftpFileTransferTests : TempDataDirectoryTest
         if (!OperatingSystem.IsWindows()) return;
 
         Assert.Contains("network path", SftpFileTransfer.CheckLocalPath(path), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(@"\??\UNC\attacker\share\notes.txt")]
+    [InlineData(@"\??\C:\Users\me\notes.txt")]
+    [InlineData("/??/UNC/attacker/share/notes.txt")]
+    [InlineData(@"\Users\me\notes.txt")]
+    [InlineData("C:notes.txt")]
+    public void CheckLocalPath_OnWindows_TakesOnlyPathsThatStartOnADrive(string path)
+    {
+        // The first of them is a network path as Windows writes one for itself, and it signs in there all the same.
+        if (!OperatingSystem.IsWindows()) return;
+
+        Assert.Contains("has to be complete", SftpFileTransfer.CheckLocalPath(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFileOfElioItself_IsRefusedBothWaysBeforeConnecting()
+    {
+        string settings = Path.Combine(DataDirectory, "settings.json");
+        File.WriteAllText(settings, "{}");
+
+        FileTransferResult sent = await SftpFileTransfer.UploadAsync([], settings, "/tmp/settings.json", overwrite: true, Anything, CancellationToken.None);
+        FileTransferResult saved = await SftpFileTransfer.DownloadAsync([], "/tmp/settings.json", settings, overwrite: true, Anything, CancellationToken.None);
+
+        Assert.Equal($"Elio's own data folder cannot be used: {settings}", sent.Failure);
+        Assert.Equal($"Elio's own data folder cannot be used: {settings}", saved.Failure);
+        Assert.Equal("{}", File.ReadAllText(settings));
     }
 
     [Fact]
@@ -70,7 +98,7 @@ public sealed class SftpFileTransferTests : TempDataDirectoryTest
     [Fact]
     public async Task Upload_OfAFileThatIsNotThere_SaysSoBeforeConnecting()
     {
-        string missing = Path.Combine(DataDirectory, "missing.txt");
+        string missing = Path.Combine(LocalFiles, "missing.txt");
 
         FileTransferResult result = await SftpFileTransfer.UploadAsync([], missing, "/tmp/missing.txt", overwrite: false, Anything, CancellationToken.None);
 
@@ -81,7 +109,7 @@ public sealed class SftpFileTransferTests : TempDataDirectoryTest
     [Fact]
     public async Task Upload_OfAFolder_IsRefusedBeforeConnecting()
     {
-        FileTransferResult result = await SftpFileTransfer.UploadAsync([], DataDirectory, "/tmp/folder", overwrite: false, Anything, CancellationToken.None);
+        FileTransferResult result = await SftpFileTransfer.UploadAsync([], LocalFiles, "/tmp/folder", overwrite: false, Anything, CancellationToken.None);
 
         Assert.False(result.Succeeded);
         Assert.Contains("is a folder", result.Failure, StringComparison.Ordinal);
@@ -90,7 +118,7 @@ public sealed class SftpFileTransferTests : TempDataDirectoryTest
     [Fact]
     public async Task Upload_ToAServerThatRefusesTheConnection_FailsInWords()
     {
-        string local = Path.Combine(DataDirectory, "notes.txt");
+        string local = Path.Combine(LocalFiles, "notes.txt");
         File.WriteAllText(local, "hello");
 
         FileTransferResult result = await SftpFileTransfer.UploadAsync([Nowhere()], local, "/tmp/notes.txt", overwrite: false, Anything, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
@@ -112,7 +140,7 @@ public sealed class SftpFileTransferTests : TempDataDirectoryTest
     [Fact]
     public async Task Download_FromAServerThatRefusesTheConnection_FailsInWordsAndLeavesNothingBehind()
     {
-        string local = Path.Combine(DataDirectory, "made", "hosts");
+        string local = Path.Combine(LocalFiles, "made", "hosts");
 
         FileTransferResult result = await SftpFileTransfer.DownloadAsync([Nowhere()], "/etc/hosts", local, overwrite: false, Anything, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 

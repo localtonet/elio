@@ -12,11 +12,22 @@ internal sealed class TerminalFonts
     // render: Cascadia Mono, a variable font, comes out bold through Skia on Windows.
     private const string Family = "JetBrains Mono";
     private static readonly SKTypeface[] Typefaces = [Load("Regular"), Load("Bold"), Load("Italic"), Load("BoldItalic")];
+    private static readonly SKFontStyle[] Styles = [SKFontStyle.Normal, SKFontStyle.Bold, SKFontStyle.Italic, SKFontStyle.BoldItalic];
 
-    private static readonly Dictionary<(double, double), TerminalFonts> Cache = [];
+    // The weight from which a typeface counts as bold, and how far a regular one is slanted to stand in for an italic.
+    private const int BoldWeight = 600;
+    private const float SyntheticSlant = -0.2f;
+
+    private static readonly Dictionary<(double, double, string), TerminalFonts> Cache = [];
+    private static readonly Dictionary<string, SKTypeface[]?> Families = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Lazy<Task<IReadOnlyList<string>>> FixedPitch = new(() => Task.Run(FindFixedPitchFamilies));
 
     private readonly float _size;
     private readonly SKFont[] _styles = new SKFont[4];
+
+    // The bundled font at the same size, asked first for a character the user's own font does not have. Null when
+    // the bundled font is the one in use.
+    private readonly SKFont[]? _bundled;
     private readonly Dictionary<ulong, (SKFont Font, ushort Glyph)> _glyphs = [];
     private readonly Dictionary<string, SKFont> _fallbacks = [];
     private readonly Dictionary<(string, SKFont), (ushort[], SKPoint[])> _clusters = [];
@@ -29,20 +40,94 @@ internal sealed class TerminalFonts
     public float UnderlineOffset { get; }
     public double Scale { get; }
 
-    public static TerminalFonts For(double scale, double size)
+    /// <param name="family">A font installed on this computer, by name. Null or a name nothing answers to is the bundled font.</param>
+    public static TerminalFonts For(double scale, double size, string? family = null)
     {
+        SKTypeface[] typefaces = TypefacesOf(family);
+        string key = ReferenceEquals(typefaces, Typefaces) ? string.Empty : family!.Trim();
         lock (Cache)
         {
-            if (!Cache.TryGetValue((scale, size), out TerminalFonts? fonts)) Cache[(scale, size)] = fonts = new TerminalFonts(scale, (float)size);
+            if (!Cache.TryGetValue((scale, size, key), out TerminalFonts? fonts)) Cache[(scale, size, key)] = fonts = new TerminalFonts(scale, (float)size, typefaces);
             return fonts;
         }
     }
 
-    private TerminalFonts(double scale, float size)
+    /// <summary>
+    /// The installed fonts whose characters are all one width, which is what a terminal's grid needs, in the order of
+    /// their names. The bundled font is not among them unless it is installed as well.
+    /// </summary>
+    /// <remarks>
+    /// Asked of the system once, and in the background, since it means opening every installed font. That can take
+    /// many seconds on a busy computer.
+    /// </remarks>
+    public static Task<IReadOnlyList<string>> FixedPitchFamiliesAsync() => FixedPitch.Value;
+
+    private static IReadOnlyList<string> FindFixedPitchFamilies()
+    {
+        var found = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string family in SKFontManager.Default.FontFamilies)
+        {
+            // Names that start with a dot or an at sign are the system's own, or the sideways forms of East Asian fonts.
+            if (family.Length == 0 || family[0] is '.' or '@') continue;
+
+            try
+            {
+                using SKTypeface? typeface = SKFontManager.Default.MatchFamily(family, SKFontStyle.Normal);
+                if (typeface is { IsFixedPitch: true }) found.Add(family);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // A font file the system lists and cannot open is one font less to choose from.
+            }
+        }
+
+        return [.. found];
+    }
+
+    private static SKTypeface[] TypefacesOf(string? family)
+    {
+        string name = family?.Trim() ?? string.Empty;
+        if (name.Length == 0 || name.Equals(Family, StringComparison.OrdinalIgnoreCase)) return Typefaces;
+
+        lock (Families)
+        {
+            if (!Families.TryGetValue(name, out SKTypeface[]? known)) Families[name] = known = Match(name);
+            return known ?? Typefaces;
+        }
+    }
+
+    private static SKTypeface[]? Match(string family)
+    {
+        SKTypeface? regular = SKFontManager.Default.MatchFamily(family, SKFontStyle.Normal);
+
+        // Asked for a font it does not have, a system answers with one it does. That is not what was chosen.
+        if (regular is null || !regular.FamilyName.Equals(family, StringComparison.OrdinalIgnoreCase))
+        {
+            regular?.Dispose();
+            return null;
+        }
+
+        var typefaces = new SKTypeface[4];
+        typefaces[0] = regular;
+        for (int i = 1; i < typefaces.Length; i++)
+        {
+            SKTypeface? styled = SKFontManager.Default.MatchFamily(family, Styles[i]);
+            typefaces[i] = styled is not null && styled.FamilyName.Equals(family, StringComparison.OrdinalIgnoreCase) ? styled : regular;
+        }
+
+        return typefaces;
+    }
+
+    private TerminalFonts(double scale, float size, SKTypeface[] typefaces)
     {
         Scale = scale;
         _size = size;
-        for (int i = 0; i < _styles.Length; i++) _styles[i] = Configure(new SKFont(Typefaces[i], _size));
+        for (int i = 0; i < _styles.Length; i++) _styles[i] = Styled(new SKFont(typefaces[i], _size), bold: (i & 1) != 0, italic: (i & 2) != 0);
+        if (!ReferenceEquals(typefaces, Typefaces))
+        {
+            _bundled = new SKFont[4];
+            for (int i = 0; i < _bundled.Length; i++) _bundled[i] = Configure(new SKFont(Typefaces[i], _size));
+        }
 
         // The grid is rounded to whole device pixels, otherwise neighbouring cells drift apart.
         SKFont regular = _styles[0];
@@ -58,6 +143,15 @@ internal sealed class TerminalFonts
     {
         using Stream stream = typeof(TerminalFonts).Assembly.GetManifestResourceStream($"Elio.UI.Fonts.JetBrainsMono-{style}.ttf")!;
         return SKTypeface.FromStream(stream);
+    }
+
+    // A family without a bold or an italic of its own answers with its regular face. Bold and italic text would
+    // then look like the rest, so the missing style is drawn from the regular one.
+    private static SKFont Styled(SKFont font, bool bold, bool italic)
+    {
+        if (bold && font.Typeface.FontWeight < BoldWeight) font.Embolden = true;
+        if (italic && font.Typeface.FontSlant == SKFontStyleSlant.Upright) font.SkewX = SyntheticSlant;
+        return Configure(font);
     }
 
     private static SKFont Configure(SKFont font)
@@ -77,6 +171,10 @@ internal sealed class TerminalFonts
 
         SKFont font = Style(bold, italic);
         ushort glyph = font.GetGlyph((int)codepoint);
+
+        // Box drawing and the like are in the bundled font, made to meet from cell to cell, which a font picked by
+        // the system for the one character would not.
+        if (glyph == 0 && _bundled?[(bold ? 1 : 0) + (italic ? 2 : 0)] is SKFont bundled && bundled.GetGlyph((int)codepoint) is var own && own != 0) (font, glyph) = (bundled, own);
         if (glyph == 0)
         {
             SKFont? fallback = Fallback(codepoint, bold, italic);
@@ -130,7 +228,7 @@ internal sealed class TerminalFonts
             _ => SKFontStyle.Normal,
         };
 
-        SKTypeface? typeface = SKFontManager.Default.MatchCharacter(Family, style, null, (int)codepoint);
+        SKTypeface? typeface = SKFontManager.Default.MatchCharacter(_styles[0].Typeface.FamilyName, style, null, (int)codepoint);
         if (typeface is null) return null;
 
         string name = $"{typeface.FamilyName}/{typeface.FontWeight}/{typeface.FontSlant}";

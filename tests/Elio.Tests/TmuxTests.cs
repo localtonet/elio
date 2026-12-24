@@ -571,6 +571,31 @@ public sealed class TmuxGatewayTests
     }
 
     [Fact]
+    public async Task FileTransfer_IsNotSearchedForControlMode_AndNothingOfItIsHeldBack()
+    {
+        var inner = new ScriptedTransport();
+        await using var gateway = new TmuxGatewayTransport(inner);
+
+        // The beginning of the marker may be the end of a block, whose sender waits for the answer before it sends more.
+        gateway.SetBinary(true);
+        inner.Say("a block that ends in \u001b");
+        Assert.Equal("a block that ends in \u001b", await ReadUntilAsync(gateway, "\u001b"));
+        inner.Say("P1000p and holds all of it: \u001bP1000p.");
+        Assert.Equal("P1000p and holds all of it: \u001bP1000p.", await ReadUntilAsync(gateway, "."));
+        Assert.Null(gateway.Session);
+        Assert.Empty(inner.HeardSoFar());
+
+        // Once the connection is a terminal's again, tmux is recognized again.
+        gateway.SetBinary(false);
+        inner.Say("$ \u001bP1000p%begin 1 1 0\n%end 1 1 0\n");
+        Assert.Equal("$ ", await ReadUntilAsync(gateway, "$ "));
+        Task<string> next = ReadAsync(gateway);
+        Assert.StartsWith("list-windows", Encoding.UTF8.GetString(await inner.HeardAsync(Patience)), StringComparison.Ordinal);
+        inner.End();
+        await next;
+    }
+
+    [Fact]
     public async Task ControlMode_ThatTmuxRefuses_GivesTheTerminalItsShellBackWithTheReason()
     {
         var inner = new ScriptedTransport();

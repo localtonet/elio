@@ -66,6 +66,9 @@ public sealed class FilesPane : ContentPane
     /// <summary>The server shown on the left in place of this computer, if there is one.</summary>
     public HostEntry? Other { get; }
 
+    /// <summary>The user whose files these are when it is another than the one who logs in.</summary>
+    public string? OtherUser { get; internal init; }
+
     internal override Border Frame { get; }
 
     internal FilesPane(HostEntry host, FilesView view, HostEntry? other = null) : base(host)
@@ -81,7 +84,7 @@ public sealed class FilesPane : ContentPane
 }
 
 /// <summary>One terminal in a tab. Survives being moved between splits, tabs and windows.</summary>
-public sealed class TerminalPane : ContentPane
+public sealed partial class TerminalPane : ContentPane
 {
     private const double BarHeight = 22;
     private static readonly Thickness TextInset = new(7, 5, 3, 2);
@@ -99,6 +102,13 @@ public sealed class TerminalPane : ContentPane
 
     public TerminalView View { get; } = new();
     internal Grid Container { get; }
+
+    /// <summary>
+    /// What is laid over the terminal at a certain place of it: next to the cursor, or in the corner where the fewest lines
+    /// reach. A terminal reads from left to right in every language, so the places are counted from the left as well.
+    /// </summary>
+    internal Panel Overlay { get; } = new() { FlowDirection = FlowDirection.LeftToRight };
+
     internal override Border Frame { get; }
 
     /// <summary>What the pane is showing instead of a terminal, if anything.</summary>
@@ -210,7 +220,9 @@ public sealed class TerminalPane : ContentPane
         };
         _find = BuildFindBar();
         View.Margin = TextInset;
-        Container = new Grid { Children = { View, _dropHint, _choices, _find, _status } };
+        Overlay.Children.Add(_choices);
+        Overlay.Children.Add(_find);
+        Container = new Grid { Children = { View, _dropHint, _status, Overlay } };
         View.SuggestionsChanged += ShowChoices;
         // The line under the terminal is the foot of the same card, set off from it by a hairline.
         var bar = new Border { Background = ElioColors.Chrome, BorderBrush = ElioColors.Border, BorderThickness = new Thickness(0, 1, 0, 0), Height = BarHeight, Padding = new Thickness(10, 0), Child = _bar };
@@ -262,6 +274,9 @@ public sealed class TerminalPane : ContentPane
             Margin = new Thickness(0, 10, 18, 0),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
+
+            // What is in it is in the user's language and reads as that does.
+            FlowDirection = L.RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
             IsVisible = false,
             Tag = "find-bar",
             Child = new StackPanel
@@ -314,7 +329,7 @@ public sealed class TerminalPane : ContentPane
     private void ShowChoices()
     {
         IReadOnlyList<string> commands = View.SuggestionChoices;
-        if (commands.Count == 0 || View.SuggestionAnchor is not Point anchor || View.TranslatePoint(anchor, Container) is not Point at)
+        if (commands.Count == 0 || View.SuggestionAnchor is not Point anchor || View.TranslatePoint(anchor, Overlay) is not Point at)
         {
             _choices.IsVisible = false;
             return;
@@ -362,8 +377,8 @@ public sealed class TerminalPane : ContentPane
         // Under the line being typed, or above it when the bottom of the pane is too near.
         double height = (commands.Count * ChoiceHeight) + 30;
         double top = at.Y + 4;
-        if (top + height > Container.Bounds.Height) top = Math.Max(0, at.Y - View.CellSize.Height - height - 4);
-        double left = Math.Clamp(at.X, 0, Math.Max(0, Container.Bounds.Width - 240));
+        if (top + height > Overlay.Bounds.Height) top = Math.Max(0, at.Y - View.CellSize.Height - height - 4);
+        double left = Math.Clamp(at.X, 0, Math.Max(0, Overlay.Bounds.Width - 240));
         _choices.Margin = new Thickness(left, top, 0, 0);
         _choices.IsVisible = true;
     }
@@ -394,9 +409,16 @@ public sealed class TerminalPane : ContentPane
         _dropHint.VerticalAlignment = where == DropSide.Top ? VerticalAlignment.Top : where == DropSide.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Stretch;
     }
 
+    /// <summary>Whether the bar for searching the output is up.</summary>
+    internal bool FindIsOpen => _find.IsVisible;
+
+    /// <summary>The bar for searching the output came up.</summary>
+    internal event Action? FindOpened;
+
     internal void ShowFind()
     {
         _find.IsVisible = true;
+        FindOpened?.Invoke();
         _findBox.Focus();
         _findBox.SelectAll();
     }
@@ -448,6 +470,7 @@ public sealed class TerminalPane : ContentPane
     {
         uint color = View.Appearance.Theme.Background;
         Container.Background = new SolidColorBrush(Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color));
+        TerminalBackdrop.Match(Container, color, View.Appearance.BackgroundOpacity);
     }
 }
 
@@ -480,6 +503,7 @@ public sealed class WorkspaceTab
     {
         TerminalPane { Repository: string repository } => $"{Active.Host.Name} \u00b7 {repository}",
         FilesPane { Other: HostEntry other } => $"{other.Name} \u2194 {Active.Host.Name}",
+        FilesPane { OtherUser: string user } => $"{user}@{Active.Host.Name}",
         _ => Active.Host.Name,
     };
 
@@ -585,7 +609,7 @@ internal sealed class PaneZmodemHost(TerminalPane pane) : IZmodemHost
     }
 
     // A server must never be able to replace something the user already has.
-    private static string Unused(string path)
+    internal static string Unused(string path)
     {
         string folder = Path.GetDirectoryName(path)!;
         string stem = Path.GetFileNameWithoutExtension(path);
@@ -674,6 +698,13 @@ public sealed partial class WorkspaceView : UserControl
     private readonly TextBlock _empty = new() { Text = AppServices.MobileLayout ? L.T("Tap a server in the list to connect.") : L.T("Double-click a server on the left to connect."), Foreground = ElioColors.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly Control _emptyState;
     private readonly Dictionary<Guid, string> _sessionSecrets = [];
+
+    // What of that goes into the vault as well, as soon as a login with it has worked.
+    private readonly HashSet<Guid> _toStore = [];
+
+    // Saved passwords that a server has turned down. They stay where they are saved, but no window sends one again by
+    // itself: servers count wrong logins and lock the account.
+    private static readonly Dictionary<Guid, string> Refused = [];
 
     // Passwords fetched from a password manager for a reference the vault holds. Kept for this window only, and never
     // written to the vault, which keeps the reference.
@@ -1005,7 +1036,12 @@ public sealed partial class WorkspaceView : UserControl
             pane.View.SyntaxColors = AppServices.Settings.HighlightCommands;
             pane.View.UnknownInRed = AppServices.Settings.HighlightUnknownCommands;
         }
+
+        WatchServerStatus();
     }
+
+    /// <summary>Does what a key pressed outside this view is a shortcut for, if it is one. The window hands such keys on.</summary>
+    internal void TakeShortcut(KeyEventArgs e) => OnShortcut(this, e);
 
     private void OnShortcut(object? sender, KeyEventArgs e)
     {
@@ -1033,8 +1069,45 @@ public sealed partial class WorkspaceView : UserControl
             case "copy-output": _ = CopyLastOutputAsync(); break;
             case "history": _ = ShowHistoryAsync(); break;
             case "picture": if (_current?.ActiveTerminal is TerminalPane shown) _ = TakePictureAsync(shown); break;
-            default: RunCommand?.Invoke(action); break;
+            case "next-pane": FocusPane(1); break;
+            case "previous-pane": FocusPane(-1); break;
+            default:
+                if (ShortcutMap.TabOf(action) is int place) SelectTabAt(place);
+                else RunCommand?.Invoke(action);
+                break;
         }
+    }
+
+    /// <summary>Gives the keyboard to the next pane of the tab in front, or to the one before it, going round at the ends.</summary>
+    public void FocusPane(int direction)
+    {
+        if (_current is not WorkspaceTab tab) return;
+
+        List<ContentPane> panes = tab.AllPanes.ToList();
+        if (panes.Count < 2) return;
+
+        ContentPane next = panes[(panes.IndexOf(tab.Active) + direction + panes.Count) % panes.Count];
+        if (tab.Zoomed is not null)
+        {
+            // The pane that fills the tab hides the one being moved to, which takes its place.
+            RebuildVisual(tab);
+            tab.Active = next;
+            tab.Zoomed = next;
+            ShowCurrent();
+            return;
+        }
+
+        MakeActive(next);
+        next.FocusContent();
+    }
+
+    /// <summary>Brings the tab at a place in the strip to the front, counting from one. The last place is the last tab, however many there are.</summary>
+    public void SelectTabAt(int place)
+    {
+        if (_tabs.Count == 0) return;
+
+        int index = place >= ShortcutMap.TabShortcuts ? _tabs.Count - 1 : place - 1;
+        if (index >= 0 && index < _tabs.Count) Select(_tabs[index]);
     }
 
     private void Cycle(int direction)
@@ -1046,6 +1119,7 @@ public sealed partial class WorkspaceView : UserControl
     private void LayoutChanged()
     {
         if (!_restoring) AppServices.SaveLayout();
+        AppServices.RaiseConnectionsChanged();
     }
 
     /// <summary>Opens a server in a new tab.</summary>
@@ -1054,9 +1128,9 @@ public sealed partial class WorkspaceView : UserControl
         if (!await EnsureSecretsAsync(host)) return null;
 
         // Null for a desktop: what callers do with the answer is only meant for a terminal.
-        if (host.Kind == HostKind.Rdp)
+        if (host.Kind is HostKind.Rdp or HostKind.Vnc)
         {
-            AddTab(CreateRdpPane(host, interactive: true));
+            AddTab(CreateSessionPane(host, interactive: true));
             LayoutChanged();
             return null;
         }
@@ -1407,7 +1481,13 @@ public sealed partial class WorkspaceView : UserControl
         WorkspaceTab tab = pane.Tab;
         if (!_tabs.Contains(tab) || !tab.AllPanes.Contains(pane)) return;
 
-        FilesPane replacement = CreateFilesPane(pane.Host, other: other, path: pane.View.Remote.CurrentPath is { Length: > 0 } path ? path : null);
+        await ReplaceFilesAsync(pane, CreateFilesPane(pane.Host, other: other, path: pane.View.Remote.CurrentPath is { Length: > 0 } path ? path : null));
+    }
+
+    // Puts a file pane where another one is, which is closed.
+    private async Task ReplaceFilesAsync(FilesPane pane, FilesPane replacement)
+    {
+        WorkspaceTab tab = pane.Tab;
         replacement.Tab = tab;
         replacement.Parent = pane.Parent;
         ReplaceChild(tab, pane, replacement);
@@ -1435,6 +1515,7 @@ public sealed partial class WorkspaceView : UserControl
         // A server dragged from the list onto the left side takes that side over.
         view.Local.AcceptsServers = true;
         view.Local.ServerDropped += dropped => _ = pane.Owner.ShowServerOnLeftAsync(pane, dropped);
+        OfferOtherWays(pane);
 
         // Restored tabs shouldn't each stop the app to ask for a password.
         _ = view.StartAsync(interactive || MissingSecrets(host).Count == 0, interactive || other is null || MissingSecrets(other).Count == 0, path);
@@ -1471,14 +1552,91 @@ public sealed partial class WorkspaceView : UserControl
         if (_current is WorkspaceTab tab) await ClosePaneAsync(tab, tab.Active);
     }
 
-    private async Task<bool> CanCloseAsync(IEnumerable<ContentPane> panes)
+    private static int RunningTransfers(IEnumerable<ContentPane> panes) =>
+        panes.Select(p => p is FilesPane files ? files.View.Queue : (p as RdpPane)?.Transfers).OfType<TransferQueue>().SelectMany(q => q.Jobs).Count(j => !j.IsFinished);
+
+    private static bool HasUnsavedChanges(IEnumerable<ContentPane> panes) => panes.OfType<FilesPane>().Any(p => p.View.HasUnsavedChanges);
+
+    /// <param name="withWindow">Whether it is the window that closes. Its questions do not wait for a dialog that is up.</param>
+    private async Task<bool> CanCloseAsync(IEnumerable<ContentPane> panes, bool withWindow = false)
     {
-        int running = panes.Select(p => p is FilesPane files ? files.View.Queue : (p as RdpPane)?.Transfers).OfType<TransferQueue>().SelectMany(q => q.Jobs).Count(j => !j.IsFinished);
-        if (running > 0 && !await _dialogs.ConfirmAsync(L.T("Transfer in progress"), L.T("{0} transfers will be stopped. Unfinished files can be resumed later.", running), L.T("Close"), danger: true)) return false;
+        int running = RunningTransfers(panes);
+        if (running > 0 && !await _dialogs.ConfirmAsync(L.T("Transfer in progress"), StoppingText(panes, running), L.T("Close"), danger: true, onTop: withWindow)) return false;
 
         // A file open in the editor with changes that were not saved is lost with the pane.
-        return !panes.OfType<FilesPane>().Any(p => p.View.HasUnsavedChanges)
-            || await _dialogs.ConfirmAsync(L.T("Unsaved changes"), L.T("A file in the editor has changes that were not saved. They will be lost."), L.T("Close"), danger: true);
+        return !HasUnsavedChanges(panes)
+            || await _dialogs.ConfirmAsync(L.T("Unsaved changes"), L.T("A file in the editor has changes that were not saved. They will be lost."), L.T("Close"), danger: true, onTop: withWindow);
+    }
+
+    // What ends with its pane: a terminal whose connection or program is still there, and a desktop being shown.
+    // A local shell kept running in the background is not one while tabs are restored, since it is there again
+    // when Elio next opens.
+    private static bool IsLive(ContentPane pane) => pane switch
+    {
+        TerminalPane terminal => terminal.View.Session is { HasEnded: false } && (terminal.Hosted is null || !AppServices.Settings.RestoreSessions),
+        RdpPane desktop => desktop.View.IsAttached,
+        _ => false,
+    };
+
+    /// <summary>How many panes of this window show a terminal or a desktop that is still connected.</summary>
+    public int LiveConnections => _tabs.SelectMany(t => t.AllPanes).Count(IsLive);
+
+    /// <summary>
+    /// How many panes of this window hold a connection open, the file panels among them, or are trying to get a
+    /// lost one back. It is what a phone keeps the app running for while another app is in front.
+    /// </summary>
+    public int OpenConnections => _tabs.SelectMany(t => t.AllPanes).Count(p => p is FilesPane or TerminalPane { RetryAttempt: > 0 } || IsLive(p));
+
+    /// <summary>
+    /// Whether closing this window may end something the user still wants: connections that are open or terminals
+    /// with something in them, if they asked to be asked about those, transfers that are running, or changes in
+    /// the editor that were not saved. It answers at once, so it counts every terminal;
+    /// <see cref="ConfirmCloseAllAsync"/> then looks closer and may ask nothing.
+    /// </summary>
+    public bool AsksBeforeClosing
+    {
+        get
+        {
+            List<ContentPane> panes = _tabs.SelectMany(t => t.AllPanes).ToList();
+            return (AppServices.Settings.ConfirmClose && panes.Any(IsLive)) || RunningTransfers(panes) > 0 || HasUnsavedChanges(panes);
+        }
+    }
+
+    /// <summary>
+    /// Asks about each of those in turn. False as soon as the user wants the window to stay. A second look may
+    /// find nothing to ask about after all, as when the only terminals are shells sitting at their prompt.
+    /// </summary>
+    /// <param name="beforeAsking">Run once before the first question, if there is one: the window comes forward for it.</param>
+    public async Task<bool> ConfirmCloseAllAsync(Action? beforeAsking = null)
+    {
+        List<ContentPane> panes = _tabs.SelectMany(t => t.AllPanes).ToList();
+        int busy = AppServices.Settings.ConfirmClose ? await CountBusyAsync(panes) : 0;
+        if (busy == 0 && RunningTransfers(panes) == 0 && !HasUnsavedChanges(panes)) return true;
+
+        beforeAsking?.Invoke();
+        if (busy > 0 && !await _dialogs.ConfirmAsync(
+            L.T("Close this window?"),
+            L.T("Connections and running programs in this window: {0}. Closing it ends them. Settings has a switch for this question.", busy),
+            L.T("Close"),
+            danger: true,
+            onTop: true))
+        {
+            return false;
+        }
+
+        return await CanCloseAsync(panes, withWindow: true);
+    }
+
+    // How many panes would lose something by being closed. A shell of this computer that sits at its prompt is
+    // left out: nothing runs in it, and a question asked every time is a question nobody reads any more.
+    private static async Task<int> CountBusyAsync(List<ContentPane> panes)
+    {
+        List<ContentPane> live = panes.Where(IsLive).ToList();
+        int[] shells = live.OfType<TerminalPane>().Where(p => p.Host.Kind == HostKind.Local && p.ShellProcessId != 0).Select(p => p.ShellProcessId).Distinct().ToArray();
+        if (shells.Length == 0) return live.Count;
+
+        HashSet<int> idle = await Task.Run(() => ProcessTree.IdleShells(shells));
+        return live.Count(p => p is not TerminalPane { Host.Kind: HostKind.Local } shell || !idle.Contains(shell.ShellProcessId));
     }
 
     private async Task ClosePaneAsync(WorkspaceTab tab, ContentPane pane)
@@ -1551,6 +1709,8 @@ public sealed partial class WorkspaceView : UserControl
             if (!AppServices.Settings.RestoreSessions) await EndKeptShellAsync(pane);
             await pane.ShutAsync();
         }
+
+        AppServices.RaiseConnectionsChanged();
     }
 
     /// <summary>Takes a tab out of this window without touching its connections.</summary>
@@ -1606,7 +1766,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         SplitNode split => new PaneLayout { Horizontal = split.Orientation == Orientation.Horizontal, Ratio = split.Ratio, First = Export(split.First), Second = Export(split.Second) },
         TerminalPane { OpenTransport: not null } => new PaneLayout(),
-        ContentPane pane => new PaneLayout { HostId = pane.Host.Id, Files = pane is FilesPane, Screen = pane is RdpPane { MacScreen: true }, Desktop = pane is RdpPane { Tunneled: true }, OtherHostId = (pane as FilesPane)?.Other?.Id, Directory = (pane as TerminalPane)?.CurrentDirectory, ShellId = (pane as TerminalPane)?.ShellId },
+        ContentPane pane => new PaneLayout { HostId = pane.Host.Id, Files = pane is FilesPane, Screen = pane is RdpPane { MacScreen: true }, Desktop = pane is RdpPane { Tunneled: true, Vnc: false }, Vnc = pane is RdpPane { Tunneled: true, Vnc: true }, OtherHostId = (pane as FilesPane)?.Other?.Id, Directory = (pane as TerminalPane)?.CurrentDirectory, ShellId = (pane as TerminalPane)?.ShellId },
         _ => new PaneLayout(),
     };
 
@@ -1657,6 +1817,7 @@ public sealed partial class WorkspaceView : UserControl
             HostEntry? host = saved.HostId is Guid id ? findHost(id) : null;
             if (saved.Screen && host is { Kind: HostKind.Ssh } && MacScreenAvailable) return CreateMacScreenPane(host, interactive: false);
             if (saved.Desktop && host is { Kind: HostKind.Ssh } && RdpSupport.Connector is not null) return CreateDesktopPane(host, interactive: false);
+            if (saved.Vnc && host is { Kind: HostKind.Ssh }) return CreateVncPane(host, interactive: false);
             if (!saved.Files) return host is null ? null : CreateSessionPane(host, interactive: false, saved.Directory, saved.ShellId);
 
             // Of two servers' files, one may have been deleted since. The other's then open the usual way.
@@ -1676,17 +1837,20 @@ public sealed partial class WorkspaceView : UserControl
         return split;
     }
 
-    private string? KnownSecret(HostEntry host) => SecretOf(host.Id);
+    private string? KnownSecret(HostEntry host) => SecretOf(ServerSecrets.PasswordId(host));
 
-    // What the vault holds under an id, or what was typed this session and not stored. The id is a server's, an
-    // identity's, or the one a proxy password is filed under.
+    // What the vault holds under an id, or what was typed this session and not stored, unless a server has turned it
+    // down. The id is a server's, an identity's, or the one a proxy password is filed under.
     private string? SecretOf(Guid id)
     {
         id = SecretIdOf(id);
-        return _managedSecrets.TryGetValue(id, out string? managed) ? managed
+        return KeptUnder(id) is string kept && kept != Refused.GetValueOrDefault(id) ? kept : null;
+    }
+
+    private string? KeptUnder(Guid id) =>
+        _managedSecrets.TryGetValue(id, out string? managed) ? managed
             : _sessionSecrets.TryGetValue(id, out string? known) ? known
             : AppServices.Vault.Get(id);
-    }
 
     // An unsaved copy of a server, such as one that opens a shell in a Docker container on it, logs in with what is
     // kept for the server it was copied from.
@@ -1696,12 +1860,13 @@ public sealed partial class WorkspaceView : UserControl
 
     /// <summary>
     /// Opens an unsaved copy of a saved server in a new tab. The copy logs in with what is saved for the original:
-    /// its password, and its proxy's password.
+    /// its password, its proxy's password, and its key for one-time codes.
     /// </summary>
     public Task<TerminalPane?> OpenCopyAsync(HostEntry original, HostEntry copy)
     {
         _secretsOf[copy.Id] = original.Id;
         _secretsOf[ProxySettings.SecretId(copy.Id)] = ProxySettings.SecretId(original.Id);
+        _secretsOf[OneTimeKey.SecretId(copy.Id)] = OneTimeKey.SecretId(original.Id);
         return OpenAsync(copy);
     }
 
@@ -1726,7 +1891,7 @@ public sealed partial class WorkspaceView : UserControl
         foreach (HostEntry step in path)
         {
             ResolvedHost resolved = Resolve(step);
-            var ids = new List<Guid> { step.Id };
+            var ids = new List<Guid> { ServerSecrets.PasswordId(step) };
             if (resolved.Identity is { } identity) ids.Add(identity.Id);
             if (resolved.ProxyOwner is Guid owner) ids.Add(ProxySettings.SecretId(owner));
 
@@ -1768,12 +1933,56 @@ public sealed partial class WorkspaceView : UserControl
         if (answer.Remember && AppServices.Vault.IsAvailable) AppServices.Vault.Set(identity.Id, stored);
     }
 
-    // A copy's password is the original server's, so it is kept, and forgotten, under the original's id.
-    private void Remember(HostEntry host, SecretAnswer answer)
+    // Keeps what was typed for the logins to come. The vault gets it from Store and not before: what is saved there may be
+    // right, and what is typed in its place a slip of the hand.
+    private void Remember(Guid id, string secret, bool store)
     {
-        Guid id = SecretIdOf(host.Id);
-        _sessionSecrets[id] = answer.Secret;
-        if (answer.Remember && AppServices.Vault.IsAvailable) AppServices.Vault.Set(id, answer.Secret);
+        id = SecretIdOf(id);
+        LetGoOfTyped(id);
+        _sessionSecrets[id] = secret;
+        if (store) _toStore.Add(id);
+        if (Refused.GetValueOrDefault(id) == secret) Refused.Remove(id);
+    }
+
+    private void LetGoOfTyped(Guid id)
+    {
+        _sessionSecrets.Remove(id);
+        _toStore.Remove(id);
+
+        // Fetched for what was typed, if that was a reference. What is saved is fetched again when it is needed.
+        _managedSecrets.Remove(id);
+    }
+
+    // A login has worked, so what was typed for it takes the place of what was saved. A vault that is shut gets it after a
+    // later one: nobody is to be asked for Windows Hello in the middle of this.
+    private void Store(Guid id)
+    {
+        id = SecretIdOf(id);
+        Vault vault = AppServices.Vault;
+        if (!vault.IsAvailable || vault.IsLocked || !_toStore.Remove(id)) return;
+
+        // An empty box can also be a slip, and what let the user in then was something else than a password.
+        string typed = _sessionSecrets[id];
+        string? saved = vault.Get(id);
+        if (typed != saved && (typed.Length > 0 || saved is null)) vault.Set(id, typed);
+    }
+
+    // A server has turned down a login. What was typed for it is gone. What is saved stays, because only the user can say
+    // that it is not right any more: a server says no in the same words to a wrong user name, or when whoever sits at the
+    // computer does. The user is asked before the next login, and can send it once more.
+    private void Refuse(Guid id, string sent)
+    {
+        id = SecretIdOf(id);
+        if (_sessionSecrets.ContainsKey(id) && KeptUnder(id) == sent) LetGoOfTyped(id);
+        if (KeptUnder(id) == sent) Refused[id] = sent;
+    }
+
+    // Lets go of what was typed where something is saved that no server has turned down by itself. That one has worked
+    // before, and what was typed may even have been the one-time code.
+    private void PreferSaved(Guid id)
+    {
+        id = SecretIdOf(id);
+        if (_sessionSecrets.ContainsKey(id) && AppServices.Vault.Get(id) is { Length: > 0 } saved && saved != Refused.GetValueOrDefault(id)) LetGoOfTyped(id);
     }
 
     private void Forget(HostEntry host)
@@ -1784,12 +1993,41 @@ public sealed partial class WorkspaceView : UserControl
         AppServices.Vault.Remove(id);
     }
 
-    private async Task<bool> AskSecretAsync(HostEntry host, string message)
+    // What a prompt for a password says where the password cannot be saved: that it will be asked for again,
+    // and what would change that where something would.
+    private static string WithoutVault(string message) => AppServices.Vault.KeyStoreHelp is string help
+        ? L.T("{0}. It is only remembered for this session. {1}", message, help)
+        : L.T("{0}. This system has no vault yet, so it is only remembered for this session.", message);
+
+    /// <param name="asBefore">
+    /// Whether an empty box means to log in as before, with the password there is or with none. It is an empty password
+    /// otherwise. Left out, it means the first where there is a password.
+    /// </param>
+    private async Task<bool> AskSecretAsync(HostEntry host, string message, bool? asBefore = null)
     {
-        string note = AppServices.Vault.IsAvailable ? message : L.T("{0}. This system has no vault yet, so it is only remembered for this session.", message);
-        SecretAnswer? answer = await _dialogs.AskSecretAsync($"{Resolve(host).User}@{host.Address}", note, AppServices.Vault.IsAvailable);
+        // A vault that is shut takes nothing in. The box that would keep the password there is not offered then,
+        // rather than ticked and quietly ignored.
+        Vault vault = AppServices.Vault;
+        bool keeps = vault.IsAvailable && !vault.IsLocked;
+        string note = !vault.IsAvailable ? WithoutVault(message)
+            : keeps ? message
+            : L.T("{0}. The vault is locked, so it is only remembered for this session.", message);
+        Guid id = SecretIdOf(ServerSecrets.PasswordId(host));
+        bool known = KeptUnder(id) is { Length: > 0 };
+        bool mayStay = asBefore ?? known;
+        SecretAnswer? answer = await _dialogs.AskSecretAsync(
+            Resolve(host).User is { Length: > 0 } user ? $"{user}@{host.Address}" : host.Address,
+            note,
+            keeps,
+
+            // Where more is said than this one word, a one-time code may be part of it, and the box has to say which of
+            // the two it takes.
+            message == L.T("Password") ? null : L.T("Password"),
+            saved: known && mayStay);
         if (answer is null) return false;
-        Remember(host, answer);
+
+        if (answer.Secret.Length > 0 || !mayStay) Remember(id, answer.Secret, keeps && answer.Remember);
+        else if (KeptUnder(id) == Refused.GetValueOrDefault(id)) Refused.Remove(id);
         return true;
     }
 
@@ -1999,6 +2237,7 @@ public sealed partial class WorkspaceView : UserControl
         menu.Add(MenuItemFor(L.T("Find in output"), pane.ShowFind));
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Open files beside"), () => _ = pane.Owner.OpenFilesBesideAsync()));
         if (host.Kind == HostKind.Serial) menu.Add(MenuItemFor(L.T("Send hex"), () => _ = pane.Owner.SendHexAsync(pane)));
+        menu.Add(ModemMenu(pane));
         menu.Add(MenuItemFor(L.T("Turn broadcast input on / off"), () => pane.Owner.ToggleBroadcast()));
         menu.Add(MenuItemFor(L.T("Include this pane in broadcast / leave it out"), () => pane.Owner.ToggleLeftOut(pane)));
         menu.Add(MenuItemFor(L.T("Save output / stop"), () => pane.Owner.ToggleOutputLog(pane)));
@@ -2009,6 +2248,7 @@ public sealed partial class WorkspaceView : UserControl
             menu.Add(MenuItemFor(L.T("Share this terminal / stop"), () => { pane.Owner.MakeActive(pane); _ = pane.Owner.ShareActiveAsync(allowInput: false); }));
             menu.Add(MenuItemFor(L.T("Share and let others type / stop"), () => { pane.Owner.MakeActive(pane); _ = pane.Owner.ShareActiveAsync(allowInput: true); }));
         }
+        if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Show how the server is doing / stop"), () => pane.Owner.ToggleServerStatus()));
         if (host.Kind is HostKind.Ssh or HostKind.Telnet) menu.Add(MenuItemFor(L.T("Diagnose connection"), () => _ = pane.Owner.DiagnoseAsync(pane.Host)));
         menu.Add(MenuItemFor(L.T("Close pane"), () => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane)));
         pane.View.ContextMenu = new ContextMenu { ItemsSource = menu };
@@ -2024,6 +2264,8 @@ public sealed partial class WorkspaceView : UserControl
         pane.Note = null;
         pane.LastProgress = ProgressState.None;
         UpdateBar(pane);
+        AppServices.RaiseConnectionsChanged();
+        pane.Owner.ServerSessionStarted(pane, session);
 
         // These arrive on the thread output is read on. The pane may have moved to another window by then.
         session.Bell += () => Dispatcher.UIThread.Post(() => pane.Owner.OnAttention(pane, null));
@@ -2036,6 +2278,7 @@ public sealed partial class WorkspaceView : UserControl
             else Dispatcher.UIThread.Post(() => pane.Owner.OnAttention(pane, hit.Line));
         };
         session.ProgressChanged += progress => Dispatcher.UIThread.Post(() => pane.Owner.OnProgress(pane, progress));
+        session.CommandFinished += command => Dispatcher.UIThread.Post(() => pane.Owner.OnCommandFinished(pane, command));
         if (pane.Host.Kind == HostKind.Local) session.WorkingDirectoryChanged += reported => Dispatcher.UIThread.Post(() => pane.Owner.OnDirectory(pane, reported));
 
         HostEntry host = pane.Host;
@@ -2054,21 +2297,23 @@ public sealed partial class WorkspaceView : UserControl
         if (note is not null)
         {
             // The text comes from the server. It is shown on one line, with nothing in it that could draw elsewhere.
-            string clean = new(note.Where(c => !char.IsControl(c)).Take(MaxNoteLength).ToArray());
-            pane.Note = clean.Length > 0 ? clean : null;
+            pane.Note = NotificationText.Clean(note, MaxNoteLength);
             UpdateBar(pane);
         }
 
-        AskForAttention();
+        // A bell comes without words, so its notification is given some.
+        AskForAttention(pane, note is null ? L.T("The bell rang.") : pane.Note);
         if (pane.Tab == _current) return;
         pane.Tab.NeedsAttention = true;
         RebuildTabStrip();
     }
 
-    // The window itself asks to be looked at when the user is in another program.
-    private void AskForAttention()
+    // The window itself asks to be looked at when the user is in another program, and the system is given the
+    // words to say why.
+    private void AskForAttention(TerminalPane pane, string? text)
     {
         if (TopLevel.GetTopLevel(this) is Window { IsActive: false } window) App.WantAttention(window);
+        Notify(pane, text);
     }
 
     /// <summary>
@@ -2188,7 +2433,7 @@ public sealed partial class WorkspaceView : UserControl
         UpdateBar(pane);
 
         // A long task ending in a tab nobody is watching is the moment worth pointing out.
-        if (finished) AskForAttention();
+        if (finished) AskForAttention(pane, L.T("The task finished."));
         if (finished && pane.Tab != _current) pane.Tab.NeedsAttention = true;
         RebuildTabStrip();
     }
@@ -2197,17 +2442,19 @@ public sealed partial class WorkspaceView : UserControl
     {
         pane.ShellProcessId = 0;
         pane.Agent = null;
+        WatchServerStatus();
 
         // Typing "exit" is an ending the user chose, so only a broken link comes back by itself.
         if (pane.View.Session is { ConnectionLost: true } && pane.Host.AutoReconnect)
         {
             ScheduleReconnect(pane, 1);
-            return;
         }
-
-        if (pane.OpenTransport is not null) pane.ShowStatus(L.T("Connection closed."));
+        else if (pane.OpenTransport is not null) pane.ShowStatus(L.T("Connection closed."));
         else if (pane.Host.Kind == HostKind.Local) pane.ShowStatus(L.T("Shell closed."), L.T("Reopen"),() => _ = ReconnectAsync(pane));
         else pane.ShowStatus(L.T("Connection closed."), L.T("Reconnect"), () => _ = ReconnectAsync(pane));
+
+        // Last, once it is settled whether the pane is trying again: one that is still counts as a connection.
+        AppServices.RaiseConnectionsChanged();
     }
 
     private void OnConnectFailed(TerminalPane pane, string message)
@@ -2220,6 +2467,10 @@ public sealed partial class WorkspaceView : UserControl
 
         if (pane.Host.Kind is HostKind.Local or HostKind.Serial) pane.ShowStatus(L.T("Could not open: {0}", message), L.T("Try again"), () => _ = ReconnectAsync(pane));
         else pane.ShowStatus(L.T("Could not connect: {0}", message), L.T("Try again"), () => _ = ReconnectAsync(pane), L.T("Diagnose"), () => _ = DiagnoseAsync(pane.Host));
+
+        // A pane that was trying to get a lost connection back counted as one until now. It gives up here without
+        // anyone pressing a button for it, as when a login is refused or a question about it is turned down.
+        AppServices.RaiseConnectionsChanged();
     }
 
     /// <summary>Asks for bytes written as hex and sends them down the pane's serial line.</summary>
@@ -2245,6 +2496,7 @@ public sealed partial class WorkspaceView : UserControl
         {
             wait.Cancel();
             pane.RetryAttempt = 0;
+            AppServices.RaiseConnectionsChanged();
             if (pane.Host.Kind == HostKind.Serial) pane.ShowStatus(L.T("Connection closed."), L.T("Reconnect"), () => _ = ReconnectAsync(pane));
             else pane.ShowStatus(L.T("Connection closed."), L.T("Reconnect"), () => _ = ReconnectAsync(pane), L.T("Diagnose"), () => _ = DiagnoseAsync(pane.Host));
         });
@@ -2280,6 +2532,7 @@ public sealed partial class WorkspaceView : UserControl
             },
         };
         if (Resolve(host).JumpHosts.Count is > 0 and int jumps) parts.Add(L.T("{0} jumps", jumps));
+        if (pane.ServerReadout is { } readout) parts.Add(readout);
 
         TerminalSession? session = pane.View.Session;
         if (session?.Description is { } description) parts.Add(description);
@@ -2338,6 +2591,7 @@ public sealed partial class WorkspaceView : UserControl
             if (!interactive || !await AskSecretAsync(step, L.T("Password")))
             {
                 pane.ShowStatus(L.T("A password is needed for {0}.", step.Name), L.T("Connect"),() => _ = pane.Owner.ConnectAsync(pane, interactive: true));
+                AppServices.RaiseConnectionsChanged();
                 return;
             }
         }
@@ -2367,6 +2621,9 @@ public sealed partial class WorkspaceView : UserControl
     private async Task<ITerminalTransport> ConnectWithChecksAsync(TerminalPane pane, int columns, int rows, CancellationToken cancellation)
     {
         HostEntry host = pane.Host;
+
+        // Taken by the terminal when this connection is made, so it is said before anything can arrive.
+        pane.View.Charset = Charsets.AppliesTo(host.Kind, overMosh: host.Kind == HostKind.Ssh && Resolve(host).UseMosh && !host.Localtonet) ? host.Charset : null;
         if (pane.OpenTransport is not null)
         {
             ITerminalTransport custom = await pane.OpenTransport(columns, rows, cancellation);
@@ -2379,7 +2636,7 @@ public sealed partial class WorkspaceView : UserControl
         {
             ITerminalTransport opened = host.Kind switch
             {
-                HostKind.Telnet => await TelnetTransport.ConnectAsync(host.Address, host.Port, columns, rows, cancellation),
+                HostKind.Telnet => await TelnetTransport.ConnectAsync(host.Address, host.Port, columns, rows, host.TerminalType, cancellation),
                 HostKind.Serial => await SerialTransport.OpenAsync(host.Address, host.Serial ?? new SerialSettings(), cancellation),
                 HostKind.Local => await OpenLocalShellAsync(pane, columns, rows, cancellation),
                 _ => throw new NotSupportedException(L.T("This version of Elio cannot open this kind of connection.")),
@@ -2402,12 +2659,17 @@ public sealed partial class WorkspaceView : UserControl
             url is null ? null : L.T("Open approval page"),
             url is null ? null : () => _ = AppServices.OpenUrlAsync(this, url),
             L.T("Give up"),
-            () => pane.ConnectCancel?.Cancel()));
+            () =>
+            {
+                // Without this a pane whose connection had dropped would start over at once.
+                pane.RetryAttempt = 0;
+                pane.ConnectCancel?.Cancel();
+            }));
 
         if (Resolve(host).UseMosh && !host.Localtonet)
         {
             // Mosh has no login of its own: SSH starts its server, which answers with a port and a one-time key.
-            CommandResult started = await SshCommandRunner.RunAsync(EndpointsFor(PathOf(host)), MoshTransport.StartCommand, IsTrusted, cancellation);
+            CommandResult started = await WithLoginChecksAsync(host, () => pane.RetryAttempt = 0, Report, (path, policy) => SshCommandRunner.RunAsync(path, MoshTransport.StartCommandFor(host.TerminalType), policy, cancellation), cancellation);
             if (MoshTransport.ParseServerReply(started.Output) is not (int port, string key))
             {
                 string reason = started.Failure ?? (started.Error.Trim() is { Length: > 0 } error ? error : started.Output.Trim());
@@ -2424,10 +2686,11 @@ public sealed partial class WorkspaceView : UserControl
             host,
             () => pane.RetryAttempt = 0,
             Report,
-            (path, policy) => SshTransport.ConnectAsync(path, columns, rows, policy, host.Forwards, new SshShellOptions(host.ForwardAgent, host.ForwardX11, host.Environment, host.ShareConnection), cancellation),
+            (path, policy) => SshTransport.ConnectAsync(path, columns, rows, policy, AppServices.Tunnels.LeftForTerminal(host), new SshShellOptions(host.ForwardAgent, host.ForwardX11, host.Environment, host.ShareConnection, host.TerminalType), cancellation),
             cancellation);
         pane.ForwardProblems = transport.ForwardProblems;
         pane.HideStatus();
+        pane.ServerWatch = new ServerWatch(transport.ReadStatusAsync);
 
         // What the server has on its path, so that the commands typed can be told from what is not there.
         if (AppServices.Settings.HighlightCommands)
@@ -2471,12 +2734,17 @@ public sealed partial class WorkspaceView : UserControl
         while (true)
         {
             List<HostEntry> hosts = PathOf(host);
-            List<SshEndpoint> path = EndpointsFor(hosts);
+            List<SshEndpoint> path = WithQuestions(hosts, EndpointsFor(hosts), onGiveUp, report);
             HostEntry HostOf(SshEndpoint endpoint) => hosts[path.IndexOf(endpoint)];
 
             try
             {
-                return await connect(path, IsTrusted);
+                T result = await connect(path, IsTrusted);
+
+                // A command that did not get in says so in what it gives back.
+                if (result is not CommandResult { Failure: not null })
+                    foreach (HostEntry step in hosts) Store(step.Id);
+                return result;
             }
             catch (HostKeyRejectedException rejected)
             {
@@ -2486,21 +2754,46 @@ public sealed partial class WorkspaceView : UserControl
             catch (LoginRefusedException refused) when (LoginOf(HostOf(refused.Endpoint)).TakesTypedPassword)
             {
                 HostEntry step = HostOf(refused.Endpoint);
-                string message = refused.Endpoint.Password is null ? L.T("Password") : L.T("Password not accepted, try again");
-                Forget(step);
-                if (!await AskSecretAsync(step, message)) throw GaveUp(L.T("Login cancelled."));
-                if (!await FetchManagedSecretsAsync(step)) throw GaveUp(L.T("Login cancelled."));
+                string? sent = refused.Endpoint.Password;
+                bool answered;
+                if (refused.CodeSent)
+                {
+                    // The refusal does not say whether the password was wrong or the one-time code, so the login can be
+                    // tried again as it was, with another code. A code that came from the saved key was never seen by the
+                    // user, so the words of the refusal are shown then, which say that the key and the clock may be what
+                    // is wrong. They also fit a login without a password.
+                    PreferSaved(step.Id);
+                    answered = await AskSecretAsync(
+                        step,
+                        sent is not null && refused.Endpoint.OneTimeKey is null ? L.T("Password or one-time code not accepted, try again") : refused.Message,
+                        asBefore: true);
+                }
+                else if (sent is not null)
+                {
+                    Refuse(step.Id, sent);
+                    answered = await AskSecretAsync(step, L.T("Password not accepted, try again"), asBefore: false);
+                }
+                else
+                {
+                    // Whoever logs in with a Kerberos ticket does not expect to be asked for a password, so it is said why
+                    // it came to that.
+                    answered = await AskSecretAsync(step, refused.KerberosProblem ?? L.T("Password"));
+                }
+
+                if (!answered || !await FetchManagedSecretsAsync(step)) throw GaveUp(L.T("Login cancelled."));
             }
             catch (LoginRefusedException refused) when (LoginOf(HostOf(refused.Endpoint)).Identity is Identity unwelcome)
             {
                 // Asking for a password here would file it under the server, where the identity keeps it from ever
                 // being looked at. The identity itself is what has to be put right, so the user is told which one.
                 // It stays a refused login, which is what keeps the transfer queue from trying it again and again.
+                // A pane is kept from it here where a password was refused: a server counts those, and locks the account.
+                if (refused.Endpoint.Password is not null) onGiveUp();
                 throw new LoginRefusedException(refused.Endpoint, L.T("The server did not accept the identity \"{0}\": {1}", unwelcome.Name, refused.Message));
             }
             catch (KeyPassphraseNeededException needed) when (LoginOf(HostOf(needed.Endpoint)).Identity is Identity locked)
             {
-                string note = AppServices.Vault.IsAvailable ? L.T("The password for this private key is needed") : L.T("{0}. This system has no vault yet, so it is only remembered for this session.", L.T("The password for this private key is needed"));
+                string note = AppServices.Vault.IsAvailable ? L.T("The password for this private key is needed") : WithoutVault(L.T("The password for this private key is needed"));
                 SecretAnswer? answer = await _dialogs.AskSecretAsync(locked.Name, note, AppServices.Vault.IsAvailable);
                 if (answer is null) throw GaveUp(L.T("Login cancelled."));
                 RememberPassphrase(locked, answer);
@@ -2508,8 +2801,14 @@ public sealed partial class WorkspaceView : UserControl
             catch (KeyPassphraseNeededException needed)
             {
                 HostEntry step = HostOf(needed.Endpoint);
-                Forget(step);
-                if (!await AskSecretAsync(step, L.T("The password for this private key is needed"))) throw GaveUp(L.T("Login cancelled."));
+                if (needed.Endpoint.KeyPassphrase is string tried) Refuse(step.Id, tried);
+                if (!await AskSecretAsync(step, L.T("The password for this private key is needed"), asBefore: false)) throw GaveUp(L.T("Login cancelled."));
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                // Given up while it was under way, a wait for the next one-time code included. The words the
+                // system has for that are in English, and a pane shows them.
+                throw new OperationCanceledException(L.T("Login cancelled."), cancellation);
             }
         }
     }
@@ -2533,18 +2832,21 @@ public sealed partial class WorkspaceView : UserControl
 
     private Task<bool> ConfirmHostKeyAsync(SshEndpoint target, HostKeyInfo key)
     {
+        // A server whose certificate did not make it trusted is asked about like any other, and is told why it came to that.
+        string certificate = key.CertificateNote is { Length: > 0 } note ? "\n\n" + note : string.Empty;
+
         if (AppServices.KnownHosts.Check(target.Host, target.Port, key.Fingerprint) == HostKeyStatus.Changed)
         {
             return _dialogs.ConfirmAsync(
                 L.T("Host key changed"),
-                L.T("{0} shows a different key. This is normal if the server was reinstalled; otherwise someone may be intercepting the connection.\n\nSaved: {1}\nCurrent: {2}", target.Host, AppServices.KnownHosts.Fingerprint(target.Host, target.Port), key.Fingerprint),
+                L.T("{0} shows a different key. This is normal if the server was reinstalled; otherwise someone may be intercepting the connection.\n\nSaved: {1}\nCurrent: {2}", target.Host, AppServices.KnownHosts.Fingerprint(target.Host, target.Port), key.Fingerprint) + certificate,
                 L.T("Trust new key"),
                 danger: true);
         }
 
         return _dialogs.ConfirmAsync(
             L.T("Connecting for the first time"),
-            L.T("Host key of {0}:\n\n{1}\n{2}\n\nContinue if this key belongs to your server.", target.Host, key.Algorithm, key.Fingerprint),
+            L.T("Host key of {0}:\n\n{1}\n{2}\n\nContinue if this key belongs to your server.", target.Host, key.Algorithm, key.Fingerprint) + certificate,
             L.T("Trust and connect"));
     }
 
@@ -2566,6 +2868,7 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         RebuildTabStrip();
+        WatchServerStatus();
     }
 
     private void UpdateActiveFrame(WorkspaceTab tab)
@@ -2681,6 +2984,7 @@ public sealed partial class WorkspaceView : UserControl
         tab.Active = pane;
         UpdateActiveFrame(tab);
         RebuildTabStrip();
+        WatchServerStatus();
     }
 
     private void RebuildTabStrip()

@@ -100,6 +100,9 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
     public string? EndReason { get; private set; }
 
+    /// <summary>Set once the session is over, however it ended. What it showed can still be read and scrolled.</summary>
+    public bool HasEnded { get; private set; }
+
     /// <summary>Set once the session is over: the link broke, rather than the program on the other side finishing.</summary>
     public bool ConnectionLost { get; private set; }
 
@@ -155,6 +158,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         nuint unlimited = nuint.MaxValue;
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptScrollbackMaxBytes, &unlimited));
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptScrollbackMaxLines, &scrollback));
+        MarkCursorAsUnasked();
     }
 
     private static void Check(int result)
@@ -257,11 +261,16 @@ public sealed partial class TerminalSession : IAsyncDisposable
         _zmodem?.ConnectionEnded();
         ConnectionLost = _transport.ConnectionLost;
         _outgoing.Writer.TryComplete();
+        HasEnded = true;
+        EndModem();
         Ended?.Invoke();
     }
 
     private async ValueTask DeliverAsync(byte[] buffer, int count)
     {
+        // First, so that a file's bytes are never searched for the marker that starts a Zmodem transfer.
+        if (await DeliverToModemAsync(buffer, count).ConfigureAwait(false)) return;
+
         if (_zmodem is ZmodemTransfer running)
         {
             if (!await running.ReceiveAsync(buffer[..count], _stop.Token).ConfigureAwait(false)) Feed(buffer.AsSpan(0, count));
@@ -307,7 +316,10 @@ public sealed partial class TerminalSession : IAsyncDisposable
         try
         {
             await foreach (byte[] data in _outgoing.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+            {
+                if (ModemHasLine) continue;
                 await _transport.WriteAsync(data, _stop.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -332,6 +344,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         lock (_terminalGate)
         {
             if (_disposed != 0) return;
+            data = FromServer(data);
             _log?.Write(data);
             _cast?.Write(data);
             if (Watcher is { IsEmpty: false } watcher) matched = watcher.Feed(data);
@@ -385,7 +398,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
     {
         if (ZmodemActive) return;
         JumpToBottom();
-        _outgoing.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
+        _outgoing.Writer.TryWrite(ToServer(text));
     }
 
     /// <summary>Sends bytes that are not text, such as a hex sequence for a serial device.</summary>
@@ -432,7 +445,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
         // Letting go of a key is no reason to move the screen.
         if (action != TerminalKeyAction.Release) JumpToBottom();
-        _outgoing.Writer.TryWrite(encoded[..(int)written].ToArray());
+        _outgoing.Writer.TryWrite(ToServer(encoded[..(int)written]));
         return true;
     }
 
@@ -726,7 +739,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
 
         JumpToBottom();
-        _outgoing.Writer.TryWrite(encoded.AsSpan(0, (int)written).ToArray());
+        _outgoing.Writer.TryWrite(ToServer(encoded.AsSpan(0, (int)written)));
     }
 
     /// <summary>Moves through the history. Negative goes back in time.</summary>
@@ -1039,8 +1052,8 @@ public sealed partial class TerminalSession : IAsyncDisposable
                 cursor.Visible != 0 && cursor.ViewportHasValue != 0,
                 cursor.ViewportX,
                 cursor.ViewportY,
-                (CursorShape)cursor.VisualStyle,
-                cursor.Blinking != 0,
+                ShapeOf(cursor),
+                BlinksNow(cursor),
                 cursor.ViewportHasValue != 0);
         }
     }
@@ -1137,6 +1150,8 @@ public sealed partial class TerminalSession : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
+        // Closing the terminal is what the user wanted, so a transfer must not report it as the connection failing.
+        CancelModem();
         await _stop.CancelAsync().ConfigureAwait(false);
         _outgoing.Writer.TryComplete();
         await _transport.DisposeAsync().ConfigureAwait(false);

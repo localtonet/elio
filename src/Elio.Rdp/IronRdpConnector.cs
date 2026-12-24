@@ -22,7 +22,8 @@ public sealed class IronRdpConnector : IRdpConnector
         var client = new TcpClient { NoDelay = true };
         try
         {
-            await client.ConnectAsync(target.Host, target.Port, cancellation);
+            if (target.Connect is { } connect) await connect(client, cancellation);
+            else await client.ConnectAsync(target.Host, target.Port, cancellation);
             audio = target.Sound ? Speakers() : null;
             string? shared = OperatingSystem.IsWindows() && Directory.Exists(target.SharedFolder) ? target.SharedFolder : null;
             var connector = ClientConnector.New(Configure(target, audio is not null, shared), client.Client.LocalEndPoint!.ToString()!);

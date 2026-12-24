@@ -12,18 +12,27 @@ internal sealed class KeptSecret(string name, Func<string> make)
     public string? Get(bool create)
     {
         if (AppServices.Vault.GetLocal(name) is { Length: > 0 } saved) return saved;
-        if (_unsaved is not null) return _unsaved;
-        return create ? Renew() : null;
+        if (_unsaved is null) return create ? Renew() : null;
+
+        // Made up while the vault was shut. Once that is open it can be kept after all, and what was set up with it goes
+        // on working after the next start.
+        string made = _unsaved;
+        if (!AppServices.Vault.IsLocked) Keep(made);
+        return made;
     }
 
     /// <summary>Puts a new one in its place.</summary>
     public string Renew()
     {
         string made = make();
-        AppServices.Vault.SetLocal(name, made);
-
-        // A vault that cannot be opened keeps nothing. The secret then lasts as long as this run, and no shorter.
-        _unsaved = AppServices.Vault.GetLocal(name) is { Length: > 0 } ? null : made;
+        Keep(made);
         return made;
+    }
+
+    // A vault that cannot be opened keeps nothing. The secret then lasts as long as this run, and no shorter.
+    private void Keep(string made)
+    {
+        AppServices.Vault.SetLocal(name, made);
+        _unsaved = AppServices.Vault.GetLocal(name) is { Length: > 0 } ? null : made;
     }
 }

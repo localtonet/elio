@@ -19,7 +19,7 @@ public sealed class KeychainLibraryTests
     {
         var identity = new Identity { Name = "laptop", User = "deploy", Kind = IdentityKind.Key, PublicKey = "ssh-ed25519 AAAA laptop" };
         var host = new HostEntry { Name = "web", Address = "web.example.com", IdentityId = identity.Id, Proxy = Socks() };
-        var group = new HostGroup { Name = "prod", IdentityId = identity.Id, User = "deploy", Port = 2222, JumpHosts = [host.Id], UseAgent = true, UseMosh = false, Proxy = Socks() };
+        var group = new HostGroup { Name = "prod", IdentityId = identity.Id, User = "deploy", Port = 2222, JumpHosts = [host.Id], UseAgent = true, UseKerberos = true, UseMosh = false, Proxy = Socks() };
         var library = new HostLibrary { Hosts = [host], Groups = [group], Identities = [identity], Deleted = { [Guid.NewGuid()] = Now } };
 
         HostLibrary read = LibraryFile.Read(LibraryFile.Write(library))!;
@@ -33,6 +33,7 @@ public sealed class KeychainLibraryTests
 
         HostGroup readGroup = Assert.Single(read.Groups);
         Assert.Equal((identity.Id, "deploy", 2222, true, false), (readGroup.IdentityId, readGroup.User, readGroup.Port, readGroup.UseAgent, readGroup.UseMosh));
+        Assert.True(readGroup.UseKerberos);
         Assert.Equal([host.Id], readGroup.JumpHosts);
         Assert.Equal("proxy.example.com", readGroup.Proxy?.Host);
         Assert.Empty(read.Deleted);
@@ -139,7 +140,7 @@ public sealed class KeychainLibraryTests
     private static HostLibrary FileWith(out HostEntry host, out HostGroup group, out Identity identity)
     {
         identity = new Identity { Name = "ops", User = "deploy", Kind = IdentityKind.Password };
-        group = new HostGroup { Name = "prod", User = "deploy", Port = 2222, UseAgent = true, Proxy = Socks() };
+        group = new HostGroup { Name = "prod", User = "deploy", Port = 2222, UseAgent = true, UseKerberos = true, Proxy = Socks() };
         var bastion = new HostEntry { Name = "bastion", Address = "bastion.example.com", Port = 22, User = "jump", GroupId = group.Id };
         host = new HostEntry { Name = "web", Address = "web.example.com", Port = 22, User = "root", GroupId = group.Id, IdentityId = identity.Id };
         group.JumpHosts = [bastion.Id, Guid.NewGuid()];
@@ -224,7 +225,7 @@ public sealed class KeychainLibraryTests
         LibraryMerge.Merge(library, file, NoSecrets);
 
         HostGroup group = Assert.Single(library.Groups);
-        Assert.Equal(("deploy", 2222, true, null), (group.User, group.Port, group.UseAgent, group.UseMosh));
+        Assert.Equal(("deploy", 2222, true, true, null), (group.User, group.Port, group.UseAgent, group.UseKerberos, group.UseMosh));
         Assert.Equal("proxy.example.com", group.Proxy?.Host);
         Assert.Equal([library.Hosts.Single(h => h.Name == "bastion").Id], group.JumpHosts);
     }
@@ -239,7 +240,7 @@ public sealed class KeychainLibraryTests
         LibraryMerge.Merge(library, file, NoSecrets);
 
         Assert.Same(existing, Assert.Single(library.Groups));
-        Assert.Equal(("mine", 22, null, null), (existing.User, existing.Port, existing.UseAgent, existing.Proxy));
+        Assert.Equal(("mine", 22, null, null, null), (existing.User, existing.Port, existing.UseAgent, existing.UseKerberos, existing.Proxy));
         Assert.Empty(existing.JumpHosts);
         Assert.Null(existing.IdentityId);
         Assert.All(library.Hosts, host => Assert.Equal(existing.Id, host.GroupId));

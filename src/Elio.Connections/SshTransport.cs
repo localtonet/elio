@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using Elio.Core;
 using Elio.Terminal;
@@ -28,20 +27,44 @@ public sealed class ProxyFailedException(string message, Exception inner) : IOEx
 /// <param name="PrivateKeyText">A private key as the text of a key file, for a key that is kept in the vault and not in a file.</param>
 /// <param name="Proxy">The proxy to reach this server through. Only looked at on the first server of a path: the others are reached through the one before them.</param>
 /// <param name="KeepAlive">How often a quiet connection sends a keep-alive. Null uses the usual interval.</param>
-public sealed record SshEndpoint(string Host, int Port, string User, string? Password = null, string? PrivateKeyPath = null, string? KeyPassphrase = null, bool UseAgent = false, string? PrivateKeyText = null, SshProxy? Proxy = null, TimeSpan? KeepAlive = null)
+/// <param name="OneTimeKey">The key this login's one-time codes are worked out from, as the vault keeps it. Null when none is saved for it.</param>
+/// <param name="Asker">Who is asked for a one-time code that no key is saved for. Null where there is nobody to ask, and a login in which the server wants such a code is then refused.</param>
+/// <param name="UseKerberos">Whether to try the Kerberos ticket this computer has, before anything else.</param>
+public sealed record SshEndpoint(string Host, int Port, string User, string? Password = null, string? PrivateKeyPath = null, string? KeyPassphrase = null, bool UseAgent = false, string? PrivateKeyText = null, SshProxy? Proxy = null, TimeSpan? KeepAlive = null, string? OneTimeKey = null, LoginAsker? Asker = null, bool UseKerberos = false)
 {
     // What a record prints by default is every member, and this one travels on exceptions, which end up in logs
-    // and messages. So only what says which server it is gets printed, and never the password or passphrase.
+    // and messages. So only what says which server it is gets printed, and never the password, the passphrase
+    // or the key for one-time codes.
     private bool PrintMembers(StringBuilder builder)
     {
         builder.Append("Host = ").Append(Host).Append(", Port = ").Append(Port.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", User = ").Append(User);
         return true;
     }
+
+    /// <summary>
+    /// True where the address is not a name the user chose and the policy holds the server to one key it was given
+    /// beforehand, as on the private port a Localtonet link is reached through. No certificate authority is asked
+    /// about such a server: a certificate vouches for a name, and here there is no name of the user's to vouch for,
+    /// so only the key that was given may open the connection.
+    /// </summary>
+    public bool KeyIsPinned { get; init; }
 }
 
-public sealed record HostKeyInfo(string Algorithm, string Fingerprint);
+/// <summary>The public key a server showed, by the name of its type and by its fingerprint as OpenSSH prints it.</summary>
+public sealed record HostKeyInfo(string Algorithm, string Fingerprint)
+{
+    /// <summary>
+    /// Why a certificate the server showed with this key did not make it trusted, in words for the user. Null where
+    /// it showed none, and where the user trusts no certificate authority at all. The key is then judged like that of
+    /// any server without a certificate, and this only explains why it came to that.
+    /// </summary>
+    public string? CertificateNote { get; init; }
+}
 
-/// <summary>Decides whether to go on with this server key. Asked before anything secret is sent.</summary>
+/// <summary>
+/// Decides whether to go on with this server key. Asked before anything secret is sent, unless the server showed a
+/// certificate that an authority the user trusts stands behind: then it is not asked at all (see <see cref="HostKeyGate"/>).
+/// </summary>
 public delegate bool HostKeyPolicy(SshEndpoint endpoint, HostKeyInfo key);
 
 /// <summary>The server's key was not accepted, so the connection stopped before any credentials were sent.</summary>
@@ -49,12 +72,33 @@ public sealed class HostKeyRejectedException(SshEndpoint endpoint, HostKeyInfo k
 {
     public SshEndpoint Endpoint { get; } = endpoint;
     public HostKeyInfo Key { get; } = key;
+
+    /// <summary>
+    /// What to tell whoever cannot ask the user about the key, such as a command run on many servers or for an AI
+    /// tool. Where the server showed a certificate that did not count, it says why.
+    /// </summary>
+    public string NotKnownMessage =>
+        Key.CertificateNote is { Length: > 0 } note ? L.T("The host key is not known. Connect once first.") + " " + note : L.T("The host key is not known. Connect once first.");
 }
 
 /// <summary>The server refused the login. The message says which methods it would have taken.</summary>
-public sealed class LoginRefusedException(SshEndpoint endpoint, string message) : Exception(message)
+/// <param name="codeSent">Whether a one-time code was among what the server was given.</param>
+/// <param name="kerberosProblem">Why the login with Kerberos came to nothing, for the user. Null where none was wanted, or where it was accepted.</param>
+public sealed class LoginRefusedException(SshEndpoint endpoint, string message, bool codeSent = false, string? kerberosProblem = null) : Exception(message)
 {
     public SshEndpoint Endpoint { get; } = endpoint;
+
+    /// <summary>
+    /// Whether the server was given a one-time code. A refusal then does not say whether it was the code or the
+    /// password the server did not take, so neither is known to be wrong.
+    /// </summary>
+    public bool CodeSent { get; } = codeSent;
+
+    /// <summary>
+    /// Why the login with Kerberos came to nothing, for the user. The message says it as well. It is here by itself for
+    /// whoever goes on to ask for a password, since the user expected not to need one.
+    /// </summary>
+    public string? KerberosProblem { get; } = kerberosProblem;
 }
 
 /// <summary>The private key is encrypted and needs its passphrase, or the one given was wrong.</summary>
@@ -111,11 +155,15 @@ internal sealed class SshChain : IDisposable
                     (host, port, proxy) = ("127.0.0.1", chain._bridge.Port, null);
                 }
 
-                ConnectionInfo info = InfoFor(host, port, path[i], proxy);
+                // What this server asks while logging in is answered by this, for this one attempt. When the attempt
+                // is over, however it ends, whoever is still being asked on its behalf is let go.
+                using var answers = new LoginAnswers(path[i], cancellation);
+
+                ConnectionInfo info = InfoFor(host, port, path[i], proxy, answers);
                 if (timeout is TimeSpan limit) info.Timeout = limit;
                 try
                 {
-                    await chain.ConnectHopAsync(path[i], last ? createLast(info) : new SshClient(info), policy, proxy, cancellation).ConfigureAwait(false);
+                    await chain.ConnectHopAsync(path[i], last ? createLast(info) : new SshClient(info), policy, proxy, answers, cancellation).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (i == 0 && chain._bridge is { } bridge && ex is SshConnectionException or SshOperationTimeoutException or SocketException)
                 {
@@ -144,9 +192,9 @@ internal sealed class SshChain : IDisposable
 
     // SSH.NET speaks SOCKS5 and HTTP CONNECT itself, so the proxy is only described to it here. It sends the server's
     // name to the proxy as it is, without looking it up first: the proxy may know names this computer does not.
-    private static ConnectionInfo InfoFor(string host, int port, SshEndpoint endpoint, SshProxy? proxy)
+    private static ConnectionInfo InfoFor(string host, int port, SshEndpoint endpoint, SshProxy? proxy, LoginAnswers answers)
     {
-        AuthenticationMethod[] methods = AuthenticationMethods(endpoint);
+        AuthenticationMethod[] methods = AuthenticationMethods(endpoint, answers);
         if (proxy is null || proxy.Kind == ProxyKind.None) return new ConnectionInfo(host, port, endpoint.User, methods);
 
         // Empty and not null where there is no login: a SOCKS proxy that asks for one anyway is then told so by
@@ -163,36 +211,66 @@ internal sealed class SshChain : IDisposable
             methods);
     }
 
-    private async Task ConnectHopAsync(SshEndpoint endpoint, BaseClient client, HostKeyPolicy policy, SshProxy? proxy, CancellationToken cancellation)
+    private async Task ConnectHopAsync(SshEndpoint endpoint, BaseClient client, HostKeyPolicy policy, SshProxy? proxy, LoginAnswers answers, CancellationToken cancellation)
     {
         client.KeepAliveInterval = endpoint.KeepAlive ?? KeepAlive;
         _clients.Add(client);
 
-        HostKeyInfo? rejected = null;
+        // Every connection of Elio's is made here, so this is where the server's key is decided on for all of them:
+        // first by a certificate and the authorities the user trusts, and failing that by the caller's policy.
+        var gate = new HostKeyGate(endpoint, policy);
         bool reachedServer = false;
+        bool loggedIn = false;
         client.HostKeyReceived += (_, e) =>
         {
             reachedServer = true;
-            var key = new HostKeyInfo(e.HostKeyName, "SHA256:" + Convert.ToBase64String(SHA256.HashData(e.HostKey)).TrimEnd('='));
-            e.CanTrust = policy(endpoint, key);
-            if (!e.CanTrust) rejected = key;
+
+            // A login that was given up ends here, before anything secret is sent for it. A connection that is up does
+            // not: keys are exchanged again every so often, and by then it says nothing any more that whoever waited
+            // for the login has stopped waiting.
+            e.CanTrust = (loggedIn || !cancellation.IsCancellationRequested) && gate.Accepts(e);
         };
 
+        // Not ConnectAsync: the socket it sets up is several times slower once there is any latency
+        // (measured at 20 ms: 10 MB/s, against 57 MB/s for the same transfer after Connect).
+        Task connecting = Task.Run(client.Connect, CancellationToken.None);
+        _ = connecting.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
         try
         {
-            // Not ConnectAsync: the socket it sets up is several times slower once there is any latency
-            // (measured at 20 ms: 10 MB/s, against 57 MB/s for the same transfer after Connect).
-            Task connecting = Task.Run(client.Connect, CancellationToken.None);
-            _ = connecting.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             await connecting.WaitAsync(cancellation).ConfigureAwait(false);
+            loggedIn = true;
         }
-        catch (SshConnectionException) when (rejected is not null)
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            // Connect cannot be told to stop, and goes on by itself. A client that was disposed of by then would keep
+            // the connection it still gets: logged in, kept alive, and with nobody left to close it. So this one is
+            // taken out of the chain, which is disposed of now, and closed once Connect is through.
+            _clients.Remove(client);
+            _ = connecting.ContinueWith(_ => Close(client), TaskScheduler.Default);
+            throw;
+        }
+        catch (SshConnectionException) when (gate.Rejected is HostKeyInfo rejected)
         {
             throw new HostKeyRejectedException(endpoint, rejected);
         }
+        catch (SshConnectionException ex) when (answers.Asking)
+        {
+            // The server stopped waiting for an answer that nobody typed. The transfer queue takes up a connection
+            // that dropped by itself, and would put the question on screen again and again with nobody there, and
+            // leave the server with a login broken off each time. So this ends as a question that was closed does.
+            throw new OperationCanceledException(ErrorText.Of(ex), ex);
+        }
+        catch (SshConnectionException ex) when (answers.CodeSent)
+        {
+            // A server may also refuse a login by hanging up, as OpenSSH does once it has counted enough wrong
+            // answers. So a connection that ends right after a one-time code went out counts as refused, even
+            // though the network may be to blame now and then: a dropped connection is tried again by itself for
+            // as long as it takes, and a wrong key would then have the server lock the account.
+            throw Refused(endpoint, answers, ex);
+        }
         catch (SshAuthenticationException ex)
         {
-            throw new LoginRefusedException(endpoint, ErrorText.Of(ex));
+            throw Refused(endpoint, answers, ex);
         }
         catch (ProxyException ex) when (proxy is not null)
         {
@@ -203,27 +281,72 @@ internal sealed class SshChain : IDisposable
             // Nothing of the server was seen yet, so the wait was for the proxy or for what lies behind it.
             throw new ProxyFailedException(L.T("No answer came through the proxy {0} in time.", $"{proxy.Host}:{proxy.Port}"), ex);
         }
+        finally
+        {
+            // However it ended: refused, cut off, or without another word from the server.
+            if (!loggedIn && answers.CodeSent) endpoint.Asker?.CodeFailed?.Invoke();
+        }
     }
 
-    private static AuthenticationMethod[] AuthenticationMethods(SshEndpoint endpoint)
+    /// <summary>
+    /// A login the server refused, in words for the user. A server does not say what it did not like, so what is known
+    /// on this side is told instead: where a one-time code was part of the login, to look at that as well, and where
+    /// Kerberos was to be used, what became of it.
+    /// </summary>
+    private static LoginRefusedException Refused(SshEndpoint endpoint, LoginAnswers answers, Exception ex)
+    {
+        string? kerberos = answers.Kerberos?.Problem;
+
+        // With the ticket as the only thing to log in with, the usual advice to check the password or the key is no help.
+        bool ticketOnly = kerberos is not null && endpoint is { Password: null, PrivateKeyPath: null, PrivateKeyText: null, UseAgent: false };
+        string? refusal = answers.Refusal ?? (ticketOnly ? null : ErrorText.Of(ex));
+        return new LoginRefusedException(endpoint, string.Join(' ', new[] { refusal, kerberos }.OfType<string>()), answers.CodeSent, kerberos);
+    }
+
+    /// <summary>
+    /// The ways of logging in that a server is offered, in the order they are tried. Not private, so that the
+    /// tests can hold the order to what it was for every login without a key for one-time codes.
+    /// </summary>
+    internal static AuthenticationMethod[] AuthenticationMethods(SshEndpoint endpoint, LoginAnswers answers)
     {
         var methods = new List<AuthenticationMethod>();
+
+        // The ticket comes first, as it does in OpenSSH: it is what a server in a domain expects, and where there is
+        // none this ends here, without a word to the server that it could count as a failed login.
+        if (answers.Kerberos is { } kerberos) methods.Add(kerberos.Method);
 
         var keys = new List<IPrivateKeySource>();
         if (endpoint.UseAgent) keys.AddRange(SshAgent.KeySources());
         if (endpoint.PrivateKeyText is not null || endpoint.PrivateKeyPath is not null) keys.Add(LoadKey(endpoint));
         if (keys.Count > 0) methods.Add(new PrivateKeyAuthenticationMethod(endpoint.User, [.. keys]));
 
-        if (endpoint.Password is not null)
+        PasswordAuthenticationMethod? password = endpoint.Password is null ? null : new PasswordAuthenticationMethod(endpoint.User, Encoding.UTF8.GetBytes(endpoint.Password));
+
+        // The server's questions are taken where there is something to answer them with: a password, as before;
+        // a key for one-time codes; or someone to ask for a code once a private key or a Kerberos ticket has been
+        // accepted, which is how a server asks that wants both. With nothing at all to log in with they are left
+        // alone, so that a login without a password still ends the way it did and the user is asked for the
+        // password first.
+        KeyboardInteractiveAuthenticationMethod? interactive = null;
+        if (password is not null || answers.HasKey || (endpoint.Asker is not null && (keys.Count > 0 || answers.Kerberos is not null)))
         {
-            string password = endpoint.Password;
-            var interactive = new KeyboardInteractiveAuthenticationMethod(endpoint.User);
-            interactive.AuthenticationPrompt += (_, e) =>
-            {
-                foreach (AuthenticationPrompt prompt in e.Prompts) prompt.Response = password;
-            };
-            methods.Add(new PasswordAuthenticationMethod(endpoint.User, Encoding.UTF8.GetBytes(password)));
-            methods.Add(interactive);
+            interactive = new KeyboardInteractiveAuthenticationMethod(endpoint.User);
+            interactive.AuthenticationPrompt += answers.Answer;
+        }
+
+        // Without a key for one-time codes the order is what it always was: the plain password first, then the
+        // questions. A server that a key is saved for is known to ask for a code, and such a server turns the
+        // plain password down, having no way to ask for the code with it, and counts that as a failed login
+        // each time. So there the questions come first, and the plain password is only what is left to try.
+        if (answers.HasKey)
+        {
+            if (interactive is not null) methods.Add(interactive);
+            if (password is not null) methods.Add(password);
+        }
+        else
+        {
+            if (password is not null) methods.Add(password);
+            if (interactive is not null) methods.Add(interactive);
         }
 
         // ConnectionInfo needs at least one, and "none" lets the server say what it wants.
@@ -261,20 +384,21 @@ internal sealed class SshChain : IDisposable
         }
     }
 
+    private static void Close(BaseClient client)
+    {
+        try
+        {
+            client.Dispose();
+        }
+        catch (Exception ex) when (ex is ObjectDisposedException or SocketException or SshException)
+        {
+            // The connection was already gone.
+        }
+    }
+
     public void Dispose()
     {
-        for (int i = _clients.Count - 1; i >= 0; i--)
-        {
-            try
-            {
-                _clients[i].Dispose();
-            }
-            catch (Exception ex) when (ex is ObjectDisposedException or SocketException or SshException)
-            {
-                // The connection was already gone.
-            }
-        }
-
+        for (int i = _clients.Count - 1; i >= 0; i--) Close(_clients[i]);
         _bridge?.Dispose();
     }
 }
@@ -355,7 +479,8 @@ public sealed class SshTransport : ITerminalTransport
                 client.AcceptChannels(ShellRequests.X11Channel, channel => X11Relay.Serve(channel, display, cookie));
             }
 
-            var transport = new SshTransport(chain, release, client.CreateShellStream("xterm-256color", (uint)columns, (uint)rows, 0, 0, ShellBufferSize, requests));
+            // The name may be one a server file brought along, so it goes through the one rule for such names first.
+            var transport = new SshTransport(chain, release, client.CreateShellStream(TerminalTypes.For(options?.TerminalType), (uint)columns, (uint)rows, 0, 0, ShellBufferSize, requests));
             if (requests.AgentForwarding && !requests.AgentForwardingAccepted) transport._forwardProblems.Add(L.T("The server refused to forward the SSH agent."));
             if (requests.X11Cookie is not null && !requests.X11Accepted) transport._forwardProblems.Add(L.T("The server refused to forward X11."));
             // On a shared connection the forwards belong to the connection, set up by the terminal that opened it.
@@ -409,24 +534,118 @@ public sealed class SshTransport : ITerminalTransport
         }
     }
 
-    private void StartForward(PortForward forward)
-    {
-        ForwardedPort port = forward.Kind switch
-        {
-            ForwardKind.Local => new ForwardedPortLocal(forward.BindAddress, (uint)forward.BindPort, forward.TargetHost, (uint)forward.TargetPort),
-            ForwardKind.Remote => new ForwardedPortRemote(forward.BindAddress, (uint)forward.BindPort, forward.TargetHost, (uint)forward.TargetPort),
-            _ => new ForwardedPortDynamic(forward.BindAddress, (uint)forward.BindPort),
-        };
+    // How long a server gets to say how it is doing. One that is too busy to answer in this time is not helped by
+    // being kept waiting on.
+    private static readonly TimeSpan StatusPatience = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How the server is doing, asked with <see cref="ServerStatus.Command"/> over the connection already open: a
+    /// second channel beside the shell's, without another login. Null if the server did not answer in time, does not
+    /// let commands be run, or printed nothing that can be read, as a Windows server does.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The command goes to the last server of the path, the one the shell is on. A jump host on the way is never asked.
+    /// </para>
+    /// <para>
+    /// Opening the channel waits for the server on the thread that calls this, so it is not for the UI thread.
+    /// </para>
+    /// </remarks>
+    public async Task<ServerStatus?> ReadStatusAsync(CancellationToken cancellation) =>
+        ServerStatus.Parse(await AnswerOfAsync(ServerStatus.Command, ServerStatus.LongestAnswer, cancellation).ConfigureAwait(false));
+
+    /// <summary>
+    /// What a command of Elio's own printed, run beside the shell on a channel of its own. Null if it could not be
+    /// run, did not end in time, or printed more than <paramref name="longest"/> bytes.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// What comes back is whatever the server chooses to send, and it may send without end. A command keeps
+    /// everything it is sent until someone reads it, so both of its streams are emptied as they fill and nothing
+    /// past the limit is kept. A server that sends more than the limit on either stream has the channel closed on
+    /// it there and then, which stops it, and nothing of what it sent is used. What comes on the error stream is
+    /// not looked at: a shell that complains while starting up may still answer.
+    /// </para>
+    /// <para>
+    /// The command is only ever a constant. It is handed in so that a test can run one that misbehaves.
+    /// </para>
+    /// </remarks>
+    internal async Task<string?> AnswerOfAsync(string command, int longest, CancellationToken cancellation)
+    {
         try
         {
-            _chain.Last.AddForwardedPort(port);
-            port.Start();
+            using SshCommand run = _chain.Last.CreateCommand(command);
+            run.CommandTimeout = StatusPatience;
+            Stream output = run.OutputStream;
+            Stream errors = run.ExtendedOutputStream;
+            Task ended = run.ExecuteAsync(cancellation);
+
+            var tooMuch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<byte[]> answer = Task.Run(() => Drain(output, longest, keep: true, () => tooMuch.TrySetResult()));
+            _ = Task.Run(() => Drain(errors, longest, keep: false, () => tooMuch.TrySetResult()));
+
+            if (await Task.WhenAny(ended, tooMuch.Task).ConfigureAwait(false) != ended)
+            {
+                // Leaving here closes the channel. The command then ends with an error that nobody waits for, and
+                // an error nobody has looked at would be written down as a crash, so it is looked at here.
+                _ = ended.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                return null;
+            }
+
+            await ended.ConfigureAwait(false);
+
+            // The streams close as the command ends, so this is there at once. The wait is only so that nothing
+            // unforeseen could leave this, and with it whoever asked, waiting for good.
+            return Encoding.UTF8.GetString(await answer.WaitAsync(StatusPatience, cancellation).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is SshException or SocketException or TimeoutException or IOException or InvalidOperationException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reads a stream of a running command until the command is over, which is when the stream ends, however that
+    /// came about. Gives back the first bytes of it up to a limit, or none of it. What comes after the limit is read
+    /// too and thrown away, and <paramref name="tooMuch"/> is told, once, that the limit was passed.
+    /// </summary>
+    internal static byte[] Drain(Stream stream, int most, bool keep, Action tooMuch)
+    {
+        var kept = new MemoryStream();
+        byte[] buffer = new byte[16 * 1024];
+        long seen = 0;
+        try
+        {
+            for (int count; (count = stream.Read(buffer, 0, buffer.Length)) > 0;)
+            {
+                if (keep && seen < most) kept.Write(buffer, 0, (int)Math.Min(count, most - seen));
+
+                bool within = seen <= most;
+                seen += count;
+                if (within && seen > most) tooMuch();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // A stream closed under its reader has ended too, whichever way it says so. Nobody waits for the one
+            // that reads the errors, so nothing may be thrown from here.
+        }
+
+        return kept.ToArray();
+    }
+
+    // A forward that does not start is told about and costs the terminal nothing else. It stays until the connection
+    // closes, which stops every forward on it.
+    private void StartForward(PortForward forward)
+    {
+        try
+        {
+            SshPortForwards.KeepForTerminal(_chain.Last, SshPortForwards.Start(_chain.Last, forward));
             _openForwards++;
         }
         catch (Exception ex) when (ex is SshException or SocketException or InvalidOperationException)
         {
-            _forwardProblems.Add($"{forward}: {ErrorText.Of(ex)}");
+            _forwardProblems.Add($"{SshPortForwards.Written(forward)}: {ErrorText.Of(ex)}");
         }
     }
 
@@ -459,6 +678,9 @@ public sealed class SshTransport : ITerminalTransport
 public sealed record CommandResult(int? ExitCode, string Output, string Error, TimeSpan Duration, string? Failure)
 {
     public bool Succeeded => Failure is null && ExitCode == 0;
+
+    /// <summary>The login that was turned down on the way to the server, where that is the failure.</summary>
+    public LoginRefusedException? Refused { get; init; }
 }
 
 public static class SshCommandRunner
@@ -474,13 +696,13 @@ public static class SshCommandRunner
             await run.ExecuteAsync(cancellation).ConfigureAwait(false);
             return new CommandResult(run.ExitStatus, run.Result, run.Error, clock.Elapsed, null);
         }
-        catch (HostKeyRejectedException)
+        catch (HostKeyRejectedException rejected)
         {
-            return new CommandResult(null, string.Empty, string.Empty, clock.Elapsed, L.T("The host key is not known. Connect once first."));
+            return new CommandResult(null, string.Empty, string.Empty, clock.Elapsed, rejected.NotKnownMessage);
         }
         catch (Exception ex) when (ex is LoginRefusedException or KeyPassphraseNeededException or SshException or SocketException or TimeoutException or IOException or OperationCanceledException or InvalidOperationException)
         {
-            return new CommandResult(null, string.Empty, string.Empty, clock.Elapsed, ErrorText.Of(ex));
+            return new CommandResult(null, string.Empty, string.Empty, clock.Elapsed, ErrorText.Of(ex)) { Refused = ex as LoginRefusedException };
         }
     }
 }

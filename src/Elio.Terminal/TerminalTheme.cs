@@ -1,3 +1,5 @@
+using Elio.Core;
+
 namespace Elio.Terminal;
 
 /// <summary>Terminal colors as 0xRRGGBB.</summary>
@@ -44,8 +46,64 @@ public sealed record TerminalTheme(string Name, uint Foreground, uint Background
             ]),
     ];
 
-    /// <summary>Elio's own themes first, then the collection that ships with it.</summary>
-    public static IReadOnlyList<TerminalTheme> All { get; } = [.. BuiltIn, .. LoadCollection()];
+    // A folder of themes is small. More files than this, or a larger one, were not put there as themes.
+    private const int MostOwnFiles = 500;
+    private const long LargestOwnFile = 1024 * 1024;
+
+    private static readonly TerminalTheme[] Shipped = [.. BuiltIn, .. LoadCollection()];
+    private static IReadOnlyList<TerminalTheme> _all = WithOwn();
+
+    /// <summary>
+    /// Elio's own themes first, then the collection that ships with it, then the ones the user added. A theme the
+    /// user added takes the place of a shipped one of the same name.
+    /// </summary>
+    public static IReadOnlyList<TerminalTheme> All => _all;
+
+    /// <summary>
+    /// The folder the user's own themes are kept in: one file each, as the terminal it was made for writes it
+    /// (see <see cref="TerminalThemeFile"/>). The folder need not exist.
+    /// </summary>
+    public static string OwnFolder => Path.Combine(ElioPaths.DataDirectory, "themes");
+
+    /// <summary>Reads the user's own themes again, after a file was put into their folder or taken out of it.</summary>
+    public static void Reload() => _all = WithOwn();
+
+    private static IReadOnlyList<TerminalTheme> WithOwn()
+    {
+        var own = new List<TerminalTheme>();
+        try
+        {
+            string folder = OwnFolder;
+            if (!Directory.Exists(folder)) return Shipped;
+
+            // In the order of their names, so that the same files give the same list on every start.
+            foreach (string path in Directory.EnumerateFiles(folder).Order(StringComparer.OrdinalIgnoreCase).Take(MostOwnFiles))
+            {
+                try
+                {
+                    if (new FileInfo(path).Length > LargestOwnFile) continue;
+
+                    foreach (TerminalTheme theme in TerminalThemeFile.Read(File.ReadAllText(path), Path.GetFileNameWithoutExtension(path)))
+                        if (own.All(t => t.Name != theme.Name)) own.Add(theme);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A file that cannot be read costs that one theme.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A folder that cannot be listed costs the user's own themes. The shipped ones are still there.
+        }
+
+        return own.Count == 0 ? Shipped : [.. Shipped.Where(shipped => own.All(t => t.Name != shipped.Name)), .. own];
+    }
+
+    /// <summary>Whether it has the same colors as another theme, whatever either of them is called.</summary>
+    public bool LooksLike(TerminalTheme other) =>
+        (Foreground, Background, Cursor, SelectionBackground) == (other.Foreground, other.Background, other.Cursor, other.SelectionBackground)
+        && Ansi.AsSpan().SequenceEqual(other.Ansi);
 
     /// <summary>Whether the theme has a light background, going by how bright it looks.</summary>
     public bool IsLight =>

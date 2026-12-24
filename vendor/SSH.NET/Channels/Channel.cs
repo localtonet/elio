@@ -351,7 +351,24 @@ namespace Renci.SshNet.Channels
                                                                     data,
                                                                     offset,
                                                                     sizeOfCurrentMessage);
-                    _session.SendMessage(channelDataMessage);
+
+                    // Elio: the channel can have been closed since it was looked at above, by either side. Anything sent on it
+                    // after our own close message makes OpenSSH end the whole connection, so nothing goes out behind that one.
+                    // The first look is for the thread that receives: it must not wait for whoever is closing the channel.
+                    if (_closeMessageSent)
+                    {
+                        return;
+                    }
+
+                    lock (_messagingLock)
+                    {
+                        if (_closeMessageSent || !IsOpen)
+                        {
+                            return;
+                        }
+
+                        _session.SendMessage(channelDataMessage);
+                    }
 
                     totalBytesToSend -= sizeOfCurrentMessage;
                     offset += sizeOfCurrentMessage;
@@ -505,6 +522,12 @@ namespace Renci.SshNet.Channels
 
             lock (_messagingLock)
             {
+                // Elio: closed while this waited for the lock, see SendData. The close message says the same and more.
+                if (_closeMessageSent || !IsOpen)
+                {
+                    return;
+                }
+
                 _session.SendMessage(new ChannelEofMessage(RemoteChannelNumber));
                 _eofMessageSent = true;
             }

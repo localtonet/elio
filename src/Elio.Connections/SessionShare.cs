@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
@@ -253,6 +254,7 @@ public sealed class SessionShare
 
     private readonly Lock _gate = new();
     private readonly Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> _input;
+    private readonly ServerCharset? _charset;
     private readonly List<Viewer> _viewers = [];
     private readonly Dictionary<string, (int Count, long Since)> _failures = new(StringComparer.Ordinal);
 
@@ -266,9 +268,11 @@ public sealed class SessionShare
     private int _columns;
     private int _rows;
 
-    internal SessionShare(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> input, int columns, int rows)
+    /// <param name="charset">What the terminal's server speaks when that is not UTF-8, for what viewers type.</param>
+    internal SessionShare(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> input, int columns, int rows, ServerCharset? charset)
     {
         _input = input;
+        _charset = charset;
         _columns = columns;
         _rows = rows;
     }
@@ -673,6 +677,7 @@ public sealed class SessionShare
 
     private async Task ReceiveAsync(Viewer viewer, bool allowInput)
     {
+        ViewerTyping? typing = _charset is null ? null : new(_charset);
         try
         {
             while (true)
@@ -681,8 +686,10 @@ public sealed class SessionShare
                 if (type == ShareFrame.Goodbye) break;
 
                 // The viewer was told it may not type, but that is its word only: the rule is kept here.
-                if (type == ShareFrame.Input && allowInput && !viewer.Leaving && !payload.IsEmpty)
-                    await _input(payload, viewer.Closing.Token).ConfigureAwait(false);
+                if (type != ShareFrame.Input || !allowInput || viewer.Leaving) continue;
+
+                ReadOnlyMemory<byte> typed = typing?.ToServer(payload.Span) ?? payload;
+                if (!typed.IsEmpty) await _input(typed, viewer.Closing.Token).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -757,6 +764,45 @@ public sealed class SessionShare
 }
 
 /// <summary>
+/// What one viewer types, on its way to a server that does not speak UTF-8. A viewer's Elio writes UTF-8 and cuts
+/// long text into messages wherever the size says, so the beginning of a character is kept until the rest of it has
+/// come. Bytes that are no UTF-8 are no text and go on as they are: old programs are told in such bytes where the
+/// mouse is.
+/// </summary>
+internal sealed class ViewerTyping(ServerCharset charset)
+{
+    private byte[] _begun = [];
+
+    public ReadOnlyMemory<byte> ToServer(ReadOnlySpan<byte> typed)
+    {
+        ReadOnlySpan<byte> data = [.. _begun, .. typed];
+        _begun = [];
+
+        var wire = new List<byte>(data.Length);
+        int text = 0;
+        int at = 0;
+        while (at < data.Length)
+        {
+            OperationStatus read = Rune.DecodeFromUtf8(data[at..], out _, out int length);
+            if (read == OperationStatus.Done)
+            {
+                at += length;
+                continue;
+            }
+
+            wire.AddRange(charset.Write(data[text..at]));
+            if (read == OperationStatus.NeedMoreData) _begun = data[at..].ToArray();
+            else wire.AddRange(data.Slice(at, length));
+            at += length;
+            text = at;
+        }
+
+        wire.AddRange(charset.Write(data[text..]));
+        return wire.ToArray();
+    }
+}
+
+/// <summary>
 /// A terminal's connection with a door in it for viewers. The terminal uses it exactly as it would the
 /// connection inside; while <see cref="Share"/> is running, what the terminal reads is also sent to
 /// whoever is watching, and what they type, if allowed, goes down the same connection.
@@ -774,6 +820,10 @@ public sealed class SharedTransport : ITerminalTransport
 
     private readonly ITerminalTransport _inner;
     private readonly Func<byte[]>? _snapshot;
+
+    // Reads the output for the viewers when the server does not speak UTF-8, which is all that they and the relay
+    // know. The terminal is given what the server sent, and reads it with a set of its own.
+    private readonly ServerCharset? _charset;
     private readonly SemaphoreSlim _writing = new(1, 1);
     private readonly CancellationTokenSource _closed = new();
     private readonly byte[] _chunk = new byte[32 * 1024];
@@ -792,6 +842,9 @@ public sealed class SharedTransport : ITerminalTransport
     private int _historyNext;
     private bool _historyFull;
 
+    // Set while a file transfer has the connection: what passes then is a file's bytes and not the terminal's output.
+    private volatile bool _binary;
+
     /// <param name="inner">The terminal's real connection. Disposed along with this.</param>
     /// <param name="columns">The terminal's size now, which viewers are told when they join.</param>
     /// <param name="snapshot">
@@ -799,11 +852,16 @@ public sealed class SharedTransport : ITerminalTransport
     /// terminal is waiting for output, from a background thread. Without one, a new viewer is replayed the
     /// last 256 KB of output instead.
     /// </param>
-    public SharedTransport(ITerminalTransport inner, int columns, int rows, Func<byte[]>? snapshot = null)
+    /// <param name="charset">
+    /// The character set the server speaks when that is not UTF-8, by name, as the terminal is told it too: see
+    /// <see cref="TerminalSession.Charset"/>. Viewers get and send UTF-8 all the same.
+    /// </param>
+    public SharedTransport(ITerminalTransport inner, int columns, int rows, Func<byte[]>? snapshot = null, string? charset = null)
     {
         _inner = inner;
         _snapshot = snapshot;
-        Share = new SessionShare(WriteFromViewerAsync, columns, rows);
+        _charset = ServerCharset.For(charset);
+        Share = new SessionShare(WriteFromViewerAsync, columns, rows, _charset);
     }
 
     /// <summary>Starts and stops the sharing, and says who is watching.</summary>
@@ -869,7 +927,9 @@ public sealed class SharedTransport : ITerminalTransport
         if (_unsent is byte[] output)
         {
             _unsent = null;
-            Share.Broadcast(output);
+
+            // Read from another character set, the output can be three times as long as it was, and too long for one message.
+            foreach (byte[] piece in output.Chunk(ShareChannel.MaxPayload)) Share.Broadcast(piece);
         }
 
         if (Share.HasJoiners) Share.Admit(Screen);
@@ -877,7 +937,11 @@ public sealed class SharedTransport : ITerminalTransport
 
     private void Keep(int offset, int count)
     {
+        // A file passing through is not something the terminal shows, so the people watching get none of it.
+        if (_binary) return;
+
         ReadOnlySpan<byte> output = _chunk.AsSpan(offset, count);
+        if (_charset is not null) output = _charset.Read(output);
         if (_snapshot is null) Remember(output);
         if (Share.ViewerCount > 0) _unsent = output.ToArray();
     }
@@ -949,12 +1013,20 @@ public sealed class SharedTransport : ITerminalTransport
         }
     }
 
-    private ValueTask WriteFromViewerAsync(ReadOnlyMemory<byte> data, CancellationToken cancellation) => WriteAsync(data, cancellation);
+    // While a file transfer has the connection, a key pressed by someone watching would land in the middle of it.
+    private ValueTask WriteFromViewerAsync(ReadOnlyMemory<byte> data, CancellationToken cancellation) => _binary ? ValueTask.CompletedTask : WriteAsync(data, cancellation);
 
     public ValueTask ResizeAsync(int columns, int rows, CancellationToken cancellationToken)
     {
         Share.SetSize(columns, rows);
         return _inner.ResizeAsync(columns, rows, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void SetBinary(bool binary)
+    {
+        _binary = binary;
+        _inner.SetBinary(binary);
     }
 
     public async ValueTask DisposeAsync()

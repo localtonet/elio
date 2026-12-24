@@ -105,6 +105,39 @@ public sealed class ConnectionResolverTests
     }
 
     [Fact]
+    public void Login_ServerThatTakesATicket_NeedsNoSecret_WhereverThereCanBeATicket()
+    {
+        HostEntry host = Server(user: "root", port: 22);
+        host.UseKerberos = true;
+
+        ResolvedLogin login = Login(host);
+
+        // The tests run on a computer. A phone, which has no tickets, would ask for the password.
+        Assert.True(Kerberos.IsSupported);
+        Assert.True(login.UseKerberos);
+        Assert.False(login.NeedsSecret);
+        Assert.True(login.TakesTypedPassword);
+    }
+
+    [Fact]
+    public void Resolve_GroupThatUsesKerberos_TurnsItOnForItsServers_UnlessAGroupBetweenSaysNo()
+    {
+        HostGroup company = Group("company");
+        company.UseKerberos = true;
+        HostGroup outside = Group("outside", company);
+        outside.UseKerberos = false;
+        HostEntry inside = Server(company.Id, user: "root");
+        HostEntry own = Server(outside.Id, user: "root", name: "own");
+        own.UseKerberos = true;
+
+        Assert.True(Resolve(inside).UseKerberos);
+        Assert.Same(company, Resolve(inside).KerberosFrom);
+        Assert.False(Resolve(Server(outside.Id, user: "root", name: "plain")).UseKerberos);
+        Assert.True(Resolve(own).UseKerberos);
+        Assert.Null(Resolve(own).KerberosFrom);
+    }
+
+    [Fact]
     public void Resolve_PortLeftEmpty_IsTheUsualOne() =>
         Assert.Equal(22, Resolve(Server(user: "root")).Port);
 

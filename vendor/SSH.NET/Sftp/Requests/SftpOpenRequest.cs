@@ -25,6 +25,14 @@ namespace Renci.SshNet.Sftp.Requests
 
         public Encoding Encoding { get; }
 
+        // Elio: the permissions a file is created with. See README.md in the library folder.
+
+        /// <summary>
+        /// Gets the permission bits the file gets if this request creates it, or <see langword="null"/> to leave them
+        /// to the server.
+        /// </summary>
+        public uint? Permissions { get; init; }
+
         /// <summary>
         /// Gets the size of the message in bytes.
         /// </summary>
@@ -40,6 +48,12 @@ namespace Renci.SshNet.Sftp.Requests
                 capacity += _fileName.Length; // FileName
                 capacity += 4; // Flags
                 capacity += 4; // Attributes
+
+                if (Permissions.HasValue)
+                {
+                    capacity += 4;
+                }
+
                 return capacity;
             }
         }
@@ -66,7 +80,16 @@ namespace Renci.SshNet.Sftp.Requests
 
             WriteBinaryString(_fileName);
             Write((uint)Flags);
-            Write(0u); // empty attributes
+
+            if (Permissions is uint permissions)
+            {
+                Write(0x00000004u); // SSH_FILEXFER_ATTR_PERMISSIONS, and no other attribute
+                Write(permissions);
+            }
+            else
+            {
+                Write(0u); // empty attributes
+            }
         }
 
         public override void Complete(SftpResponse response)

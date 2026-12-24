@@ -30,6 +30,9 @@ public sealed class LocaltonetPanel : UserControl
 
     public event Action<HostEntry>? WindowsRemoteRequested;
 
+    /// <summary>The user wants the desktop that a VNC server on this device shows.</summary>
+    public event Action<HostEntry>? VncRequested;
+
     public event Action<HostEntry>? ScreenRequested;
 
     /// <summary>The user wants this device's files beside those of another server, yet to be picked.</summary>
@@ -263,6 +266,7 @@ public sealed class LocaltonetPanel : UserControl
         var menu = new List<MenuItem>
         {
             Item(L.T("Connect"), () => ConnectRequested?.Invoke(device)),
+            Item(L.T("Open VNC desktop…"), () => VncRequested?.Invoke(device)),
             Item(L.T("Open files"), () => FilesRequested?.Invoke(device)),
             Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(device)),
             Item(L.T("Edit"), () => _ = EditAsync(device)),

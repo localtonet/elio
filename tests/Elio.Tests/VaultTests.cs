@@ -52,6 +52,16 @@ public sealed class VaultTests : TempDataDirectoryTest, IDisposable
     private string[] SetAside => [.. Directory.GetFiles(DataDirectory, "*.unreadable-*").Select(Path.GetFileName)!];
 
     [Fact]
+    public void KeyStoreHelp_IsNotGivenWhileTheVaultWorks()
+    {
+        // The note that names a missing keyring is for a vault that cannot keep anything, and for no other.
+        var vault = new Vault();
+
+        Assert.True(vault.IsAvailable);
+        Assert.Null(vault.KeyStoreHelp);
+    }
+
+    [Fact]
     public void Secret_IsReadBackByTheNextStartButNeverWrittenInTheClear()
     {
         Guid id = Guid.NewGuid();

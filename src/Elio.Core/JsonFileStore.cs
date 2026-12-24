@@ -153,7 +153,11 @@ public sealed class JsonFileStore<T>(string path, JsonTypeInfo<T> typeInfo) wher
 
 public static class ElioPaths
 {
-    private const string PortableFolder = "data";
+    /// <summary>The folder beside the program that has Elio keep everything in it as soon as it is there.</summary>
+    internal static string PortableDirectory => Path.Combine(AppContext.BaseDirectory, "data");
+
+    /// <summary>Where settings live unless something says otherwise.</summary>
+    internal static string UsualDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Elio");
 
     /// <summary>
     /// A folder that replaces every usual location, or null to use those. ELIO_DATA_DIR names one, and so does
@@ -166,7 +170,7 @@ public static class ElioPaths
         {
             if (Environment.GetEnvironmentVariable("ELIO_DATA_DIR") is { Length: > 0 } custom) return custom;
 
-            string portable = Path.Combine(AppContext.BaseDirectory, PortableFolder);
+            string portable = PortableDirectory;
             return Directory.Exists(portable) ? portable : null;
         }
     }
@@ -176,8 +180,7 @@ public static class ElioPaths
         Environment.GetEnvironmentVariable("ELIO_DATA_DIR") is not { Length: > 0 } && CustomDirectory is not null;
 
     /// <summary>Where settings live.</summary>
-    public static string DataDirectory =>
-        CustomDirectory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Elio");
+    public static string DataDirectory => CustomDirectory ?? UsualDirectory;
 
     /// <summary>Where files sent by a server through the terminal are saved.</summary>
     public static string DownloadDirectory =>

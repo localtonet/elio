@@ -187,7 +187,9 @@ namespace Renci.SshNet
 
         private void InternalStart()
         {
-            var addr = Dns.GetHostAddresses(BoundHost)[0];
+            // Elio: an address is taken as it is written, and only a name is looked up. The lookup refuses 0.0.0.0 and ::,
+            // which is where a forward that listens on every address of the computer is bound.
+            var addr = IPAddress.TryParse(BoundHost, out var written) ? written : Dns.GetHostAddresses(BoundHost)[0];
             var ep = new IPEndPoint(addr, (int)BoundPort);
 
             _listener = new Socket(ep.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };

@@ -59,6 +59,7 @@ public static class SshConfigExport
                 text.Append("    # Connects through the ").Append(proxy.Kind == ProxyKind.Http ? "HTTP CONNECT" : "SOCKS5").Append(" proxy ").Append(proxy.Host).Append(':').Append(proxy.Port.ToString(CultureInfo.InvariantCulture)).Append(", which ssh needs a ProxyCommand for.\n");
 
             if (resolved.UseAgent && host.KeyPath is null && resolved.Identity is null) Line(text, "IdentityAgent", "SSH_AUTH_SOCK");
+            if (resolved.UseKerberos) Line(text, "GSSAPIAuthentication", "yes");
             if (host.ForwardAgent) Line(text, "ForwardAgent", "yes");
             if (host.ForwardX11) Line(text, "ForwardX11", "yes");
 

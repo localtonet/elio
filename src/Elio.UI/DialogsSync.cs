@@ -650,6 +650,17 @@ public sealed partial class DialogHost
                 AppServices.SaveSettings();
             };
 
+            CheckBox looks = Check(L.T("Also sync how Elio looks"), AppServices.Settings.SyncSettings, "sync-settings");
+            looks.IsCheckedChanged += (_, _) =>
+            {
+                if (looks.IsChecked == true) AppServices.Settings.SyncSettings = true;
+                else AppServices.FollowedSettings.Leave();
+                AppServices.SaveSettings();
+
+                // The round that follows is the one in which this device takes the shared settings, or gives its own.
+                sync.Schedule();
+            };
+
             Button now = MakeButton(L.T("Sync now"), primary: true);
             now.Click += (_, _) => Finish();
 
@@ -720,6 +731,15 @@ public sealed partial class DialogHost
                         },
                     },
                     secrets,
+                    new StackPanel
+                    {
+                        Spacing = 4,
+                        Children =
+                        {
+                            looks,
+                            Hint(L.T("The theme, the font, the language, the colored words and a few habits of the terminal then follow you from device to device. A device that turns this on takes the settings your other devices already share. Sizes, shortcuts and everything about security and AI tools stay as each device has them.")),
+                        },
+                    },
                     new Border { Height = 1, Background = ElioColors.Border },
                     another,
                 },

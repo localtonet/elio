@@ -85,6 +85,20 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
 
     public TerminalFonts Fonts => fonts;
 
+    // Set where the view lives and read where it is drawn, which are two threads.
+    private volatile float _backgroundAlpha = 1;
+
+    /// <summary>
+    /// How much of the terminal's own background is painted, from 0 to 1. At 1, which it is unless set, the
+    /// background covers what is under the terminal, as it always did. Below that it is put in place of what is
+    /// under it at that strength (see <see cref="SeeThrough"/>), so that what is behind the window shows through.
+    /// </summary>
+    public float BackgroundAlpha
+    {
+        get => _backgroundAlpha;
+        set => _backgroundAlpha = float.IsNaN(value) ? 1 : Math.Clamp(value, 0, 1);
+    }
+
     /// <summary>How long until an animated picture needs drawing again, as of the last draw. Null if none is playing.</summary>
     public TimeSpan? NextAnimation { get; private set; }
 
@@ -110,6 +124,9 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
 
         _paint.Color = Opaque(frame.Background);
         canvas.DrawRect(0, 0, width, height, _paint);
+
+        // Only this, the terminal's own background, gives way. Every cell a program colors is painted after it.
+        if (_backgroundAlpha is float alpha and < 1 && !SeeThrough.IsSolid) SeeThrough.Fill(canvas, new SKRect(0, 0, width, height), frame.Background, alpha);
 
         session.ReadImages(_images);
         DrawImages(canvas, session, overText: false);

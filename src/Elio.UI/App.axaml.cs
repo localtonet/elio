@@ -97,13 +97,18 @@ public partial class App : Application
                 var window = new MainWindow();
                 desktop.MainWindow = window;
                 AnnounceWindow(window);
-                window.View.RestoreSession();
-                UpdateCheck.Start(window.View.Workspace);
+                if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, e) => AskBeforeQuitting(desktop, e);
+                _ = window.View.OpenVaultThenRestoreAsync();
+                UpdateCheck.Start();
                 if (CrashLog.TakeUnseen() is string report)
                     window.View.Workspace.ShowNotice(Elio.Core.L.T("Elio closed unexpectedly last time. A report was saved on this computer, and nothing was sent anywhere: {0}", report));
                 break;
             case IActivityApplicationLifetime activity:
-                activity.MainViewFactory = () => new MainView();
+                // Android takes the app's screen down and makes a new one as it sees fit: when the app was swiped away and
+                // is opened again while connections keep it running, or when a keyboard is plugged in. Each new screen
+                // asks here for what to show, and it is always the same view, with every terminal in it as it was.
+                MainView? only = null;
+                activity.MainViewFactory = () => (only ??= new MainView()).OffScreen();
                 break;
             case ISingleViewApplicationLifetime singleView:
                 singleView.MainView = new MainView();
@@ -112,6 +117,67 @@ public partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
         StartBackgroundWork();
+    }
+
+    private static bool _askingToQuit;
+
+    // On a Mac, Quit in the menu and Cmd+Q end the app with all its windows at once, and no window is asked on
+    // the way. It is the slip a terminal suffers most from there, so it is asked about like a window being closed.
+    // Signing out of the Mac comes the same way and waits for the same answer, as it does for other programs
+    // with something to lose. Elsewhere this is only the computer shutting down, which Elio does not hold up.
+    private static void AskBeforeQuitting(IClassicDesktopStyleApplicationLifetime desktop, ShutdownRequestedEventArgs e)
+    {
+        if (MainWindow.QuitAgreed || e.Cancel) return;
+        e.Cancel = AsksBeforeQuitting(() => desktop.Shutdown());
+    }
+
+    /// <summary>
+    /// Ends Elio because the user asked for that outside of any window, as with Quit on the tray icon's menu. Like a
+    /// window being closed, it is asked about first if something would be lost.
+    /// </summary>
+    public static void Quit()
+    {
+        if (Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        if (!AsksBeforeQuitting(() => desktop.Shutdown())) desktop.Shutdown();
+    }
+
+    /// <summary>
+    /// Asks about what would be lost if all of Elio ended now, and has it end once the user has agreed. False if there
+    /// is nothing to ask about: then nothing was asked, and nothing is ended here.
+    /// </summary>
+    internal static bool AsksBeforeQuitting(Action quit)
+    {
+        List<MainWindow> asking = OpenViews.Windows.Where(w => w.View.Workspace.AsksBeforeClosing).ToList();
+        if (asking.Count == 0 && !AppServices.Tunnels.AsksBeforeClosing) return false;
+
+        _ = QuitIfAgreedAsync(quit, asking);
+        return true;
+    }
+
+    private static async Task QuitIfAgreedAsync(Action quit, List<MainWindow> asking)
+    {
+        if (_askingToQuit) return;
+
+        _askingToQuit = true;
+        try
+        {
+            foreach (MainWindow window in asking)
+            {
+                // One that was closed while another was being asked about has nothing left to lose.
+                if (!OpenViews.Windows.Contains(window)) continue;
+                if (!await window.View.Workspace.ConfirmCloseAllAsync(window.ComeForward)) return;
+            }
+
+            // The tunnels are in no window, so the question about them is asked once, in the window in front.
+            if (OpenViews.Windows.LastOrDefault() is { } front && !await front.View.Workspace.ConfirmStoppingTunnelsAsync(front.ComeForward)) return;
+
+            MainWindow.QuitAgreed = true;
+            quit();
+        }
+        finally
+        {
+            _askingToQuit = false;
+        }
     }
 
     private static Elio.Terminal.ImagePixels? DecodePng(ReadOnlyMemory<byte> file)
@@ -129,11 +195,18 @@ public partial class App : Application
         return plain is null ? null : new Elio.Terminal.ImagePixels(info.Width, info.Height, plain.Bytes);
     }
 
-    /// <summary>What runs once per app, whatever the platform: the device list, sync, and AI tools from elsewhere if they are let in.</summary>
+    /// <summary>What runs once per app, whatever the platform: the device list, keeping earlier states, sync, and AI tools from elsewhere if they are let in.</summary>
     public static void StartBackgroundWork()
     {
         _ = AppServices.Localtonet.RefreshAsync();
+        AppServices.ForgetSecretsOfDeleted();
+
+        // Before sync, so that what was here when Elio was closed is kept before the changes from other devices come on top of it.
+        AppServices.EarlierStates.Start();
         AppServices.Sync.Start();
+
+        // AI tools that reach the app while it is open use the vault the window opened, where it has a password.
+        McpServer.AppVault = () => AppServices.Vault;
         McpHttpHost.Start();
         McpRelayHost.Start();
     }

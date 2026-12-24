@@ -22,4 +22,12 @@ public interface ITerminalTransport : IAsyncDisposable
     ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken);
 
     ValueTask ResizeAsync(int columns, int rows, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Says that the bytes are a file's for now and have to pass exactly as they are, or that they are text again.
+    /// Only a connection that changes bytes for the terminal's sake, as a serial line can be set to, has anything to do.
+    /// </summary>
+    void SetBinary(bool binary)
+    {
+    }
 }

@@ -6,6 +6,84 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Back up everything to a file** and **Restore from a backup file** in the palette: servers, groups, snippets, identities, workspaces, trusted host keys and the vault's passwords and keys in one file, locked with a password of your own. Restoring adds to what is there and removes nothing.
+- Color themes of your own: **Import a color theme** in the palette reads theme files made for Ghostty, Kitty, iTerm2, Windows Terminal and Alacritty.
+- **Font** in Settings shows the terminal in any fixed-width font installed on the computer.
+- **Lines of output a terminal keeps to scroll back through** in Settings. It was fixed at 10 000.
+- **Import servers…** takes what other programs have saved: WinSCP sites, FileZilla's Site Manager, mRemoteNG connections, MobaXterm sessions and Remote Desktop (`.rdp`) files, desktops over VNC among them. Folders become groups, and passwords are never read from these files.
+- Notes on a server, shown when the pointer rests on it and found by the search.
+- **Duplicate** in a server's right-click menu makes a copy of it, saved password included.
+- Shortcuts for **Next pane** and **Previous pane** (`Ctrl+Shift+]` and `Ctrl+Shift+[`), for going to a tab by its place (`Ctrl+Shift+1` to `Ctrl+Shift+9`), for **New window** (`Ctrl+Shift+N`) and for **Full screen on / off** (`F11`).
+- On Android, connections stay open while another app is in front or the screen is off, and a notification shows for as long as they do. **Keep connections open while another app is in front** in Settings turns this off.
+- A [roadmap](ROADMAP.md) of what is meant to come next.
+- **Set a password for the vault** in the palette locks the saved passwords and keys with a password of your own. Elio asks for it at each start, and on a Linux system without a keyring it is what lets passwords be saved at all. Elio 0.3.0 and older cannot open such a vault, so remove the password before you go back to one of them.
+- **Also sync how Elio looks** in the Sync window: the theme, the font, the language and a few habits of the terminal follow you to your other devices. Sizes, shortcuts and everything about security and AI tools stay on each device.
+- Notifications of Windows, macOS and Linux: while Elio is not in front, a bell, a notification from the running program, a line with a watched word or a finished task shows as a notification of the system under the tab's name. On Windows a click brings Elio forward at that tab. On Linux this takes `notify-send`. **Show a system notification for a bell, a finished task or a watched word while Elio is not in front** in Settings turns them off.
+- A command that ran for fifteen seconds or longer marks its tab when it ends, and says when it failed, in a shell that marks its commands.
+- **Show how the server is doing / stop** in the palette and in an SSH terminal's menu: the status line under the terminal in front shows the server's processor use, memory, disk and load, read every 5 seconds over the connection already open, with the load averages, the disk's sizes and the uptime in its tooltip. It is off until you turn it on, since reading the numbers runs a command on the server that you did not type.
+- **Cursor shape** (block, bar or underline) and **Blink the cursor** in Settings. A program that asks for a cursor of its own still gets it.
+- **Opacity of the terminal's background** in Settings, on a computer: below 100 percent, what is behind the window shows through the terminal's background. Text, pictures and the cursor stay solid.
+- A **terminal type** for each server (SSH, Mosh and Telnet), for systems that do not know `xterm-256color`.
+- A **character set** for each server (SSH, Telnet and serial ports), for old systems that do not speak UTF-8, such as ISO-8859-2, Windows-1251, KOI8-R, GBK, Big5 or Shift_JIS.
+- **Port forwards** in the palette and at the bottom of the sidebar: a list to start and stop the port forwards of your servers from, without a terminal open. A dropped connection is got back as a terminal's is, and closing Elio asks first while forwards run.
+- One-time codes at login. Elio puts a server's question for a verification code to you, or answers it by itself with a key you save with the server or an identity (**Key for one-time codes**). The key is kept in the vault next to the password, which is your choice for each server.
+- **Log in with Kerberos** on a server or a group, under Advanced: the ticket of your Windows domain, or the one from `kinit`, logs you in without a password.
+- **Certificate authorities** in the palette: paste an OpenSSH `@cert-authority` line, and servers with a host certificate signed by that authority are trusted without a question.
+- **Diagnose connection** shows the server's host key, and what its certificate comes to.
+- **Go back to an earlier state…** in the palette brings back servers, groups, snippets, identities, workspaces and saved passwords and keys as they were before a mistake, and with sync on, on all your devices. Elio keeps these states on the device, locked with the vault: up to thirty from the last day, and one for each day of the last month. **Forget the earlier states** removes them, and a box in Settings turns this off.
+- Desktops over VNC in a pane: a server of type **VNC**, or **Open VNC desktop…** on a server reached by SSH and on a Localtonet device. Elio asks before opening a server that wants no password.
+- **Open as another user...** in the menu of a server's file list works on files as root or another user through `sudo`, with uploads, downloads and the built-in editor.
+- The files of a server without SFTP can be worked on through its own shell commands. Elio offers it when SFTP cannot be opened.
+- **Xmodem and Ymodem** send and receive files with devices that know nothing newer, such as switches, routers and boot loaders: over SSH, Telnet and serial lines, in tmux windows, and in local shells on Linux and macOS. Start the other side first, then choose **Xmodem and Ymodem** in the terminal's right-click menu or in the palette.
+
+### Changed
+
+- Closing a window that has connections open, or a program running in a local shell, asks first, and so does quitting from the menu on a Mac. **Ask before closing a window that has connections open or programs running** in Settings turns the question off. A window with transfers running or unsaved changes in the editor now asks as well, as closing its tab always did.
+- A key file that an imported file of servers places on another computer (`\\computer\share\…`) is no longer taken over with the server. Opening such a server would have had Windows sign in to that computer.
+- The note shown under a terminal for a notification from the running program is one clean line now: line breaks and control characters in it become spaces, and a long one is cut at 120 characters.
+- A server that asks for a one-time code is no longer given the password in its place. A command run on many servers or by an AI tool says that the key for the codes is missing.
+
+### Fixed
+
+- A file of servers that is not UTF-8, as a spreadsheet's CSV often is, was imported with its accented letters lost. Such a file is now read in the code page of the Windows it is imported on, and as Latin-1 elsewhere.
+- On Linux without a keyring, Elio said only that a password would be forgotten. It now says what is missing and which package brings it, and the `.deb` recommends `libsecret-tools`.
+- The keyboard shortcuts did nothing while no tab was open, or while the search over the servers had the keyboard, the one for the command palette among them.
+- In a window that reaches the bottom of the screen, the name shown for a button at the bottom of the sidebar could lie over the button and take the click that was meant for it. It is above the button now.
+- A port forward on every address of the computer (`0.0.0.0`) kept the terminal from connecting. It now listens there.
+- Closing a terminal while it was still logging in could leave a connection to the server open.
+- An AI tool that was allowed to move files, and nothing else, could replace Elio's own settings and with them what it is allowed. Elio's data folder is refused now, for sending as well as for saving.
+- On Windows, a file whose name on the server has backslashes in it, saved by an AI tool into a folder, could end up outside that folder. The backslashes become underscores now, as they do in the file browser.
+- A terminal that reconnects by itself stops when the server turns down an identity's password, instead of sending it again and again.
+- **Give up** on a terminal that was reconnecting and waiting for approval in the browser no longer starts over.
+- A server whose host certificate had expired, was not valid yet, or was signed with a FIDO security key could not be connected to at all. Elio now asks about its host key.
+- About one in 512 servers with a certified Ed25519 host key could not be connected to.
+- While a private file was being uploaded, other users of the server could read what had arrived of it. An unfinished upload can now only be read by those who can read the finished file.
+- Files of the same name in one transfer, such as search results from several folders, or `Makefile` and `makefile` going to Windows, replaced each other, and the transfer counted as completed. All of them arrive now, the later ones as `index (1).html`.
+- A transfer that was paused or lost its connection while it was still looking for the files ended as completed without them. It now looks again.
+- A result of the search inside files, dragged from a server's list, was taken for the file of that path on this computer. Such results can no longer be dragged; **Show in its folder** leads to the file.
+- A file from a server could hide what it is behind characters in its name that turn the reading direction around, so that a program looked like a PDF. They are replaced in the name the file is saved under.
+- A file dragged from a server's list to this computer's side of another file pane was looked for on that other pane's server. It now comes from the server it was dragged from.
+- Opening the settings of an SSH server that listens on port 23 or 3389 changed its port.
+- In Arabic, Hebrew, Persian and Urdu, which read from right to left, a remote desktop and the QR code for another device were drawn as their mirror image.
+- In the same languages the file browser showed `/root` as `root/`, `.ssh` as `ssh.` and permissions with their last signs in front.
+- In the same languages the button that closes a terminal lay over the beginning of its first line.
+- The button that closes a terminal covered the one that closes its search bar, so that a click meant for the search closed the terminal.
+- A command that ended while it was still being sent input could make the server close the whole connection.
+- Saying no to Windows Hello when Elio started emptied the list of your Localtonet devices, and the names you had given them were lost. The list stays now, and is asked for again once the vault is open.
+- On Linux and macOS, saved passwords were put aside when the system's keyring had lost the key to them, and stayed gone when the key was there again. Elio takes them back now.
+- A server that was deleted on another device left its password behind in the vault of a device that does not sync passwords. The password goes with the server now.
+- An exported list of servers was complete only after the message that it had been saved was closed, and a full disk could cost the older file it was to replace.
+- A server that turned down a login cost the saved password: Elio deleted it. It stays saved now, and a new one takes its place once a login with it has worked.
+- An AI tool that tried again after a failed login had the same saved password sent each time, until the server locked the account. Elio now keeps a password that was turned down back for 15 minutes and tells the tool why.
+- Every other program on this computer could use the port that Elio opens for a Remote Desktop reached by SSH. Only Elio gets through it now, except with **Open with Windows Remote Desktop**, whose client connects by itself.
+- With two windows open and the first one closed, starting Elio again, opening a link or clicking the tray icon ended Elio, and with it every connection.
+- With several windows open, a link or a start from the command line was opened in each of them. It opens once now, in the window used last.
+- The question whether a ProxyCommand may run, and the one for Bitwarden's password, could be asked in a window that was closed already, and the connection then waited for good. The window used last asks now.
+- On Android, an emoji in a text of several lines pasted into a remote desktop arrived as two unreadable characters.
+- On Android, attaching a keyboard lost the open terminals.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

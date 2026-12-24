@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Elio.Core;
 
@@ -46,11 +47,14 @@ public sealed partial class WorkspaceView
         });
     }
 
+    // The side of the square in the corner that holds a pane's close button, and that of its search bar.
+    private const double CloseCorner = 52;
+
     /// <summary>
     /// Puts a close button in the pane's top corner. It shows while the pointer is over the pane, so that it is at
     /// hand with several panes open and out of the way of what the terminal prints the rest of the time.
     /// </summary>
-    private static void AddCloseButton(TerminalPane pane)
+    internal static void AddCloseButton(TerminalPane pane)
     {
         Button close = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconClose, ElioColors.Text, 14, 1.8), L.T("Close pane"), 26);
         close.Background = ElioColors.Elevated;
@@ -66,9 +70,23 @@ public sealed partial class WorkspaceView
         close.Tag = "pane-close";
         close.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 
-        pane.Container.Children.Add(close);
-        pane.Frame.PointerEntered += (_, _) => close.IsVisible = true;
+        pane.Overlay.Children.Add(close);
+        pane.Frame.PointerEntered += (_, _) => close.IsVisible = !pane.FindIsOpen;
         pane.Frame.PointerExited += (_, _) => close.IsVisible = false;
+
+        // The bar for searching has a close button of its own in the same corner. With this one on top of it, a click meant
+        // for the search would close the terminal, so this one is away while the bar is up. After that it waits until the
+        // pointer has left the corner: the second click of someone who clicks twice must not find it there.
+        pane.FindOpened += () => close.IsVisible = false;
+        pane.Frame.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
+        {
+            if (close.IsVisible || pane.FindIsOpen) return;
+
+            Point at = e.GetPosition(pane.Overlay);
+            Size size = pane.Overlay.Bounds.Size;
+            bool corner = at.X > size.Width - CloseCorner && at.Y < CloseCorner;
+            if (!corner && new Rect(size).Contains(at)) close.IsVisible = true;
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     /// <summary>With nothing open yet there is no pane to drop on, so the empty window takes the server as a new tab.</summary>

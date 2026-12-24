@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Elio.Connections;
 using Elio.Core;
@@ -61,9 +60,15 @@ internal static partial class Program
 
             // Set once the app is up: AppServices is not touched before Avalonia is, since some of what it holds needs it.
             AppServices.Links = LinkRegistration.ForThisPlatform();
+
+            // Windows is asked directly. A Mac and Linux each have a program that shows a notification.
+            if (OperatingSystem.IsWindows()) AppServices.ShowNotification = WindowsNotifications.Show;
+            else AppServices.ShowNotification = (_, notification) => ProgramNotifications.Show(notification);
+
+            // This window may be closed by then, with others still open.
             SingleInstance.Listen(later => Dispatcher.UIThread.Post(() =>
             {
-                ComeForward(window);
+                OpenViews.ComeForward();
                 AppServices.Launch(later);
             }));
 
@@ -74,7 +79,7 @@ internal static partial class Program
             if (AppServices.Settings.SummonKey is not { Length: > 0 } keys) return;
 
             // The window can be sent away, so there has to be another way back to it than the key.
-            AddTrayIcon(window);
+            AddTrayIcon();
             if (OperatingSystem.IsWindows()) SummonKey.Attach(window, keys, AppServices.Settings.SummonFromTop);
         };
 
@@ -87,13 +92,6 @@ internal static partial class Program
         RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
-    }
-
-    private static void ComeForward(Window window)
-    {
-        if (!window.IsVisible) window.Show();
-        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-        window.Activate();
     }
 
     /// <summary>
@@ -112,21 +110,17 @@ internal static partial class Program
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool AttachConsole(int processId);
 
-    private static void AddTrayIcon(Window window)
+    private static void AddTrayIcon()
     {
         if (Application.Current is not Application app) return;
 
         var show = new NativeMenuItem(L.T("Show or hide Elio"));
-        show.Click += (_, _) =>
-        {
-            if (window.IsVisible && window.IsActive) window.Hide();
-            else ComeForward(window);
-        };
+        show.Click += (_, _) => OpenViews.ShowOrHide();
         var quit = new NativeMenuItem(L.T("Quit"));
-        quit.Click += (_, _) => (app.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        quit.Click += (_, _) => App.Quit();
 
         var tray = new TrayIcon { Icon = AppIcon.Create(), ToolTipText = "Elio", Menu = new NativeMenu { Items = { show, quit } } };
-        tray.Clicked += (_, _) => ComeForward(window);
+        tray.Clicked += (_, _) => OpenViews.BringBack();
         TrayIcon.SetIcons(app, [tray]);
     }
 

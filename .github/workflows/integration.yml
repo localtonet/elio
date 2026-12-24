@@ -1,5 +1,6 @@
-# Runs the tests that need a real SSH server (SshdIntegrationTests) against OpenSSH in a container. The ordinary
-# test run in ci.yml skips them, because ELIO_TEST_SSHD is not set there.
+# Runs the tests that need a real SSH server against OpenSSH, in containers and in a Kerberos domain of its own, and those
+# that need a VNC server against TigerVNC. The ordinary test run in ci.yml skips them, because ELIO_TEST_SSHD and the
+# variables like it are not set there.
 name: Integration
 
 on:
@@ -38,6 +39,20 @@ jobs:
           USER_NAME: elio
           USER_PASSWORD: elio-integration-password
           PASSWORD_ACCESS: "true"
+          SUDO_ACCESS: "true"
+
+      # One more of the same for the tests of host certificates, which change the certificate it shows while they run.
+      certified:
+        image: lscr.io/linuxserver/openssh-server:latest
+        ports:
+          - 2223:2222
+        env:
+          PUID: "1000"
+          PGID: "1000"
+          TZ: Etc/UTC
+          USER_NAME: elio
+          USER_PASSWORD: elio-integration-password
+          PASSWORD_ACCESS: "true"
 
     steps:
       - uses: actions/checkout@v7
@@ -49,19 +64,64 @@ jobs:
       - name: Build the tests
         run: dotnet build tests/Elio.Tests -c Release
 
-      - name: Wait for sshd
+      # The image forwards no connections and shows no certificate until its settings say so. It writes those settings
+      # when it first starts, so they can be changed once it answers. The certificate named here need not be there yet:
+      # the tests make it.
+      - name: Set up the servers
         run: |
-          for attempt in $(seq 1 60); do
-            if ssh-keyscan -p 2222 -T 2 127.0.0.1 2>/dev/null | grep -q ssh-; then
-              echo "sshd is answering"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "sshd did not start" >&2
-          exit 1
+          wait_for() {
+            for attempt in $(seq 1 60); do
+              if ssh-keyscan -p "$1" -T 2 127.0.0.1 2>/dev/null | grep -q ssh-; then
+                echo "The server on port $1 is answering"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "The server on port $1 did not start" >&2
+            return 1
+          }
 
-      - name: Run the sshd tests
-        run: dotnet test tests/Elio.Tests -c Release --no-build --filter "FullyQualifiedName~SshdIntegrationTests" --logger "console;verbosity=normal"
+          wait_for 2222
+          wait_for 2223
+          for server in "$SSHD" "$CERTIFIED"; do
+            docker exec "$server" sed -i 's/^AllowTcpForwarding no/AllowTcpForwarding yes/' /config/sshd/sshd_config
+          done
+          docker exec "$CERTIFIED" sh -c "echo 'HostCertificate /config/ssh_host_keys/ssh_host_ed25519_key-cert.pub' >> /config/sshd/sshd_config"
+          docker restart "$SSHD" "$CERTIFIED"
+          wait_for 2222
+          wait_for 2223
+        env:
+          SSHD: ${{ job.services.sshd.id }}
+          CERTIFIED: ${{ job.services.certified.id }}
+
+      # Logging in with Kerberos takes a domain, a server that is in it, and a ticket of whoever runs the tests.
+      - name: Set up a Kerberos domain
+        run: |
+          sudo bash tests/kerberos-domain.sh
+          echo ticket-password | kinit kerbuser
+
+      # A desktop to look at over VNC: a server that wants a password, and a calculator on it, so that there is a picture.
+      - name: Start a VNC server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tigervnc-standalone-server tigervnc-tools x11-apps x11-xserver-utils > /dev/null
+          echo elio-vnc | vncpasswd -f > "$RUNNER_TEMP/vnc-password"
+          Xvnc :9 -rfbport 5909 -localhost -geometry 1024x768 -depth 24 -AlwaysShared -SecurityTypes VncAuth -PasswordFile "$RUNNER_TEMP/vnc-password" > "$RUNNER_TEMP/vnc.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            DISPLAY=:9 xset q > /dev/null 2>&1 && break
+            sleep 1
+          done
+          DISPLAY=:9 xsetroot -solid steelblue
+          DISPLAY=:9 xcalc > /dev/null 2>&1 &
+
+      # A test that is new in another class, and needs one of these servers, runs here only once its class is named.
+      - name: Run the tests that need a server
+        run: >-
+          dotnet test tests/Elio.Tests -c Release --no-build --logger "console;verbosity=normal" --filter
+          "FullyQualifiedName~Sshd|FullyQualifiedName~McpServerTests|FullyQualifiedName~ServerStatusTests|FullyQualifiedName~SshConnectionPoolTests|FullyQualifiedName~VncServerTests"
         env:
           ELIO_TEST_SSHD: 127.0.0.1:2222:elio:elio-integration-password
+          ELIO_TEST_SSHD_FORWARDING: "1"
+          ELIO_TEST_SSHD_CA: 127.0.0.1:2223:elio:elio-integration-password
+          ELIO_TEST_KERBEROS: server.elio.test:2297:kerbuser
+          ELIO_TEST_VNC: 127.0.0.1:5909:elio-vnc

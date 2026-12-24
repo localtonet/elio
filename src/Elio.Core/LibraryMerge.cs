@@ -34,7 +34,8 @@ public static class LibraryMerge
             HostGroup? same = library.Groups.FirstOrDefault(g => g.Name == group.Name && g.ParentId == parent && !LendsSecret(g));
             if (same is null)
             {
-                same = new HostGroup { Name = group.Name, ParentId = parent, Collapsed = group.Collapsed, ModifiedUtc = DateTime.UtcNow };
+                same = new HostGroup { Name = group.Name, ParentId = parent, Collapsed = group.Collapsed };
+                same.Changed(DateTime.UtcNow);
                 library.Groups.Add(same);
                 newGroups.Add((same, group));
             }
@@ -90,6 +91,7 @@ public static class LibraryMerge
             group.User = inFile.User;
             group.Port = inFile.Port;
             group.UseAgent = inFile.UseAgent;
+            group.UseKerberos = inFile.UseKerberos;
             group.UseMosh = inFile.UseMosh;
             group.Proxy = inFile.Proxy;
 
@@ -123,7 +125,7 @@ public static class LibraryMerge
             // The same goes for the identity it names: an id from outside could only be a guess at one saved here.
             // A file's own identities are given back, under new ids, by the caller that read them.
             host.IdentityId = null;
-            host.ModifiedUtc = DateTime.UtcNow;
+            host.Changed(DateTime.UtcNow);
             library.Hosts.Add(host);
             fresh.Add(host);
         }

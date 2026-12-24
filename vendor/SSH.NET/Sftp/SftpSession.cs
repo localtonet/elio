@@ -413,7 +413,7 @@ namespace Renci.SshNet.Sftp
         }
 
         /// <inheritdoc/>
-        public Task<byte[]> RequestOpenAsync(string path, Flags flags, CancellationToken cancellationToken)
+        public Task<byte[]> RequestOpenAsync(string path, Flags flags, CancellationToken cancellationToken, uint? permissions = null)
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -428,7 +428,11 @@ namespace Renci.SshNet.Sftp
                                                 _encoding,
                                                 flags,
                                                 response => tcs.TrySetResult(response.Handle),
-                                                response => tcs.TrySetException(GetSftpException(response, path))));
+                                                response => tcs.TrySetException(GetSftpException(response, path)))
+            {
+                // Elio: the permissions a file is created with. See README.md in the library folder.
+                Permissions = permissions,
+            });
 
             return WaitOnHandleAsync(tcs, OperationTimeout, cancellationToken);
         }

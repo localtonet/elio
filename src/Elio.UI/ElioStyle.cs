@@ -78,6 +78,7 @@ internal static class ElioStyle
     public const string IconLines = "M2.5,4 H13.5 M2.5,8 H13.5 M2.5,12 H9";
     public const string IconSubfolders = "M1.5,2.5 H5 L6,3.7 H9.5 V6.5 H1.5 Z M3.5,6.5 V11.5 H6 M6,9 H9 L9.8,10 H14.5 V13.5 H6 Z";
     public const string IconEye = "M1.5,8 C3,5 5.5,3.5 8,3.5 C10.5,3.5 13,5 14.5,8 C13,11 10.5,12.5 8,12.5 C5.5,12.5 3,11 1.5,8 Z M8,6 A2,2 0 1 1 8,10 A2,2 0 1 1 8,6";
+    public const string IconTunnel = "M2.5,5.5 H13.5 M10.8,3 L13.3,5.5 L10.8,8 M13.5,10.5 H2.5 M5.2,8 L2.7,10.5 L5.2,13";
 
     // The colors of macOS, in the order its own apps hand them out.
     private static readonly uint[] AvatarColors = ElioColors.Light
@@ -305,7 +306,9 @@ internal static class ElioStyle
                 new Path { Data = Geometry.Parse("M33.5,40 H52.5 A1,1 0 0 1 53.5,41 V43 A1,1 0 0 1 52.5,44 H33.5 A1,1 0 0 1 32.5,43 V41 A1,1 0 0 1 33.5,40 Z"), Fill = ink },
             },
         };
-        return new Viewbox { Width = size, Height = size, Child = drawing };
+
+        // The mark is the same in every language, those that read from right to left included.
+        return new Viewbox { Width = size, Height = size, Child = drawing, FlowDirection = FlowDirection.LeftToRight };
     }
 
     /// <summary>A text box for searching: a magnifier in front of the text.</summary>

@@ -140,6 +140,10 @@ internal static unsafe partial class Ghostty
     public const int TerminalOptColorPalette = 15;
     public const int TerminalOptSelection = 22;
 
+    // The cursor a terminal has until a program asks for another, and goes back to when the program lets go of
+    // its own. A GhosttyCursorStyle, whose values are those of CursorShape.
+    public const int TerminalOptDefaultCursorStyle = 23;
+
     public const int TerminalDataActiveScreen = 6;
     public const int TerminalDataScrollbar = 9;
     public const int TerminalDataPwd = 13;

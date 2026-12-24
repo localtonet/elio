@@ -328,6 +328,111 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Assert.Contains("No password is saved for Web", text, StringComparison.Ordinal);
     }
 
+    // A port on this computer that nothing listens on: a connection to it is refused at once, and nothing leaves the machine.
+    private static int ClosedPort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    // A server with a saved password, in a vault that is then put behind a password of its own.
+    private static Vault VaultBehindAPassword(HostEntry host)
+    {
+        var vault = new Vault();
+        vault.Set(host.Id, "the-saved-password");
+        vault.SetPassword("a password for the vault");
+        return vault;
+    }
+
+    [Fact]
+    public async Task RunCommand_WhileTheVaultWaitsForItsPassword_SaysThat_AndNotThatNoPasswordIsSaved()
+    {
+        VaultPassword.CostOverride = (64, 1, 1);
+        try
+        {
+            AllowCommands();
+            HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpCommands) = ("127.0.0.1", ClosedPort(), true));
+            VaultBehindAPassword(host);
+
+            // `elio --mcp` has no window, so nobody can be asked for the vault's password.
+            var (text, failed) = await CallToolAsync("run_command", new { server = "Web", command = "uptime" });
+
+            Assert.True(failed);
+            Assert.Contains("vault is locked with a password", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("No password is saved", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("the-saved-password", text, StringComparison.Ordinal);
+            Assert.False(File.Exists(LogFile));
+        }
+        finally
+        {
+            VaultPassword.CostOverride = null;
+        }
+    }
+
+    [Fact]
+    public async Task RunCommand_InsideTheApp_UsesTheVaultTheWindowOpened_AndStaysOutWhileItIsShut()
+    {
+        VaultPassword.CostOverride = (64, 1, 1);
+        try
+        {
+            AllowCommands();
+            HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpCommands) = ("127.0.0.1", ClosedPort(), true));
+            VaultBehindAPassword(host);
+
+            // The app's own vault, as it is at the next start: shut until the password is typed in the window.
+            var inApp = new Vault();
+            McpServer.AppVault = () => inApp;
+
+            var (text, failed) = await CallToolAsync("run_command", new { server = "Web", command = "uptime" });
+            Assert.True(failed);
+            Assert.Contains("vault is locked with a password", text, StringComparison.Ordinal);
+
+            Assert.True(inApp.UnlockWithPassword("a password for the vault"));
+            (text, failed) = await CallToolAsync("run_command", new { server = "Web", command = "uptime" });
+
+            // Past the vault now: what stops it is that this server was never connected to, so its key is not trusted.
+            Assert.True(failed);
+            Assert.DoesNotContain("vault is locked", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("No password is saved", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("the-saved-password", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            McpServer.AppVault = null;
+            VaultPassword.CostOverride = null;
+        }
+    }
+
+    [Fact]
+    public async Task RunCommand_AVaultWithoutAPassword_IsReadFromItsFiles_WhateverTheAppHolds()
+    {
+        AllowCommands();
+        HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpCommands) = ("127.0.0.1", ClosedPort(), true));
+
+        // A vault the app holds that knows nothing of this server: it must not stand in for the files.
+        var inApp = new Vault();
+        McpServer.AppVault = () => inApp;
+        try
+        {
+            var (text, failed) = await CallToolAsync("run_command", new { server = "Web", command = "uptime" });
+            Assert.True(failed);
+            Assert.Contains("No password is saved for Web", text, StringComparison.Ordinal);
+
+            new Vault().Set(host.Id, "the-saved-password");
+            (text, failed) = await CallToolAsync("run_command", new { server = "Web", command = "uptime" });
+
+            Assert.True(failed);
+            Assert.DoesNotContain("No password is saved", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            McpServer.AppVault = null;
+        }
+    }
+
     [Fact]
     public async Task RunCommand_JumpHostsThatLeadInACircle_AreRefused()
     {
@@ -396,7 +501,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         AllowCommands(commandsAllowed);
         SaveHost("Web", h => (h.AllowMcpCommands, h.AllowMcpFiles) = (true, true));
 
-        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(LocalFiles, "a.txt"), remote_path = "/tmp/a.txt" });
 
         Assert.True(failed);
         Assert.Contains("Moving files is turned off", text, StringComparison.Ordinal);
@@ -412,7 +517,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         AllowCommands();
         SaveHost("Web", h => h.AllowMcpCommands = true);
 
-        var (text, failed) = await CallToolAsync(tool, new { server = "web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+        var (text, failed) = await CallToolAsync(tool, new { server = "web", local_path = Path.Combine(LocalFiles, "a.txt"), remote_path = "/tmp/a.txt" });
 
         Assert.True(failed);
         Assert.Contains("not allowed to move files to or from Web", text, StringComparison.Ordinal);
@@ -454,7 +559,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         AllowCommands(false);
         SaveHost("Web", h => h.AllowMcpFiles = true);
 
-        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(LocalFiles, "a.txt"), remote_path = "/tmp/a.txt" });
 
         // It got past every door and stopped at the first thing it needs: a saved login.
         Assert.True(failed);
@@ -495,7 +600,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         AllowFiles();
         SaveHost("Web", h => h.AllowMcpFiles = true);
 
-        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = Path.Combine(LocalFiles, "a.txt"), remote_path = "/tmp/a.txt" });
 
         Assert.True(failed);
         Assert.Contains("No password is saved for Web", text, StringComparison.Ordinal);
@@ -509,7 +614,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         AllowFiles();
         Stores.Localtonet().Save(new LocaltonetCache { Devices = [new HostEntry { Name = "Laptop", Kind = HostKind.Ssh, Address = "my-laptop", Localtonet = true, AllowMcpFiles = true }] });
 
-        var (text, failed) = await CallToolAsync(tool, new { server = "Laptop", local_path = Path.Combine(DataDirectory, "a.txt"), remote_path = "/tmp/a.txt" });
+        var (text, failed) = await CallToolAsync(tool, new { server = "Laptop", local_path = Path.Combine(LocalFiles, "a.txt"), remote_path = "/tmp/a.txt" });
 
         Assert.True(failed);
         Assert.Contains("No access key is saved for Laptop", text, StringComparison.Ordinal);
@@ -546,6 +651,26 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         Assert.Equal(["Web", "failed", "download /etc/hosts -> hosts"], fields[1..]);
     }
 
+    // What the switches and boxes say is in that folder. Allowed to move files, a tool could otherwise allow itself the rest.
+    [Theory]
+    [InlineData("upload_file", "settings.json")]
+    [InlineData("download_file", "settings.json")]
+    [InlineData("download_file", "plugins/theirs/plugin.json")]
+    public async Task MovingFiles_InElioOwnFolder_IsRefusedAndRecorded(string tool, string file)
+    {
+        AllowFiles();
+        HostEntry host = SaveHost("Web", h => h.AllowMcpFiles = true);
+        new Vault().Set(host.Id, "password");
+        string path = Path.Combine(DataDirectory, file);
+
+        var (text, failed) = await CallToolAsync(tool, new { server = "Web", local_path = path, remote_path = "/tmp/settings.json", overwrite = true });
+
+        Assert.True(failed);
+        Assert.Equal($"Elio's own data folder cannot be used: {path}", text);
+        Assert.Equal("failed", Assert.Single(File.ReadAllLines(LogFile)).Split('\t')[2]);
+        Assert.False(Stores.Settings().Load().McpRunCommands);
+    }
+
     [Fact]
     public async Task Upload_ThatGetsAsFarAsConnecting_IsRecordedOnOneLineAndTheWindowIsTold()
     {
@@ -558,7 +683,7 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         AllowFiles();
         HostEntry host = SaveHost("Web", h => (h.Address, h.Port, h.AllowMcpFiles) = ("127.0.0.1", port, true));
         new Vault().Set(host.Id, "password");
-        string local = Path.Combine(DataDirectory, "notes.txt");
+        string local = Path.Combine(LocalFiles, "notes.txt");
         File.WriteAllText(local, "hello");
 
         var (text, failed) = await CallToolAsync("upload_file", new { server = "Web", local_path = local, remote_path = "/tmp/line\nbreak.txt" });
@@ -607,8 +732,8 @@ public sealed class McpServerTests : TempDataDirectoryTest, IDisposable
         new Vault().Set(host.Id, target.Password);
 
         string name = "elio-mcp-" + Guid.NewGuid().ToString("N") + ".bin";
-        string local = Path.Combine(DataDirectory, "outgoing.bin");
-        string back = Path.Combine(DataDirectory, "incoming", "back.bin");
+        string local = Path.Combine(LocalFiles, "outgoing.bin");
+        string back = Path.Combine(LocalFiles, "incoming", "back.bin");
         File.WriteAllBytes(local, RandomNumberGenerator.GetBytes(1_500_000));
         try
         {

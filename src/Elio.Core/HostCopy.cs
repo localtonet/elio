@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Elio.Core;
 
-/// <summary>Copies of server entries, for opening a server in another way without changing the saved one.</summary>
+/// <summary>Copies of server entries and groups, for using one in another way without changing the saved one.</summary>
 public static class HostCopy
 {
     /// <summary>
@@ -13,4 +13,9 @@ public static class HostCopy
     public static HostEntry Of(HostEntry host) =>
         JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(host, CoreJsonContext.Default.HostEntry), CoreJsonContext.Default.HostEntry)
         ?? throw new InvalidOperationException("A server could not be copied.");
+
+    /// <summary>The same for a group.</summary>
+    public static HostGroup Of(HostGroup group) =>
+        JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(group, CoreJsonContext.Default.HostGroup), CoreJsonContext.Default.HostGroup)
+        ?? throw new InvalidOperationException("A group could not be copied.");
 }

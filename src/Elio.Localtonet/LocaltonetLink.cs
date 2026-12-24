@@ -34,7 +34,9 @@ public sealed class LocaltonetLink : IAsyncDisposable
     {
         _listener = listener;
         _pinnedFingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(Convert.FromBase64String(session.HostKeyBlob))).TrimEnd('=');
-        Endpoint = new SshEndpoint(IPAddress.Loopback.ToString(), ((IPEndPoint)listener.LocalEndpoint).Port, DeviceUser, session.Ticket);
+        // The device is held to the one key Localtonet recorded for it, and the address is a port of this computer's
+        // own that says nothing of which device it is. So no certificate may open this connection in the key's place.
+        Endpoint = new SshEndpoint(IPAddress.Loopback.ToString(), ((IPEndPoint)listener.LocalEndpoint).Port, DeviceUser, session.Ticket) { KeyIsPinned = true };
     }
 
     /// <summary>What to hand the SSH connection.</summary>

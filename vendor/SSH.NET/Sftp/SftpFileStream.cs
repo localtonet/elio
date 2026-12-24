@@ -202,9 +202,10 @@ namespace Renci.SshNet.Sftp
             FileAccess access,
             int bufferSize,
             CancellationToken cancellationToken,
-            bool isDownloadFile = false)
+            bool isDownloadFile = false,
+            uint? permissions = null)
         {
-            return Open(session, path, mode, access, bufferSize, isDownloadFile, isAsync: true, cancellationToken);
+            return Open(session, path, mode, access, bufferSize, isDownloadFile, isAsync: true, cancellationToken, permissions);
         }
 
         private static async Task<SftpFileStream> Open(
@@ -215,9 +216,13 @@ namespace Renci.SshNet.Sftp
             int bufferSize,
             bool isDownloadFile,
             bool isAsync,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            uint? permissions = null)
         {
             Debug.Assert(isAsync || cancellationToken == default);
+
+            // Elio: only the asynchronous request carries the permissions a file is created with.
+            Debug.Assert(isAsync || permissions is null);
 
             ArgumentNullException.ThrowIfNull(path);
 
@@ -281,7 +286,7 @@ namespace Renci.SshNet.Sftp
 
             if (isAsync)
             {
-                handle = await session.RequestOpenAsync(path, flags, cancellationToken).ConfigureAwait(false);
+                handle = await session.RequestOpenAsync(path, flags, cancellationToken, permissions).ConfigureAwait(false);
             }
             else
             {

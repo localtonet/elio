@@ -21,7 +21,7 @@ public sealed partial class WorkspaceView
     /// </summary>
     private static ITerminalTransport Shareable(TerminalPane pane, ITerminalTransport transport, int columns, int rows)
     {
-        var shared = new SharedTransport(transport, columns, rows);
+        var shared = new SharedTransport(transport, columns, rows, charset: pane.View.Charset);
         pane.Shared = shared;
         shared.Share.ViewersChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateBar(pane));
         return shared;
@@ -272,7 +272,9 @@ public sealed partial class WorkspaceView
         {
             // Drawn at the screen's own sharpness, so it is not blurry on a dense display.
             picture = new RenderTargetBitmap(size, new Vector(96 * scale, 96 * scale));
-            picture.Render(pane.View);
+
+            // A picture of a terminal has its whole background, also where the window lets the desktop show through.
+            Elio.UI.Terminal.SeeThrough.Solid(() => picture.Render(pane.View));
 
             string pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
             string folder = Path.Combine(pictures.Length > 0 ? pictures : ElioPaths.DownloadDirectory, "Elio");

@@ -18,7 +18,12 @@ using MouseButton = Elio.Terminal.MouseButton;
 namespace Elio.UI.Terminal;
 
 /// <summary>How a terminal looks and reacts.</summary>
-public sealed record TerminalAppearance(double FontSize, bool Ligatures, TerminalTheme Theme, bool CopyOnSelect, bool RightClickPaste, IReadOnlyList<(Regex Pattern, uint Color)> Highlights)
+/// <param name="FontFamily">A font installed on this computer, by name. Null is the one that comes with Elio.</param>
+/// <param name="ScrollbackLines">How many lines of output a terminal opened from now on keeps to scroll back through.</param>
+/// <param name="CursorShape">The cursor's shape while the program in the terminal has not asked for one of its own.</param>
+/// <param name="CursorBlink">Whether that cursor blinks.</param>
+/// <param name="BackgroundOpacity">How much of the terminal's own background is painted, from 0.3 to 1. Below 1, what is behind the window shows through it, where the window can do that.</param>
+public sealed record TerminalAppearance(double FontSize, bool Ligatures, TerminalTheme Theme, bool CopyOnSelect, bool RightClickPaste, IReadOnlyList<(Regex Pattern, uint Color)> Highlights, string? FontFamily = null, int ScrollbackLines = AppSettings.DefaultScrollbackLines, TerminalCursor CursorShape = TerminalCursor.Block, bool CursorBlink = false, double BackgroundOpacity = 1)
 {
     public static TerminalAppearance Default { get; } = new(14, true, TerminalTheme.Default, false, false, []);
 }
@@ -95,6 +100,7 @@ public sealed class TerminalView : Control
         {
             _appearance = value;
             _session?.SetTheme(value.Theme);
+            _session?.SetCursorDefaults(value.CursorShape, value.CursorBlink);
             if (TopLevel.GetTopLevel(this) is not null) CreateRenderer();
             ApplySize();
             InvalidateVisual();
@@ -122,6 +128,12 @@ public sealed class TerminalView : Control
 
     /// <summary>Answers Zmodem transfers started from the server.</summary>
     public IZmodemHost? ZmodemHost { get; set; }
+
+    /// <summary>
+    /// The character set the server speaks when that is not UTF-8, by name. Null is UTF-8. Each connection takes
+    /// what is here when it is made; see <see cref="TerminalSession.Charset"/>.
+    /// </summary>
+    public string? Charset { get; set; }
 
     /// <summary>Ctrl and Alt as pressed on the on-screen key row, waiting to apply to the next key.</summary>
     public TerminalMods StickyMods
@@ -551,6 +563,7 @@ public sealed class TerminalView : Control
         DragDrop.SetAllowDrop(this, true);
         DragDrop.AddDragOverHandler(this, (_, e) => e.DragEffects = _session is not null && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None);
         DragDrop.AddDropHandler(this, OnFilesDropped);
+        SeeThrough.Follow(this, MatchBackgroundToWindow);
 
         // What makes a phone bring its keyboard up when the terminal is tapped.
         if (AppServices.MobileLayout)
@@ -631,7 +644,7 @@ public sealed class TerminalView : Control
         try
         {
             ITerminalTransport transport = await connector(size.Columns, size.Rows, CancellationToken.None);
-            var session = new TerminalSession(transport, size.Columns, size.Rows, _appearance.Theme);
+            var session = new TerminalSession(transport, size.Columns, size.Rows, _appearance.Theme, Math.Clamp(_appearance.ScrollbackLines, AppSettings.MinScrollbackLines, AppSettings.MaxScrollbackLines));
             session.Changed += () => Dispatcher.UIThread.Post(InvalidateVisual, DispatcherPriority.Render);
             session.Ended += () => Dispatcher.UIThread.Post(() =>
             {
@@ -639,6 +652,8 @@ public sealed class TerminalView : Control
                 if (_session == session) SessionEnded?.Invoke();
             });
             session.ZmodemHost = ZmodemHost;
+            session.Charset = Charset;
+            session.SetCursorDefaults(_appearance.CursorShape, _appearance.CursorBlink);
             _session = session;
             _typed.Reset();
             session.Start();
@@ -674,7 +689,20 @@ public sealed class TerminalView : Control
     private void CreateRenderer()
     {
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
-        _renderer = new TerminalRenderer(TerminalFonts.For(scale, _appearance.FontSize), _appearance.Ligatures, _appearance.Highlights, _appearance.Theme.SelectionBackground);
+        _renderer = new TerminalRenderer(TerminalFonts.For(scale, _appearance.FontSize, _appearance.FontFamily), _appearance.Ligatures, _appearance.Highlights, _appearance.Theme.SelectionBackground);
+        _renderer.BackgroundAlpha = (float)SeeThrough.AlphaFor(this, _appearance.BackgroundOpacity);
+    }
+
+    // Only some windows can show what is behind them, and a window can stop being one of them while it is open.
+    private void MatchBackgroundToWindow()
+    {
+        if (_renderer is null) return;
+
+        float alpha = (float)SeeThrough.AlphaFor(this, _appearance.BackgroundOpacity);
+        if (alpha == _renderer.BackgroundAlpha) return;
+
+        _renderer.BackgroundAlpha = alpha;
+        InvalidateVisual();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+
 namespace Elio.Core;
 
 // What the window needs from a Remote Desktop session, with nothing about who provides it. A build that carries the
@@ -5,6 +7,9 @@ namespace Elio.Core;
 
 public sealed record RdpTarget(string Host, int Port, string User, string Password, int Width, int Height)
 {
+    /// <summary>Connects to the server in place of <see cref="Host"/> and <see cref="Port"/> alone, as a way through SSH wants it.</summary>
+    public Func<TcpClient, CancellationToken, Task>? Connect { get; init; }
+
     /// <summary>Share this computer's clipboard with the desktop. When set, connect on the UI thread.</summary>
     public bool Clipboard { get; init; }
 
@@ -82,6 +87,12 @@ public interface IRdpSession : IAsyncDisposable
 
     /// <summary>A key by its place on the keyboard: a set 1 scancode, with 0xE000 added for an extended one.</summary>
     void Key(int scancode, bool pressed);
+
+    /// <summary>
+    /// The same, with what the key types here, for a protocol that knows keys by that. Empty is a key that types nothing
+    /// at the moment, and null one where that is not known. Only a press has a use for it.
+    /// </summary>
+    void Key(int scancode, string? symbol, bool pressed) => Key(scancode, pressed);
 
     /// <summary>Text as such, for a keyboard that has characters and no keys, like a phone's.</summary>
     void Text(string text);

@@ -157,7 +157,9 @@ namespace Renci.SshNet
             var ip = IPAddress.Any;
             if (!string.IsNullOrEmpty(BoundHost))
             {
-                ip = Dns.GetHostAddresses(BoundHost)[0];
+                // Elio: an address is taken as it is written, and only a name is looked up. The lookup refuses 0.0.0.0
+                // and ::, which is where a forward that listens on every address of the computer is bound.
+                ip = IPAddress.TryParse(BoundHost, out var written) ? written : Dns.GetHostAddresses(BoundHost)[0];
             }
 
             var ep = new IPEndPoint(ip, (int)BoundPort);

@@ -20,6 +20,9 @@ public sealed class SyncCoordinator
     private bool _applying;
     private bool _running;
     private bool _again;
+
+    // Whether this run has already gone round once more to send this device's settings.
+    private bool _sentSettings;
     private (string Proof, DateTime Until, Uri Server)? _proof;
 
     public SyncCoordinator() => _settle.Tick += (_, _) =>
@@ -136,6 +139,7 @@ public sealed class SyncCoordinator
         }
 
         _running = true;
+        _sentSettings = false;
         try
         {
             do
@@ -167,6 +171,120 @@ public sealed class SyncCoordinator
         Report(string.Empty);
     }
 
+    /// <summary>
+    /// What this device holds, in the form it is synced and backed up in: a copy that shares nothing with the live
+    /// library. Called on the UI thread, where the library changes.
+    /// </summary>
+    /// <param name="withSecrets">Whether the vault's passwords and keys are in it.</param>
+    internal static SyncDocument Snapshot(bool withSecrets)
+    {
+        HostLibrary library = AppServices.Library;
+        var document = new SyncDocument
+        {
+            Hosts = library.Hosts,
+            Groups = library.Groups,
+            Snippets = library.Snippets,
+            Identities = library.Identities,
+            Deleted = library.Deleted,
+            KnownHosts = AppServices.KnownHosts.Entries.ToDictionary(p => p.Key, p => p.Value),
+            Workspaces = AppServices.Workspaces.Workspaces,
+            WorkspacesDeleted = AppServices.Workspaces.Deleted,
+        };
+
+        if (withSecrets)
+        {
+            document.Secrets = AppServices.Vault.Entries.ToDictionary(p => p.Key, p => p.Value);
+            document.SecretsDeleted = AppServices.Vault.Deleted.ToDictionary(p => p.Key, p => p.Value);
+        }
+
+        // Copied before anything else can touch it.
+        return document.Clone();
+    }
+
+    /// <summary>
+    /// Makes this device hold what a merge came to, whether the other side of the merge was the sync server or a
+    /// backup file, or an earlier state of this device it goes back to. Called on the UI thread.
+    /// </summary>
+    /// <param name="withSecrets">Whether the merge covered the vault. Without that, the vault is left as it is.</param>
+    internal void Put(SyncDocument merged, bool withSecrets)
+    {
+        // What was changed here a moment ago is kept as it is, before something from elsewhere comes on top of it.
+        AppServices.EarlierStates.KeepWhatWaits();
+
+        _applying = true;
+        try
+        {
+            HostLibrary library = AppServices.Library;
+            library.Hosts.Clear();
+            library.Hosts.AddRange(merged.Hosts);
+            library.Groups.Clear();
+            library.Groups.AddRange(merged.Groups);
+            library.Snippets.Clear();
+            library.Snippets.AddRange(merged.Snippets);
+            library.Identities.Clear();
+            library.Identities.AddRange(merged.Identities);
+            library.Deleted = merged.Deleted;
+            AppServices.SaveLibrary();
+
+            // Nothing about workspaces in what came back means nobody has synced any yet; the ones here stay.
+            if (merged.Workspaces is not null)
+            {
+                AppServices.Workspaces.Workspaces.Clear();
+                AppServices.Workspaces.Workspaces.AddRange(merged.Workspaces);
+                AppServices.Workspaces.Deleted = merged.WorkspacesDeleted ?? [];
+                AppServices.SaveWorkspaces();
+            }
+
+            AppServices.KnownHosts.Merge(merged.KnownHosts);
+            if (withSecrets) AppServices.Vault.Replace(merged.Secrets, merged.SecretsDeleted);
+        }
+        finally
+        {
+            _applying = false;
+        }
+
+        // Deleting a server takes its password with it, on every device. One that could not see into its vault while it
+        // deleted the server, or does not sync its passwords, sends only the first half of that.
+        AppServices.ForgetSecretsOfDeleted();
+    }
+
+    /// <summary>
+    /// Makes this device take the settings a sync came to, where the user has them follow. Called on the UI thread.
+    /// </summary>
+    private void PutSettings(Dictionary<string, SyncedSetting>? merged)
+    {
+        var (changed, hasNews) = AppServices.FollowedSettings.Apply(merged, DateTime.UtcNow);
+        if (changed)
+        {
+            // Saving tells every terminal to take its look again, and must not be taken for a change made here.
+            _applying = true;
+            try
+            {
+                AppServices.SaveSettings();
+            }
+            finally
+            {
+                _applying = false;
+            }
+        }
+
+        // What this device has and the merged copy lacks goes out in another round, and in one only: a round that
+        // asked for the next every time would never let the sync end.
+        if (hasNews && !_sentSettings)
+        {
+            _sentSettings = true;
+            _again = true;
+        }
+    }
+
+    /// <summary>What this device holds as a sync sees it: the library, and the settings where they follow the user.</summary>
+    private static SyncDocument SnapshotForSync()
+    {
+        SyncDocument document = Snapshot(AppServices.Settings.SyncSecrets);
+        document.Settings = AppServices.FollowedSettings.Capture();
+        return document;
+    }
+
     /// <summary>Reads and writes the app's own state for the engine.</summary>
     private sealed class AppLocal(SyncCoordinator owner) : ISyncLocal
     {
@@ -175,80 +293,25 @@ public sealed class SyncCoordinator
 
         public SyncDocument Capture() => Dispatcher.UIThread.Invoke(() =>
         {
-            SyncDocument document = Snapshot();
+            SyncDocument document = SnapshotForSync();
             _captured = document.ToBytes();
             return document;
         });
-
-        // Called on the UI thread, where the library changes.
-        private static SyncDocument Snapshot()
-        {
-            HostLibrary library = AppServices.Library;
-            var document = new SyncDocument
-            {
-                Hosts = library.Hosts,
-                Groups = library.Groups,
-                Snippets = library.Snippets,
-                Identities = library.Identities,
-                Deleted = library.Deleted,
-                KnownHosts = AppServices.KnownHosts.Entries.ToDictionary(p => p.Key, p => p.Value),
-                Workspaces = AppServices.Workspaces.Workspaces,
-                WorkspacesDeleted = AppServices.Workspaces.Deleted,
-            };
-
-            if (AppServices.Settings.SyncSecrets)
-            {
-                document.Secrets = AppServices.Vault.Entries.ToDictionary(p => p.Key, p => p.Value);
-                document.SecretsDeleted = AppServices.Vault.Deleted.ToDictionary(p => p.Key, p => p.Value);
-            }
-
-            // Copied before anything else can touch it.
-            return document.Clone();
-        }
 
         public void Apply(SyncDocument merged) => Dispatcher.UIThread.Invoke(() =>
         {
             // The library may have changed here while the server was asked, a server added or edited. What was merged
             // from the copy taken before would replace that change and lose it, so it is merged in once more, the same
             // way, and the next round takes it to the server.
-            SyncDocument now = Snapshot();
+            SyncDocument now = SnapshotForSync();
             if (_captured is null || !now.ToBytes().AsSpan().SequenceEqual(_captured))
             {
                 merged = SyncMerge.Merge(now, merged, DateTime.UtcNow);
                 owner._again = true;
             }
 
-            owner._applying = true;
-            try
-            {
-                HostLibrary library = AppServices.Library;
-                library.Hosts.Clear();
-                library.Hosts.AddRange(merged.Hosts);
-                library.Groups.Clear();
-                library.Groups.AddRange(merged.Groups);
-                library.Snippets.Clear();
-                library.Snippets.AddRange(merged.Snippets);
-                library.Identities.Clear();
-                library.Identities.AddRange(merged.Identities);
-                library.Deleted = merged.Deleted;
-                AppServices.SaveLibrary();
-
-                // Nothing about workspaces in what came back means nobody has synced any yet; the ones here stay.
-                if (merged.Workspaces is not null)
-                {
-                    AppServices.Workspaces.Workspaces.Clear();
-                    AppServices.Workspaces.Workspaces.AddRange(merged.Workspaces);
-                    AppServices.Workspaces.Deleted = merged.WorkspacesDeleted ?? [];
-                    AppServices.SaveWorkspaces();
-                }
-
-                AppServices.KnownHosts.Merge(merged.KnownHosts);
-                if (AppServices.Settings.SyncSecrets) AppServices.Vault.Replace(merged.Secrets, merged.SecretsDeleted);
-            }
-            finally
-            {
-                owner._applying = false;
-            }
+            owner.Put(merged, AppServices.Settings.SyncSecrets);
+            owner.PutSettings(merged.Settings);
         });
 
         public byte[]? LoadDataKey() => AppServices.Vault.GetLocal(DataKeyName) is { } text ? Convert.FromBase64String(text) : null;

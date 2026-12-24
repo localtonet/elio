@@ -12,6 +12,9 @@ namespace Elio.Connections;
 public sealed record FileTransferResult(long Bytes, string Path, TimeSpan Duration, string? Failure)
 {
     public bool Succeeded => Failure is null;
+
+    /// <summary>The login that was turned down on the way to the server, where that is the failure.</summary>
+    public LoginRefusedException? Refused { get; init; }
 }
 
 /// <summary>
@@ -56,13 +59,13 @@ public static class SftpFileTransfer
             await connection.UploadFileAsync(localPath, target, cancellation).ConfigureAwait(false);
             return new FileTransferResult(size, target, clock.Elapsed, null);
         }
-        catch (HostKeyRejectedException)
+        catch (HostKeyRejectedException rejected)
         {
-            return Failed(L.T("The host key is not known. Connect once first."));
+            return Failed(rejected.NotKnownMessage);
         }
         catch (Exception ex) when (IsFailureToReport(ex))
         {
-            return Failed(ErrorText.Of(ex));
+            return Failed(ErrorText.Of(ex)) with { Refused = ex as LoginRefusedException };
         }
     }
 
@@ -90,7 +93,11 @@ public static class SftpFileTransfer
 
             string target = localPath;
             if (Directory.Exists(target) || target.EndsWith(Path.DirectorySeparatorChar) || target.EndsWith(Path.AltDirectorySeparatorChar))
-                target = Path.Combine(target, RemotePath.NameOf(source));
+            {
+                // The server's own name for the file, in which a backslash is an ordinary character. Here it could lead out
+                // of the folder that was named.
+                target = Path.Combine(target, LocalNames.Safe(RemotePath.NameOf(source)));
+            }
 
             if (Directory.Exists(target)) return Failed(L.T("{0} is a folder. Only single files can be moved.", target));
             if (File.Exists(target) && !overwrite) return Failed(L.T("{0} already exists. To replace it, ask again with overwrite.", target));
@@ -99,30 +106,33 @@ public static class SftpFileTransfer
             await connection.DownloadFileAsync(source, target, found.ModifiedUtc, cancellation).ConfigureAwait(false);
             return new FileTransferResult(new FileInfo(target).Length, target, clock.Elapsed, null);
         }
-        catch (HostKeyRejectedException)
+        catch (HostKeyRejectedException rejected)
         {
-            return Failed(L.T("The host key is not known. Connect once first."));
+            return Failed(rejected.NotKnownMessage);
         }
         catch (Exception ex) when (IsFailureToReport(ex))
         {
-            return Failed(ErrorText.Of(ex));
+            return Failed(ErrorText.Of(ex)) with { Refused = ex as LoginRefusedException };
         }
     }
 
     /// <summary>
     /// Why a path on this computer cannot be used, or null. It has to be complete, because a relative one would mean whatever
     /// folder the program that asks happens to be in. A network path is refused too: Windows would sign in to that computer
-    /// with the user's own credentials before anything was read or written.
+    /// with the user's own credentials before anything was read or written. So is Elio's own data folder: what the caller may
+    /// do is written there, next to the servers, the vault and the plugins, and it is not to be changed or sent away by a
+    /// tool that was only allowed to move files.
     /// </summary>
     internal static string? CheckLocalPath(string path)
     {
-        if (path.Length == 0 || !Path.IsPathFullyQualified(path))
-            return L.T("The path on this computer has to be complete, such as {0}: {1}", OperatingSystem.IsWindows() ? @"C:\Users\name\file.txt" : "/home/name/file.txt", path);
-
         if (OperatingSystem.IsWindows() && path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/')
             return L.T("A network path cannot be used: {0}", path);
 
-        return null;
+        // On Windows a path that starts anywhere but on a drive can lead to another computer as well, "\??\UNC\…" for one.
+        if (path.Length == 0 || !Path.IsPathFullyQualified(path) || (OperatingSystem.IsWindows() && path[1] != ':'))
+            return L.T("The path on this computer has to be complete, such as {0}: {1}", OperatingSystem.IsWindows() ? @"C:\Users\name\file.txt" : "/home/name/file.txt", path);
+
+        return OwnFiles.Contains(path) ? L.T("Elio's own data folder cannot be used: {0}", path) : null;
     }
 
     /// <summary>"~" and "~/…" are the server's home folder, which SFTP itself does not know.</summary>

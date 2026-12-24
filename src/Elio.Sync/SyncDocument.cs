@@ -5,7 +5,10 @@ using Elio.Core;
 
 namespace Elio.Sync;
 
-/// <summary>What is synced: the user's servers and what goes with them. Settings stay per device.</summary>
+/// <summary>
+/// What is synced: the user's servers and what goes with them. Settings stay per device, but for the few that say
+/// how Elio looks, which follow the user where they asked for that.
+/// </summary>
 public sealed class SyncDocument
 {
     public int Format { get; set; } = 1;
@@ -18,6 +21,13 @@ public sealed class SyncDocument
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HostEntry>? Desktops { get; set; }
+
+    /// <summary>
+    /// VNC servers, on the same way. They are apart from <see cref="Desktops"/> because the first versions with Remote
+    /// Desktop read that list, and would send a kind they do not know back among <see cref="Hosts"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? VncDesktops { get; set; }
 
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
@@ -39,24 +49,35 @@ public sealed class SyncDocument
     /// <summary>When each workspace was removed.</summary>
     public Dictionary<Guid, DateTime>? WorkspacesDeleted { get; set; }
 
+    /// <summary>
+    /// The settings that follow the user, by name (<see cref="SyncedSettings"/>). Null in a copy from a device that
+    /// does not share its settings, which then says nothing about them and takes none away. Left out of what is
+    /// written while it is null, so that a copy without them is the same bytes it always was.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, SyncedSetting>? Settings { get; set; }
+
     /// <summary>The document as it is written for the server.</summary>
     public SyncDocument ForTheServer()
     {
-        if (!Hosts.Exists(host => host.Kind == HostKind.Rdp)) return this;
+        if (!Hosts.Exists(host => host.Kind is HostKind.Rdp or HostKind.Vnc)) return this;
 
         var sent = (SyncDocument)MemberwiseClone();
-        sent.Desktops = Hosts.Where(host => host.Kind == HostKind.Rdp).ToList();
-        sent.Hosts = Hosts.Where(host => host.Kind != HostKind.Rdp).ToList();
+        sent.Desktops = Of(HostKind.Rdp);
+        sent.VncDesktops = Of(HostKind.Vnc);
+        sent.Hosts = Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc)).ToList();
         return sent;
+
+        List<HostEntry>? Of(HostKind kind) => Hosts.Where(host => host.Kind == kind).ToList() is { Count: > 0 } some ? some : null;
     }
 
     /// <summary>Puts a document that came from the server back together.</summary>
     public SyncDocument FromTheServer()
     {
-        if (Desktops is null) return this;
+        if (Desktops is null && VncDesktops is null) return this;
 
-        Hosts = [.. Hosts, .. Desktops];
-        Desktops = null;
+        Hosts = [.. Hosts, .. Desktops ?? [], .. VncDesktops ?? []];
+        Desktops = VncDesktops = null;
         return this;
     }
 
@@ -95,9 +116,10 @@ public static class SyncMerge
 
         return new SyncDocument
         {
-            // Remote Desktop last, the order they come back from the server in, so that a round trip changes nothing.
-            Hosts = [.. MergeItems(local.Hosts, remote.Hosts, h => h.Id, h => h.ModifiedUtc, deleted, SyncJson.Default.HostEntry).OrderBy(h => h.Kind == HostKind.Rdp)],
-            Groups = MergeItems(local.Groups, remote.Groups, g => g.Id, g => g.ModifiedUtc, deleted, SyncJson.Default.HostGroup),
+            // Remote Desktop and then VNC last, the order they come back from the server in, so that a round trip changes
+            // nothing.
+            Hosts = [.. MergeItems(local.Hosts, remote.Hosts, h => h.Id, h => h.ModifiedUtc, deleted, SyncJson.Default.HostEntry, completed: (newer, other) => newer.CompletedFrom(other)).OrderBy(h => h.Kind switch { HostKind.Rdp => 1, HostKind.Vnc => 2, _ => 0 })],
+            Groups = MergeItems(local.Groups, remote.Groups, g => g.Id, g => g.ModifiedUtc, deleted, SyncJson.Default.HostGroup, completed: (newer, other) => newer.CompletedFrom(other)),
             Snippets = MergeItems(local.Snippets, remote.Snippets, s => s.Id, s => s.ModifiedUtc, deleted, SyncJson.Default.Snippet),
 
             // A copy written before there were identities has no list of them at all.
@@ -119,7 +141,39 @@ public static class SyncMerge
             // A copy from before workspaces were synced has none to offer, and takes none away.
             Workspaces = MergeItems(local.Workspaces ?? [], remote.Workspaces ?? [], w => w.Id, w => w.ChangedUtc, workspacesDeleted, SyncJson.Default.SavedWorkspace),
             WorkspacesDeleted = workspacesDeleted,
+            Settings = MergeSettings(local.Settings, remote.Settings),
         };
+    }
+
+    /// <summary>
+    /// For each setting the newer change wins. A name this version of Elio does not know is carried along as it is,
+    /// so that an older Elio in between does not take a newer one's settings away. The result is in the order of the
+    /// names, whichever side they came from, so that every device writes the same bytes for the same settings.
+    /// </summary>
+    private static Dictionary<string, SyncedSetting>? MergeSettings(Dictionary<string, SyncedSetting>? a, Dictionary<string, SyncedSetting>? b)
+    {
+        // A side that says nothing takes nothing away; two that say nothing leave nothing said.
+        if (a is null && b is null) return null;
+
+        var merged = new Dictionary<string, SyncedSetting>();
+        foreach (string name in (a?.Keys ?? Enumerable.Empty<string>()).Union(b?.Keys ?? Enumerable.Empty<string>()).Order(StringComparer.Ordinal))
+        {
+            SyncedSetting? mine = a?.GetValueOrDefault(name);
+            SyncedSetting? theirs = b?.GetValueOrDefault(name);
+            SyncedSetting? winner = mine is null ? theirs : theirs is null ? mine : Newer(mine, theirs);
+            if (winner is not null) merged[name] = new SyncedSetting { Value = winner.Value, ChangedUtc = winner.ChangedUtc };
+        }
+
+        return merged;
+    }
+
+    // Two changed at the same moment are settled by what they hold, so every device keeps the same one. No value
+    // counts as less than any value.
+    private static SyncedSetting Newer(SyncedSetting a, SyncedSetting b)
+    {
+        int byTime = a.ChangedUtc.CompareTo(b.ChangedUtc);
+        if (byTime != 0) return byTime > 0 ? a : b;
+        return string.CompareOrdinal(a.Value, b.Value) >= 0 ? a : b;
     }
 
     private static Dictionary<Guid, DateTime> MergeRemovals(Dictionary<Guid, DateTime> a, Dictionary<Guid, DateTime> b, DateTime now)
@@ -134,7 +188,8 @@ public static class SyncMerge
         return merged;
     }
 
-    private static List<T> MergeItems<T>(List<T> local, List<T> remote, Func<T, Guid> idOf, Func<T, DateTime> timeOf, Dictionary<Guid, DateTime> deleted, JsonTypeInfo<T>? type, Func<T, string>? contentOf = null)
+    /// <param name="completed">The newer of two copies, with what it may lack taken from the other.</param>
+    private static List<T> MergeItems<T>(List<T> local, List<T> remote, Func<T, Guid> idOf, Func<T, DateTime> timeOf, Dictionary<Guid, DateTime> deleted, JsonTypeInfo<T>? type, Func<T, string>? contentOf = null, Func<T, T, T>? completed = null) where T : notnull
     {
         var mine = local.GroupBy(idOf).ToDictionary(g => g.Key, g => g.First());
         var theirs = remote.GroupBy(idOf).ToDictionary(g => g.Key, g => g.First());
@@ -145,6 +200,7 @@ public static class SyncMerge
             bool haveMine = mine.TryGetValue(id, out T? a);
             bool haveTheirs = theirs.TryGetValue(id, out T? b);
             T winner = !haveTheirs ? a! : !haveMine ? b! : Newer(a!, b!, timeOf, type, contentOf);
+            if (haveMine && haveTheirs && completed is not null) winner = completed(winner, ReferenceEquals(winner, a) ? b! : a!);
 
             // An item changed after it was removed has been brought back on purpose.
             if (deleted.TryGetValue(id, out DateTime removedAt))

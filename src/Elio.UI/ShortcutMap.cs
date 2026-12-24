@@ -16,8 +16,14 @@ public sealed class ShortcutMap
 
     private static Dictionary<string, string> BuildDefaults()
     {
-        string primary = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
-        return new Dictionary<string, string>
+        bool mac = OperatingSystem.IsMacOS();
+        string primary = mac ? "Cmd" : "Ctrl";
+
+        // Everywhere but on a Mac these carry Shift like the rest, so that Ctrl with a digit or a bracket still reaches
+        // the program in the terminal. A Mac takes pictures of the screen with Cmd, Shift and a digit, and has
+        // Cmd with a digit for tabs in every other program.
+        string digits = mac ? "Cmd" : "Ctrl+Shift";
+        var defaults = new Dictionary<string, string>
         {
             ["palette"] = $"{primary}+Shift+P",
             ["new-tab"] = $"{primary}+Shift+T",
@@ -43,8 +49,27 @@ public sealed class ShortcutMap
             ["copy-output"] = $"{primary}+Shift+Y",
             ["picture"] = $"{primary}+Shift+S",
             ["history"] = $"{primary}+Shift+H",
+            ["next-pane"] = $"{digits}+OemCloseBrackets",
+            ["previous-pane"] = $"{digits}+OemOpenBrackets",
+            ["new-window"] = $"{primary}+Shift+N",
+            ["fullscreen"] = mac ? "Ctrl+Cmd+F" : "F11",
         };
+
+        for (int tab = 1; tab <= TabShortcuts; tab++) defaults[TabAction(tab)] = $"{digits}+D{tab}";
+        return defaults;
     }
+
+    /// <summary>How many tabs have a shortcut of their own. The last of them goes to the last tab, however many there are.</summary>
+    public const int TabShortcuts = 9;
+
+    /// <summary>The name of the command that goes to a tab by its place in the strip, counting from one.</summary>
+    public static string TabAction(int tab) => $"tab-{tab}";
+
+    /// <summary>The place in the strip a command goes to, or null when the command is not one of those.</summary>
+    public static int? TabOf(string action) =>
+        action.StartsWith("tab-", StringComparison.Ordinal) && int.TryParse(action.AsSpan(4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int tab) && tab is >= 1 and <= TabShortcuts
+            ? tab
+            : null;
 
     public ShortcutMap(IReadOnlyDictionary<string, string> overrides)
     {

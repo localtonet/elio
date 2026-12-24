@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Elio.Connections;
@@ -14,9 +15,11 @@ internal sealed record SshdTarget(string Host, int Port, string User, string Pas
 {
     public const string Variable = "ELIO_TEST_SSHD";
 
-    public static SshdTarget? FromEnvironment()
+    public static SshdTarget? FromEnvironment() => Parse(Environment.GetEnvironmentVariable(Variable));
+
+    public static SshdTarget? Parse(string? named)
     {
-        string[] parts = (Environment.GetEnvironmentVariable(Variable) ?? string.Empty).Split(':', 4);
+        string[] parts = (named ?? string.Empty).Split(':', 4);
         return parts.Length == 4 && int.TryParse(parts[1], out int port) && parts[0].Length > 0 && parts[2].Length > 0
             ? new SshdTarget(parts[0], port, parts[2], parts[3])
             : null;
@@ -32,6 +35,12 @@ internal sealed class SshdFactAttribute : FactAttribute
     {
         if (SshdTarget.FromEnvironment() is null) Skip = $"Set {SshdTarget.Variable}=host:port:user:password to run this against a real sshd.";
     }
+}
+
+/// <summary>The same for a test that runs several times.</summary>
+internal sealed class SshdTheoryAttribute : TheoryAttribute
+{
+    public SshdTheoryAttribute() => Skip = new SshdFactAttribute().Skip;
 }
 
 /// <summary>
@@ -159,6 +168,52 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         }
     }
 
+    // What a shell opened with this terminal type finds in TERM.
+    private static async Task<string> TermOfShellAsync(string? terminalType)
+    {
+        await using SshTransport shell = await SshTransport.ConnectAsync([Target.Endpoint()], 80, 24, Pinned(new KnownHosts()), null, new SshShellOptions(TerminalType: terminalType), CancellationToken.None).WaitAsync(Patience);
+
+        // The sum keeps the line as it was typed, which the shell shows too, from being taken for the answer.
+        // And a shell with no history file writes none when it ends, so the server is left as it was found.
+        await shell.WriteAsync("unset HISTFILE; echo \"term-$((6*7))=[$TERM]\"\n"u8.ToArray(), CancellationToken.None);
+
+        var seen = new StringBuilder();
+        byte[] buffer = new byte[4096];
+        using var limit = new CancellationTokenSource(Patience);
+        while (true)
+        {
+            var answer = System.Text.RegularExpressions.Regex.Match(seen.ToString(), @"term-42=\[([^\]]*)\]");
+            if (answer.Success) return answer.Groups[1].Value;
+
+            int count = await shell.ReadAsync(buffer, limit.Token);
+            Assert.NotEqual(0, count);
+            seen.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        }
+    }
+
+    [SshdFact]
+    public async Task Shell_IsToldTheTerminalTypeItsServerNames_AndTheUsualOneOtherwise()
+    {
+        Assert.Equal("xterm-256color", await TermOfShellAsync(null));
+        Assert.Equal("vt220", await TermOfShellAsync("vt220"));
+
+        // What is not a terminal's name never reaches the server.
+        Assert.Equal("xterm-256color", await TermOfShellAsync("vt220\nexport INJECTED=1"));
+    }
+
+    [SshdFact]
+    public async Task MoshStartCommand_WithATerminalType_IsReadByTheLoginShellAsAShellToStartWithThatName()
+    {
+        // The server has no mosh-server. A function of that name stands in for it and does what mosh-server does
+        // with the words after its own: it runs them. The words before are the seven it is always given.
+        string command = "mosh-server() { shift 7; \"$@\" -c 'echo \"TERM=[$TERM]\"'; }; " + MoshTransport.StartCommandFor("vt220");
+
+        CommandResult result = await SshCommandRunner.RunAsync([Target.Endpoint()], command, Pinned(new KnownHosts()), CancellationToken.None).WaitAsync(Patience);
+
+        Assert.True(result.Succeeded, result.Failure ?? result.Error);
+        Assert.Contains("TERM=[vt220]", result.Output, StringComparison.Ordinal);
+    }
+
     [SshdFact]
     public async Task Sftp_UploadAndDownload_GiveBackTheSameBytes()
     {
@@ -232,6 +287,148 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
     }
 
     [SshdFact]
+    public async Task Sftp_UnfinishedUpload_IsReadableByItsOwnerOnly_AndTheWholeFileKeepsItsPermissions()
+    {
+        using SftpConnection connection = await ConnectFilesAsync(new KnownHosts());
+        SftpClient client = connection.Client;
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "secret.conf");
+        byte[] content = RandomNumberGenerator.GetBytes(3 * 1024 * 1024);
+        File.WriteAllBytes(local, content);
+        string remote = RemotePath.Combine(folder, "secret.conf");
+        string part = remote + SftpCopy.PartSuffix;
+        try
+        {
+            using (var before = new MemoryStream([1, 2, 3])) client.UploadFile(before, remote);
+            client.ChangePermissions(remote, 640);
+
+            // Looked at from the outside while the bytes arrive, as anybody else on the server could.
+            Assert.Equal(600, await WhileItArrivesAsync(add => SftpCopy.UploadAsync(client, local, remote, _ => { }, add, CancellationToken.None)));
+            Assert.Equal(640, ModeOf(client, remote));
+
+            // Saving a file from the editor goes the same way.
+            await SftpCopy.WriteBytesAsync(client, remote, content, CancellationToken.None).WaitAsync(Patience);
+            Assert.Equal(640, ModeOf(client, remote));
+
+            // What a version of Elio from before this left there is closed first, and gone on with.
+            using (var left = new MemoryStream(content)) client.UploadFile(left, part);
+            client.ChangePermissions(part, 666);
+            Assert.Equal(600, await WhileItArrivesAsync(add => SftpCopy.UploadAsync(client, local, remote, _ => { }, add, CancellationToken.None)));
+            Assert.Equal(640, ModeOf(client, remote));
+
+            // A copy gets the permissions of the original, and is as closed while it is made.
+            string copy = RemotePath.Combine(folder, "copy.conf");
+            part = copy + SftpCopy.PartSuffix;
+            Assert.Equal(600, await WhileItArrivesAsync(add => SftpCopy.CopyAsync(client, client, remote, copy, _ => { }, add, CancellationToken.None)));
+            Assert.Equal(640, ModeOf(client, copy));
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+
+        Task<int> WhileItArrivesAsync(Func<Action<long>, Task> send) => ModeOnTheWayAsync(client, part, send);
+    }
+
+    // What the permissions of an unfinished file are while more of it arrives.
+    private static async Task<int> ModeOnTheWayAsync(SftpClient client, string part, Func<Action<long>, Task> send)
+    {
+        int seen = -1;
+        await send(_ =>
+        {
+            if (seen < 0) seen = ModeOf(client, part);
+        }).WaitAsync(Patience);
+        return seen;
+    }
+
+    [SshdFact]
+    public async Task Sftp_NewFile_HasTheServersUsualPermissions_AlsoWhenMoreIsAddedToWhatAReplacementLeft()
+    {
+        using SftpConnection connection = await ConnectFilesAsync(new KnownHosts());
+        SftpClient client = connection.Client;
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "page.html");
+        byte[] content = RandomNumberGenerator.GetBytes(6 * 1024 * 1024);
+        File.WriteAllBytes(local, content);
+        string remote = RemotePath.Combine(folder, "page.html"), any = RemotePath.Combine(folder, "any.html");
+        try
+        {
+            await connection.CreateFileAsync(any, CancellationToken.None);
+            int usual = ModeOf(client, any);
+
+            // Nothing tells what a file saved from the editor should have when there was none.
+            await SftpCopy.WriteBytesAsync(client, remote, content, CancellationToken.None).WaitAsync(Patience);
+            Assert.Equal(usual, ModeOf(client, remote));
+
+            // An upload that was to replace the file broke off, and the file was deleted before the next try.
+            foreach (bool fromTheEditor in new[] { true, false })
+            {
+                client.DeleteFile(remote);
+                using (var left = new MemoryStream(content, 0, 5 * 1024 * 1024)) client.UploadFile(left, remote + SftpCopy.PartSuffix);
+                client.ChangePermissions(remote + SftpCopy.PartSuffix, 600);
+
+                long start = 0;
+                if (fromTheEditor) await SftpCopy.WriteBytesAsync(client, remote, content, CancellationToken.None).WaitAsync(Patience);
+                else await SftpCopy.UploadAsync(client, local, remote, at => start = at, _ => { }, CancellationToken.None).WaitAsync(Patience);
+
+                Assert.Equal(!fromTheEditor, start > 0);
+                Assert.Equal(fromTheEditor || OperatingSystem.IsWindows() ? usual : LocalMode(), ModeOf(client, remote));
+                Assert.Equal(content.Length, client.GetAttributes(remote).Size);
+                Assert.Equal(["any.html", "page.html"], client.ListDirectory(folder).Select(f => f.Name).Where(n => n is not ("." or "..")).Order());
+            }
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+
+        // Away from Windows a new file takes them from the one here.
+        int LocalMode() => OperatingSystem.IsWindows() ? -1 : int.Parse(Convert.ToString((int)File.GetUnixFileMode(local), 8), CultureInfo.InvariantCulture);
+    }
+
+    [SshdFact]
+    public async Task Sftp_UploadToAWindowsServer_AsksForNoPermissionsWhileItArrives()
+    {
+        using SftpConnection connection = await ConnectFilesAsync(new KnownHosts());
+        SftpClient client = connection.Client;
+        typeof(ConnectionInfo).GetProperty(nameof(ConnectionInfo.ServerVersion))!.SetValue(client.ConnectionInfo, "SSH-2.0-OpenSSH_for_Windows_9.5");
+        string folder = await RemoteFolderAsync(connection);
+        string local = Path.Combine(DataDirectory, "page.html");
+        byte[] content = RandomNumberGenerator.GetBytes(3 * 1024 * 1024);
+        File.WriteAllBytes(local, content);
+        string remote = RemotePath.Combine(folder, "page.html"), part = remote + SftpCopy.PartSuffix;
+        try
+        {
+            await connection.CreateFileAsync(remote, CancellationToken.None);
+            int usual = ModeOf(client, remote);
+            client.ChangePermissions(remote, 640);
+            Assert.Equal(usual, await ModeOnTheWayAsync(client, part, add => SftpCopy.UploadAsync(client, local, remote, _ => { }, add, CancellationToken.None)));
+            Assert.Equal(640, ModeOf(client, remote));
+
+            // What is left there of an earlier try is not touched either.
+            using (var left = new MemoryStream(content)) client.UploadFile(left, part);
+            client.ChangePermissions(part, 660);
+            Assert.Equal(660, await ModeOnTheWayAsync(client, part, add => SftpCopy.UploadAsync(client, local, remote, _ => { }, add, CancellationToken.None)));
+            Assert.Equal(640, ModeOf(client, remote));
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
+    // The permissions of a file on the server, as the digits of chmod.
+    private static int ModeOf(SftpClient client, string path)
+    {
+        var attributes = client.GetAttributes(path);
+        return (Digit(attributes.OwnerCanRead, attributes.OwnerCanWrite, attributes.OwnerCanExecute) * 100)
+            + (Digit(attributes.GroupCanRead, attributes.GroupCanWrite, attributes.GroupCanExecute) * 10)
+            + Digit(attributes.OthersCanRead, attributes.OthersCanWrite, attributes.OthersCanExecute);
+
+        static int Digit(bool read, bool write, bool execute) => (read ? 4 : 0) + (write ? 2 : 0) + (execute ? 1 : 0);
+    }
+
+    [SshdFact]
     public async Task Sftp_DownloadLeftHalfDone_IsResumedAndAWrongLeftoverStartedOver()
     {
         using SftpConnection connection = await ConnectFilesAsync(new KnownHosts());
@@ -269,7 +466,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         var known = new KnownHosts();
         using SftpConnection connection = await ConnectFilesAsync(known);
         string folder = await RemoteFolderAsync(connection);
-        string local = Path.Combine(DataDirectory, "send.bin");
+        string local = Path.Combine(LocalFiles, "send.bin");
         byte[] content = RandomNumberGenerator.GetBytes((2 * 1024 * 1024) + 5);
         File.WriteAllBytes(local, content);
         try
@@ -281,7 +478,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
             Assert.Equal((content.Length, remote), (sent.Bytes, sent.Path));
             Assert.False(connection.Client.Exists(remote + SftpCopy.PartSuffix));
 
-            string back = Path.Combine(DataDirectory, "fetched", "deeper", "back.bin");
+            string back = Path.Combine(LocalFiles, "fetched", "deeper", "back.bin");
             FileTransferResult fetched = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], remote, back, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
 
             Assert.True(fetched.Succeeded, fetched.Failure);
@@ -301,7 +498,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         var known = new KnownHosts();
         using SftpConnection connection = await ConnectFilesAsync(known);
         string folder = await RemoteFolderAsync(connection);
-        string local = Path.Combine(DataDirectory, "new.txt");
+        string local = Path.Combine(LocalFiles, "new.txt");
         string remote = RemotePath.Combine(folder, "there.txt");
         File.WriteAllText(local, "new");
         connection.Client.WriteAllText(remote, "old");
@@ -319,7 +516,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
             Assert.Equal("new", connection.Client.ReadAllText(remote));
 
             // The same at this end.
-            string kept = Path.Combine(DataDirectory, "kept.txt");
+            string kept = Path.Combine(LocalFiles, "kept.txt");
             File.WriteAllText(kept, "mine");
             refused = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], remote, kept, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
 
@@ -344,7 +541,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         var known = new KnownHosts();
         using SftpConnection connection = await ConnectFilesAsync(known);
         string folder = await RemoteFolderAsync(connection);
-        string local = Path.Combine(DataDirectory, "named.txt");
+        string local = Path.Combine(LocalFiles, "named.txt");
         File.WriteAllText(local, "inside");
         try
         {
@@ -360,7 +557,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
             Assert.Equal("inside", connection.Client.ReadAllText(second.Path));
 
             // And a fetch into a folder of this computer.
-            string into = Path.Combine(DataDirectory, "into");
+            string into = Path.Combine(LocalFiles, "into");
             Directory.CreateDirectory(into);
             FileTransferResult fetched = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], first.Path, into, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
 
@@ -380,7 +577,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         var known = new KnownHosts();
         using SftpConnection connection = await ConnectFilesAsync(known);
         string folder = await RemoteFolderAsync(connection);
-        string local = Path.Combine(DataDirectory, "home.txt");
+        string local = Path.Combine(LocalFiles, "home.txt");
         File.WriteAllText(local, "at home");
         try
         {
@@ -402,7 +599,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         var known = new KnownHosts();
         using SftpConnection connection = await ConnectFilesAsync(known);
         string folder = await RemoteFolderAsync(connection);
-        string local = Path.Combine(DataDirectory, "never.txt");
+        string local = Path.Combine(LocalFiles, "never.txt");
         try
         {
             FileTransferResult folderFetch = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], folder, local, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
@@ -414,12 +611,37 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
             Assert.False(File.Exists(local + SftpCopy.PartSuffix));
 
             // A file cannot be sent over a folder that has its name.
-            string named = Path.Combine(DataDirectory, "sub");
+            string named = Path.Combine(LocalFiles, "sub");
             File.WriteAllText(named, "a file");
             await connection.CreateDirectoryAsync(RemotePath.Combine(folder, "sub"), CancellationToken.None);
             FileTransferResult over = await SftpFileTransfer.UploadAsync([Target.Endpoint()], named, folder, overwrite: true, Pinned(known), CancellationToken.None).WaitAsync(Patience);
 
             Assert.Contains("is a folder", over.Failure, StringComparison.Ordinal);
+        }
+        finally
+        {
+            RemoveRemote(connection, folder);
+        }
+    }
+
+    // The server says what its files are called, and a backslash in a name is nothing special there. On Windows it would be
+    // the way out of the folder the file was meant for.
+    [SshdFact]
+    public async Task FileTransfer_OfAFileWhoseNameLeadsElsewhere_StaysInTheFolderThatWasNamed()
+    {
+        var known = new KnownHosts();
+        using SftpConnection connection = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(connection);
+        string remote = RemotePath.Combine(folder, @"..\..\up.txt");
+        string into = Directory.CreateDirectory(Path.Combine(LocalFiles, "a", "b")).FullName;
+        connection.Client.WriteAllText(remote, "hello");
+        try
+        {
+            FileTransferResult fetched = await SftpFileTransfer.DownloadAsync([Target.Endpoint()], remote, into, overwrite: false, Pinned(known), CancellationToken.None).WaitAsync(Patience);
+
+            Assert.True(fetched.Succeeded, fetched.Failure);
+            Assert.Equal(Path.Combine(into, ".._.._up.txt"), fetched.Path);
+            Assert.Equal([fetched.Path], Directory.GetFiles(LocalFiles, "*", SearchOption.AllDirectories));
         }
         finally
         {
@@ -461,15 +683,136 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         }
     }
 
+    // The results of a search lie in many folders and go into one, and this server tells capitals apart, which many a
+    // computer does not. Every file here holds its own path, so that whatever is missing at the end has a name.
+    [SshdFact]
+    public async Task TransferQueue_FilesThatWantOneName_AllArriveWhereverTheyGo()
+    {
+        string[] apart = ["1/index.html", "2/index.html", "3/Index.html", "4/Docs/a", "5/docs/a", "5/docs/b"];
+
+        // The last is what a broken transfer leaves, and the name the first of them is kept under until it is whole.
+        string[] together = ["6/Makefile", "6/makefile", "6/Makefile.eliopart"];
+
+        var known = new KnownHosts();
+        using SftpConnection setup = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(setup);
+        try
+        {
+            string Here(string path) => Path.Combine(DataDirectory, "from", Path.Combine(path.Split('/')));
+            foreach (string path in new[] { "from", "from/1", "from/2", "from/3", "from/4", "from/4/Docs", "from/5", "from/5/docs", "from/6", "uploaded", "copied" })
+                await setup.CreateDirectoryAsync(RemotePath.Combine(folder, path), CancellationToken.None);
+            foreach (string path in apart.Concat(together)) setup.Client.WriteAllText($"{folder}/from/{path}", path);
+            foreach (string path in apart)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Here(path))!);
+                File.WriteAllText(Here(path), path);
+            }
+
+            var picked = new List<RemoteEntry>();
+            for (int i = 1; i <= 6; i++) picked.AddRange(await setup.ListAsync($"{folder}/from/{i}", CancellationToken.None));
+
+            Task<SftpConnection> ConnectAsync(CancellationToken cancellation) => SftpConnection.ConnectAsync([Target.Endpoint()], Pinned(known), cancellation);
+            await using var queue = new TransferQueue(ConnectAsync, ConnectAsync)
+            {
+                SameServer = true,
+                ResolveConflict = static (_, path) => throw new InvalidOperationException($"Asked about {path}."),
+            };
+
+            string down = Path.Combine(DataDirectory, "down");
+            TransferJob download = queue.Download(picked, down);
+            await UntilFinishedAsync(download);
+            Assert.Equal(apart.Concat(together).Order(StringComparer.Ordinal), Directory.EnumerateFiles(down, "*", SearchOption.AllDirectories).Select(File.ReadAllText).Order(StringComparer.Ordinal));
+
+            TransferJob upload = queue.Upload([Here("1/index.html"), Here("2/index.html"), Here("3/Index.html"), Here("4/Docs"), Here("5/docs")], $"{folder}/uploaded");
+            await UntilFinishedAsync(upload);
+            Assert.Equal(apart, Contents($"{folder}/uploaded").Order(StringComparer.Ordinal));
+
+            TransferJob copy = queue.Copy(picked, $"{folder}/copied");
+            await UntilFinishedAsync(copy);
+            Assert.Equal(apart.Concat(together).Order(StringComparer.Ordinal), Contents($"{folder}/copied").Order(StringComparer.Ordinal));
+
+            Assert.Equal((picked.Count, 5, picked.Count), (download.Destinations.Count, upload.Destinations.Count, copy.Destinations.Count));
+            Assert.All(upload.Destinations, path => Assert.True(setup.Client.Exists(path), path));
+        }
+        finally
+        {
+            RemoveRemote(setup, folder);
+        }
+
+        List<string> Contents(string path)
+        {
+            var found = new List<string>();
+            foreach (var entry in setup.Client.ListDirectory(path).Where(e => e.Name is not ("." or "..")))
+            {
+                if (entry.IsDirectory) found.AddRange(Contents(entry.FullName));
+                else found.Add(setup.Client.ReadAllText(entry.FullName));
+            }
+
+            return found;
+        }
+    }
+
+    // In a large folder it takes a while to find out what there is to transfer, and some of it is counted by then.
+    [SshdTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TransferQueue_InterruptedWhileItLooksForTheFiles_BringsThemAllAfterwards(bool paused)
+    {
+        var known = new KnownHosts();
+        using SftpConnection setup = await ConnectFilesAsync(known);
+        string folder = await RemoteFolderAsync(setup);
+        string here = Path.Combine(DataDirectory, "here");
+        Directory.CreateDirectory(here);
+        File.WriteAllText(Path.Combine(here, "b"), "older");
+        try
+        {
+            foreach (string name in new[] { "a", "b" }) setup.Client.WriteAllText($"{folder}/{name}", name);
+            List<RemoteEntry> files = [.. (await setup.ListAsync(folder, CancellationToken.None)).OrderBy(e => e.Name, StringComparer.Ordinal)];
+
+            SftpConnection? connection = null;
+            var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await using var queue = new TransferQueue(async cancellation => connection = await SftpConnection.ConnectAsync([Target.Endpoint()], Pinned(known), cancellation));
+
+            // The question about the second file is only answered when it is asked once more.
+            queue.ResolveConflict = (_, _) => asked.TrySetResult() ? new TaskCompletionSource<(ConflictChoice, bool)>().Task : Task.FromResult((ConflictChoice.Overwrite, false));
+
+            TransferJob job = queue.Download(files, here);
+            await asked.Task.WaitAsync(Patience);
+            Assert.Equal((TransferState.Preparing, 1), (job.State, job.TotalFiles));
+            if (paused)
+            {
+                queue.Pause(job);
+                await UntilAsync(job, j => j.TotalFiles == 0);
+                queue.Resume(job);
+            }
+            else
+            {
+                connection!.Abandon();
+            }
+
+            await UntilFinishedAsync(job);
+            Assert.Equal(["a", "b"], Directory.EnumerateFiles(here).Select(File.ReadAllText).Order(StringComparer.Ordinal));
+            Assert.Equal((2, 2), (job.DoneFiles, job.TotalFiles));
+        }
+        finally
+        {
+            RemoveRemote(setup, folder);
+        }
+    }
+
     private static async Task UntilFinishedAsync(TransferJob job)
     {
+        await UntilAsync(job, static j => j.IsFinished);
+        Assert.True(job.Errors.Count == 0, string.Join("; ", job.Errors));
+    }
+
+    private static async Task UntilAsync(TransferJob job, Func<TransferJob, bool> condition)
+    {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!job.IsFinished)
+        while (!condition(job))
         {
             if (clock.Elapsed > Patience) Assert.Fail($"The transfer stayed {job.State}: {job.Note}");
             await Task.Delay(50);
         }
-
-        Assert.True(job.Errors.Count == 0, string.Join("; ", job.Errors));
     }
 }

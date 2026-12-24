@@ -22,6 +22,11 @@ namespace Renci.SshNet
         private Exception _exception;
         private bool _isDisposed;
 
+        // Elio: how many requests of the server the application is answering at this moment, and how many it has
+        // answered. See Authenticate.
+        private int _answering;
+        private int _answered;
+
         /// <summary>
         /// Gets the name of the authentication method.
         /// </summary>
@@ -67,7 +72,37 @@ namespace Renci.SshNet
             try
             {
                 session.SendMessage(_requestMessage);
-                session.WaitOnHandle(_authenticationCompleted);
+
+                // Elio: the time the application takes over an answer is not held against the server. Upstream waits
+                // once, for the connection's timeout, for the whole exchange: a person who reads a question and types
+                // a code, or an application that waits for the next one-time code, takes longer than that, and the
+                // login then failed although the server had done nothing wrong. So a wait that runs out is taken up
+                // again when an answer is being worked on, or when one was sent while it ran. A server that says
+                // nothing is still given up on: it gets the timeout after each answer, and what was left of the wait
+                // the answer was sent in, which is less than two timeouts in all. What this no longer limits is how
+                // long a server may go on asking: the application has to stop answering at some point, and Elio does,
+                // by counting the questions.
+                while (true)
+                {
+                    var answered = Volatile.Read(ref _answered);
+                    var waited = ((ISession)session).TryWait(_authenticationCompleted, session.ConnectionInfo.Timeout);
+                    if (waited == WaitResult.Success)
+                    {
+                        break;
+                    }
+
+                    if (waited == WaitResult.TimedOut && (Volatile.Read(ref _answering) > 0 || Volatile.Read(ref _answered) != answered))
+                    {
+                        continue;
+                    }
+
+                    // The wait ran out with nobody answering, or the connection ended or failed. Either is reported
+                    // by the wait upstream makes, given no time at all: a connection that ended or failed is still
+                    // seen to have, and a wait that ran out runs out again at once. It comes back without an error
+                    // only where upstream's would have.
+                    session.WaitOnHandle(_authenticationCompleted, TimeSpan.Zero);
+                    break;
+                }
             }
             finally
             {
@@ -117,6 +152,10 @@ namespace Renci.SshNet
                                                               informationRequestMessage.Language,
                                                               informationRequestMessage.Prompts);
 
+            // Elio: counted here, on the thread the request came in on, so that there is no moment between the
+            // request and its answer at which nobody seems to be answering.
+            _ = Interlocked.Increment(ref _answering);
+
             ThreadAbstraction.ExecuteThread(() =>
                 {
                     try
@@ -142,11 +181,19 @@ namespace Renci.SshNet
 
                         // Send information response message
                         _session.SendMessage(informationResponse);
+
+                        // Elio: counted before the request stops counting as being answered, so that the wait in
+                        // Authenticate sees the one or the other.
+                        _ = Interlocked.Increment(ref _answered);
                     }
                     catch (Exception exp)
                     {
                         _exception = exp;
                         _ = _authenticationCompleted.Set();
+                    }
+                    finally
+                    {
+                        _ = Interlocked.Decrement(ref _answering);
                     }
                 });
         }

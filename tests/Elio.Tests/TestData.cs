@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Elio.Core;
 
 // Argon2 at the real settings takes 64 MiB a go, and the data folder is named by a variable the whole process shares.
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -41,6 +42,9 @@ internal static class TestData
 public abstract class TempDataDirectoryTest : IDisposable
 {
     protected string DataDirectory { get; } = Path.Combine(TestData.Root, Guid.NewGuid().ToString("N"));
+
+    /// <summary>For files that an AI tool sends or saves, since those in the data folder itself are Elio's own and refused.</summary>
+    protected static string LocalFiles => Directory.CreateDirectory(ElioPaths.DownloadDirectory).FullName;
 
     protected TempDataDirectoryTest()
     {

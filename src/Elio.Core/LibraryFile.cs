@@ -14,13 +14,16 @@ public static class LibraryFile
     // Written list by list, so that nothing added to the library later ends up in a file without anyone deciding it should.
     public static string Write(HostLibrary library)
     {
-        // Older versions read such a file without looking at its version, so Remote Desktop goes where they do not look.
+        // Older versions read such a file without looking at its version, so Remote Desktop goes where they do not look,
+        // and VNC where those that know Remote Desktop do not either.
         List<HostEntry> desktops = library.Hosts.Where(host => host.Kind == HostKind.Rdp).ToList();
+        List<HostEntry> vnc = library.Hosts.Where(host => host.Kind == HostKind.Vnc).ToList();
         return JsonSerializer.Serialize(
             new HostLibrary
             {
-                Hosts = desktops.Count == 0 ? library.Hosts : library.Hosts.Where(host => host.Kind != HostKind.Rdp).ToList(),
+                Hosts = desktops.Count + vnc.Count == 0 ? library.Hosts : library.Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc)).ToList(),
                 Desktops = desktops.Count == 0 ? null : desktops,
+                VncDesktops = vnc.Count == 0 ? null : vnc,
                 Groups = library.Groups,
                 Snippets = library.Snippets,
                 Identities = library.Identities,
@@ -38,11 +41,23 @@ public static class LibraryFile
 
             library.Hosts.AddRange(library.Desktops ?? []);
             library.Desktops = null;
+            library.Hosts.AddRange(library.VncDesktops ?? []);
+            library.VncDesktops = null;
 
             // The file may have been written by anyone, and JSON can say null where the code expects a list.
             library.Hosts.RemoveAll(host => host is null);
             library.Groups.RemoveAll(group => group?.Name is null);
             library.Snippets.RemoveAll(snippet => snippet?.Name is null || snippet.Command is null);
+
+            // What this version does not know cannot be looked at before it is taken in, as what an entry does on its own
+            // is. So it does not come along, to take effect once Elio is updated.
+            IEnumerable<CarriesUnknown?> parts =
+            [
+                .. library.Hosts, .. library.Groups, .. library.Snippets, .. library.Identities ?? [],
+                .. library.Hosts.Select(host => host.Proxy), .. library.Groups.Select(group => group.Proxy),
+                .. library.Hosts.Select(host => host.Serial), .. library.Hosts.SelectMany(host => host.Forwards ?? []),
+            ];
+            foreach (CarriesUnknown? part in parts) part?.Unknown = null;
 
             // What a snippet is for names servers of the file's own library, which are not this one's, so it is let go.
             foreach (Snippet snippet in library.Snippets) snippet.For = [];
@@ -69,8 +84,14 @@ public static class LibraryFile
                 host.Environment ??= [];
                 host.Forwards ??= [];
                 host.Forwards.RemoveAll(forward => forward?.BindAddress is null || forward.TargetHost is null);
+
+                // Whatever is not a terminal's name is left out here, so the form never shows it either. A character
+                // set is kept under its own name, whatever the file called it, and left out when it is not one.
+                host.TerminalType = TerminalTypes.Stored(host.TerminalType);
+                host.Charset = Charsets.NameOf(host.Charset);
             }
 
+            LeaveOutKeysElsewhere(library);
             return library;
         }
         catch (JsonException)
@@ -96,6 +117,33 @@ public static class LibraryFile
         || host.Proxy is { Kind: ProxyKind.Command }
         || (host.Kind == HostKind.Rdp && !string.IsNullOrWhiteSpace(host.Directory))
         || host.Forwards.Any(OpensToOthers);
+
+    /// <summary>
+    /// Whether a path names a place on another computer, as "\\computer\share\key" does. Windows has a way of its own to
+    /// write any path, "\??\UNC\computer\share\key" for that one, and what is written so counts too, wherever it leads.
+    /// </summary>
+    public static bool IsOnAnotherComputer(string? path)
+    {
+        if (path is null) return false;
+
+        // Windows takes a slash for a backslash, so both are looked for.
+        ReadOnlySpan<char> start = path.AsSpan().TrimStart();
+        return start.Length > 1 && start[0] is '\\' or '/' && start[1] is '\\' or '/' or '?';
+    }
+
+    /// <summary>
+    /// Takes the key files that are on another computer off the servers of a file that came from elsewhere. A key
+    /// is read when its server is opened, and to read one from another computer Windows signs in there as the
+    /// person at the keyboard. Whoever wrote the file could have that sign-in sent to a computer of their own.
+    /// The server itself is kept, and asks how to log in when it is opened.
+    /// </summary>
+    public static void LeaveOutKeysElsewhere(HostLibrary library)
+    {
+        foreach (HostEntry host in library.Hosts)
+        {
+            if (IsOnAnotherComputer(host.KeyPath)) host.KeyPath = null;
+        }
+    }
 
     /// <summary>
     /// Whether a group does more than hold servers: it sends every server put into it through jump hosts or a proxy

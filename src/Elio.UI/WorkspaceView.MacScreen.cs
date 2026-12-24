@@ -245,8 +245,7 @@ public partial class WorkspaceView
             // A transfer that failed says so in the list.
             if (job.State != TransferState.Completed) return false;
 
-            var there = files.Select(file => $"{folder}/{Path.GetFileName(Path.TrimEndingDirectorySeparator(file))}");
-            return (await RunFilesCommandAsync(host, static (_, _) => { }, MacPasteboard.PutFiles(there), CancellationToken.None)).Succeeded;
+            return (await RunFilesCommandAsync(host, static (_, _) => { }, MacPasteboard.PutFiles(job.Destinations.Distinct()), CancellationToken.None)).Succeeded;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

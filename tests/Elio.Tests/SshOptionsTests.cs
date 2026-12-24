@@ -156,6 +156,7 @@ public sealed class SshOptionsTests
             KeyPath = @"C:\Users\Jane Doe\.ssh\id_ed25519",
             JumpHosts = [bastion.Id],
             ForwardAgent = true,
+            UseKerberos = true,
             Forwards = [new PortForward { Kind = ForwardKind.Local, BindAddress = "127.0.0.1", BindPort = 8080, TargetHost = "localhost", TargetPort = 80 }],
             Environment = new() { ["LANG"] = "C.UTF-8" },
         };
@@ -175,6 +176,7 @@ public sealed class SshOptionsTests
         Assert.Contains("    IdentityFile \"C:\\Users\\Jane Doe\\.ssh\\id_ed25519\"\n", config);
         Assert.Contains("    ProxyJump Bastion\n", config);
         Assert.Contains("    ForwardAgent yes\n", config);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(config, "GSSAPIAuthentication yes"));
         Assert.Contains("    LocalForward 127.0.0.1:8080 localhost:80\n", config);
         Assert.Contains("    SetEnv LANG=C.UTF-8\n", config);
         Assert.Contains("Host Bastion\n", config);
@@ -193,6 +195,8 @@ public sealed class SshOptionsTests
         Assert.Equal("deploy", web.User);
         Assert.Equal(@"C:\Users\Jane Doe\.ssh\id_ed25519", web.KeyPath);
         Assert.True(web.ForwardAgent);
+        Assert.True(web.UseKerberos);
+        Assert.False(imported.Single(h => h.Name == "Bastion").UseKerberos);
         Assert.Equal("C.UTF-8", web.Environment["LANG"]);
         Assert.Equal(imported.Single(h => h.Name == "Bastion").Id, Assert.Single(web.JumpHosts));
     }

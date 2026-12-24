@@ -197,7 +197,7 @@ public sealed class TransferListView : UserControl
             row.Detail.Foreground = job.State is TransferState.Failed or TransferState.CompletedWithErrors ? ElioColors.Danger : ElioColors.TextMuted;
 
             row.Pause.Content = job.State == TransferState.Paused ? L.T("Resume") : L.T("Pause");
-            row.Pause.IsVisible = !job.IsFinished;
+            row.Pause.IsVisible = !job.IsFinished && _queue.CanPause;
             row.Cancel.IsVisible = !job.IsFinished;
             row.Retry.IsVisible = job.State is TransferState.Failed or TransferState.CompletedWithErrors or TransferState.Canceled;
         }

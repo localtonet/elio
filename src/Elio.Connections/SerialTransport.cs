@@ -15,12 +15,30 @@ internal sealed class SerialCodec(SerialSettings settings)
     private int _lineLength;
     private long _lineStart;
     private bool _afterReturn;
+    private volatile bool _binary;
 
     /// <summary>The most bytes one received byte can turn into.</summary>
     public int Growth => settings.HexDump ? DumpWidth * 5 + 16 : 2;
 
+    /// <summary>
+    /// Set while a file transfer has the line. Its bytes are not text, and every one of the conversions here would
+    /// ruin them: a CR inside a block is not the Enter key, and an LF is not the end of a line.
+    /// </summary>
+    /// <remarks>Set from the thread that starts the transfer, and read from the ones that read and write the port.</remarks>
+    public bool Binary
+    {
+        get => _binary;
+        set => _binary = value;
+    }
+
     public void Incoming(ReadOnlySpan<byte> data, List<byte> output)
     {
+        if (Binary)
+        {
+            output.AddRange(data);
+            return;
+        }
+
         if (settings.HexDump)
         {
             Dump(data, output);
@@ -70,6 +88,12 @@ internal sealed class SerialCodec(SerialSettings settings)
 
     public void Outgoing(ReadOnlySpan<byte> data, List<byte> output)
     {
+        if (Binary)
+        {
+            output.AddRange(data);
+            return;
+        }
+
         foreach (byte b in data)
         {
             if (b != (byte)'\r' || settings.Enter == SerialEnter.Cr) output.Add(b);
@@ -106,6 +130,7 @@ internal sealed class SerialCodec(SerialSettings settings)
 public sealed class SerialTransport : ITerminalTransport
 {
     private readonly SerialPort _port;
+    private readonly Handshake _flow;
     private readonly Stream _stream;
     private readonly SerialCodec _codec;
     private readonly List<byte> _shown = [];
@@ -116,6 +141,7 @@ public sealed class SerialTransport : ITerminalTransport
     private SerialTransport(SerialPort port, SerialSettings settings)
     {
         _port = port;
+        _flow = port.Handshake;
         _stream = port.BaseStream;
         _codec = new SerialCodec(settings);
 
@@ -237,6 +263,26 @@ public sealed class SerialTransport : ITerminalTransport
 
     // A serial line has no notion of a screen size.
     public ValueTask ResizeAsync(int columns, int rows, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <inheritdoc />
+    public void SetBinary(bool binary)
+    {
+        _codec.Binary = binary;
+
+        // Software flow control keeps two byte values for itself, and the driver would take them out of a file's blocks:
+        // the seventeenth block could not even arrive, because its number is one of them. A sender that waits for the
+        // answer to each block needs no other flow control, so there is none while a transfer lasts.
+        if (_flow != Handshake.XOnXOff) return;
+
+        try
+        {
+            _port.Handshake = binary ? Handshake.None : _flow;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            // A port that is gone is noticed by whoever reads and writes it, not here.
+        }
+    }
 
     public ValueTask DisposeAsync()
     {
