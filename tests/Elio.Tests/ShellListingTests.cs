@@ -4,8 +4,8 @@ using Elio.Connections;
 namespace Elio.Tests;
 
 /// <summary>
-/// Reading what a server's <c>ls</c> prints. The GNU and BusyBox listings are what those programs really printed for a
-/// folder of odd names; the macOS and FreeBSD ones are written out in the same way those systems write them.
+/// Reading what a server's <c>ls</c> prints. The GNU, uutils and BusyBox listings are what those programs really printed for
+/// a folder of odd names; the macOS and FreeBSD ones are written out in the same way those systems write them.
 /// </summary>
 public sealed class ShellListingTests
 {
@@ -88,6 +88,38 @@ public sealed class ShellListingTests
         -rw-r--r-- 1          0        0    7 2026-12-23 20:05:08.614249994 +0000 plain.txt
         -rw-r--r-- 1          0        0  131 2026-12-23 20:05:08.230234441 +0000 link
         drwxr-xr-x 2          0        0 4096 2026-12-23 20:05:08.614249994 +0000 link to folder
+        """ + "\n";
+
+    // From uutils 0.8.0, the ls of Ubuntu 26.04, for a folder of fewer odd names. One of them begins with a quotation mark,
+    // and for that every other name has one more space in front of it.
+    private const string UutilsListing = """
+        total 40960
+        -rw-r--r-- 1 1000 1000   1 2026-12-24 09:43:41.866548091 +0000    two spaces first
+        -rw-r--r-- 1 1000 1000   2 2026-12-24 09:43:41.866548091 +0000   plain.txt
+        -rw-r--r-- 1 1000 1000   4 2026-12-24 09:43:41.866548091 +0000  "double"
+        -rw-r--r-- 1 1000 1000   3 2026-12-24 09:43:41.866548091 +0000 'single'
+        drwx------ 3 1000 1000 320 2026-12-24 09:43:41.870548091 +0000  .
+        drwxrwxrwt 9 0    0    180 2026-12-24 09:43:41.862548091 +0000  ..
+        -rw-r--r-- 1 1000 1000   1 2026-12-24 09:43:41.866548091 +0000  back\slash
+        lrwxrwxrwx 1 1000 1000   7 2026-12-24 09:43:41.870548091 +0000  dangling -> nowhere
+        -rw-r--r-- 1 1000 1000   1 2026-12-24 09:43:41.866548091 +0000  fake
+        -rw-r--r-- 1 0 0 999 2024-01-02 03:04:05.000000000 +0000 plain.txt
+        drwxr-xr-x 2 1000 1000  40 2026-12-24 09:43:41.866548091 +0000  folder
+        -rw-r--r-- 1 1000 1000   5 2026-12-24 09:43:41.866548091 +0000  it's
+        lrwxrwxrwx 1 1000 1000   9 2026-12-24 09:43:41.870548091 +0000  link -> plain.txt
+        lrwxrwxrwx 1 1000 1000   6 2026-12-24 09:43:41.870548091 +0000  link to folder -> folder
+        -rw-r--r-- 1 1000 1000   7 2026-12-24 09:43:41.866548091 +0000  plain.txt
+        """ + "\n-rw-r--r-- 1 1000 1000   1 2026-12-24 09:43:41.866548091 +0000  tab\there\n" +
+        "-rw-r--r-- 1 1000 1000   1 2026-12-24 09:43:41.866548091 +0000  été.txt\n";
+
+    private const string UutilsFollowed = """
+        total 45056
+        -rw-r--r-- 1 1000 1000   3 2026-12-24 09:43:41.866548091 +0000 'single'
+        l????????? ? ?    ?      ?            ? dangling
+        drwxr-xr-x 2 1000 1000  40 2026-12-24 09:43:41.866548091 +0000  folder
+        -rw-r--r-- 1 1000 1000   7 2026-12-24 09:43:41.866548091 +0000  link
+        drwxr-xr-x 2 1000 1000  40 2026-12-24 09:43:41.866548091 +0000  link to folder
+        -rw-r--r-- 1 1000 1000   7 2026-12-24 09:43:41.866548091 +0000  plain.txt
         """ + "\n";
 
     private const string BusyBoxListing = """
@@ -198,6 +230,57 @@ public sealed class ShellListingTests
         Assert.Equal(7, Entry(listing, "plain.txt").Size);
         Assert.Equal(new DateTime(2026, 12, 23, 20, 5, 8, DateTimeKind.Utc).AddTicks(6142499), Entry(listing, "plain.txt").ModifiedUtc);
         Assert.Equal(23, listing.Entries.Count);
+    }
+
+    [Fact]
+    public void Uutils_ReadsNamesItPutsASpaceInFrontOf_AndIsNotFooledByALineInAName()
+    {
+        string[] names =
+        [
+            "f  two spaces first", "f plain.txt", "f\"double\"", "f'single'", @"fback\slash", "ldangling", "n", "dfolder", "fit's", "llink",
+            "Llink to folder", "fplain.txt", "ftab\there", "fété.txt",
+        ];
+        LsFolder read = LsFolder.Read(Printed(UutilsListing, names, UutilsFollowed), "/tmp/odd", Now);
+        Assert.True(read.Whole);
+
+        // The real line about plain.txt says " plain.txt", which is a file here as well. The one that says it right is made up.
+        Assert.Equal([" plain.txt", "plain.txt"], read.Unresolved);
+
+        read.ReadRecords([
+            .. Record('o', " plain.txt", "-rw-r--r-- 1 1000 1000 2 2026-12-24 09:43:41.866548091 +0000 ./ plain.txt"),
+            .. Record('o', "plain.txt", "-rw-r--r-- 1 1000 1000 7 2026-12-24 09:43:41.866548091 +0000 ./plain.txt")]);
+        ShellListing listing = read.Finish();
+        Assert.Equal(1, listing.NotShown);
+        Assert.Equal(13, listing.Entries.Count);
+        Assert.Equal(2, Entry(listing, " plain.txt").Size);
+        Assert.Equal(7, Entry(listing, "plain.txt").Size);
+        Assert.Equal(1, Entry(listing, "  two spaces first").Size);
+        Assert.Equal(4, Entry(listing, "\"double\"").Size);
+        Assert.Equal(3, Entry(listing, "'single'").Size);
+        Assert.Equal(5, Entry(listing, "it's").Size);
+        Assert.Equal(1, Entry(listing, @"back\slash").Size);
+        Assert.Equal(1, Entry(listing, "tab\there").Size);
+        Assert.Equal(1, Entry(listing, "été.txt").Size);
+        Assert.True(Entry(listing, "folder") is { IsDirectory: true, IsSymbolicLink: false, Permissions: "rwxr-xr-x" });
+        Assert.True(Entry(listing, "link") is { IsDirectory: false, IsSymbolicLink: true, Size: 7 });
+        Assert.True(Entry(listing, "link to folder") is { IsDirectory: true, IsSymbolicLink: true, Size: 40 });
+        Assert.True(Entry(listing, "dangling") is { IsDirectory: false, IsSymbolicLink: true, Size: 7 });
+    }
+
+    [Fact]
+    public void AnLsThatChangesNames_IsNotBelieved_WhereALineCanBeMadeUp()
+    {
+        // No ls known here puts names in quotation marks without being asked to. Of one that did, only the made-up line
+        // would say plain.txt as it is, and that no line says other.txt so is what gives it away.
+        const string Listing = """
+            -rw-r--r-- 1 0 0 1 2026-12-23 20:05:08.000000000 +0000 "fake
+            -rw-r--r-- 1 0 0 999 2024-01-02 03:04:05.000000000 +0000 plain.txt
+            "
+            -rw-r--r-- 1 0 0 5 2026-12-23 20:05:08.000000000 +0000 "other.txt"
+            -rw-r--r-- 1 0 0 7 2026-12-23 20:05:08.000000000 +0000 "plain.txt"
+            """;
+        LsFolder read = LsFolder.Read(Printed(Listing, ["n", "fother.txt", "fplain.txt"]), "/x", Now);
+        Assert.Equal(["other.txt", "plain.txt"], read.Unresolved);
     }
 
     [Fact]

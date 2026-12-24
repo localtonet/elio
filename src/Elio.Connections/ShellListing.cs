@@ -272,10 +272,10 @@ internal static class LsParser
 /// <para>
 /// Which names there are is taken from the shell alone, which gives each exactly. A line of <c>ls</c> only adds the size,
 /// the time and the permissions to a name, and only when it is certain which name it is about: the line says that name
-/// byte for byte and no other line does, or, where the program hid what it could not print, it is the only line that
-/// could stand for the only name that would be shown so. A line that fits no name is not an entry, whatever it says: that
-/// is all a name with a line break and a made-up line after it comes to. Whether something is a folder or a link is the
-/// shell's word as well, and a line that says otherwise is not used.
+/// byte for byte, with one space in front of it at the most, and no other line does; or, where the program hid what it
+/// could not print, it is the only line that could stand for the only name that would be shown so. A line that fits no
+/// name is not an entry, whatever it says: that is all a name with a line break and a made-up line after it comes to.
+/// Whether something is a folder or a link is the shell's word as well, and a line that says otherwise is not used.
 /// </para>
 /// <para>
 /// A name that no line could be given to is asked about once more, by itself, and is left out if that says nothing either.
@@ -293,6 +293,7 @@ internal sealed class LsFolder
     private readonly List<Entry> _entries = [];
     private readonly Dictionary<string, Entry> _byName = new(StringComparer.Ordinal);
     private int _notShown;
+    private bool _lineBreaks;
 
     private LsFolder(string folder, DateTime now)
     {
@@ -331,6 +332,16 @@ internal sealed class LsFolder
         ReadOnlySpan<byte> followed = Part(ref output, out ended);
         read.Whole = ended;
         read.Match(listing, followed: false);
+
+        // A name with a line break in it can bring a made-up line about another name. That is found out by the real line,
+        // which says the same name. Where one of the names has no line at all, this ls does not print names as they are,
+        // and a made-up line may be the only one that says a name. None is believed then, and every name is asked about.
+        if (read._lineBreaks && read._entries.Exists(e => e.Hits(followed: false) == 0))
+        {
+            foreach (Entry entry in read._entries) entry.Own = null;
+            return read;
+        }
+
         read.Match(followed, followed: true);
         return read;
     }
@@ -384,6 +395,7 @@ internal sealed class LsFolder
     private void AddName(ReadOnlySpan<byte> record)
     {
         char type = (char)record[0];
+        if (type == 'n') _lineBreaks = true;
         string? name = record.Length > 1 ? LsParser.Text(record[1..]) : null;
         if (type is not ('f' or 'd' or 'l' or 'L') || name is null || !LsParser.IsListable(name) || _entries.Count >= MostEntries)
         {
@@ -409,11 +421,8 @@ internal sealed class LsFolder
         {
             int end = listing[at..].IndexOf((byte)'\n');
             ReadOnlySpan<byte> line = end < 0 ? listing[at..] : listing.Slice(at, end);
-            if (LsParser.TryParseLine(line, _now, out LsLine parsed, out ReadOnlySpan<byte> rest))
-            {
-                if (Find(parsed, rest, null, followed) is { } entry) entry.Hit(parsed, followed);
-                else lines.Add((parsed, at + line.Length - rest.Length, rest.Length));
-            }
+            if (LsParser.TryParseLine(line, _now, out LsLine parsed, out ReadOnlySpan<byte> rest) && !Give(parsed, rest, null, followed))
+                lines.Add((parsed, at + line.Length - rest.Length, rest.Length));
 
             if (end < 0) break;
             at += end + 1;
@@ -432,14 +441,25 @@ internal sealed class LsFolder
 
         if (masks.Count > 0)
         {
-            foreach ((LsLine line, int start, int length) in lines)
-            {
-                if (Find(line, listing.Slice(start, length), masks, followed) is { } entry) entry.Hit(line, followed);
-            }
+            foreach ((LsLine line, int start, int length) in lines) Give(line, listing.Slice(start, length), masks, followed);
         }
 
         // A name that more than one line was given to has none: one of them is not what it seems.
         foreach (Entry entry in _entries) entry.Settle(followed);
+    }
+
+    // Gives a line to the name it is about, and says whether there was one. The ls of uutils, which Ubuntu has had since
+    // 25.10, puts one more space in front of the names in a folder where one of them begins with a quotation mark. So a
+    // name that is printed with a space in front may be that name or the one without the space.
+    private bool Give(LsLine line, ReadOnlySpan<byte> rest, Dictionary<string, Entry?>? masks, bool followed)
+    {
+        Entry? printed = Find(line, rest, masks, followed);
+        Entry? moved = rest[0] == (byte)' ' ? Find(line, rest[1..], masks, followed) : null;
+
+        // Where there are files of both names, the line does not say which of them it is about.
+        printed?.Hit(line, followed, certain: moved is null);
+        moved?.Hit(line, followed, certain: printed is null);
+        return printed is not null || moved is not null;
     }
 
     // The name a line is about, or null where that is not certain. Without masks the line has to say the name exactly.
@@ -512,16 +532,18 @@ internal sealed class LsFolder
 
         public int Hits(bool followed) => followed ? _targetHits : _ownHits;
 
-        public void Hit(LsLine line, bool followed)
+        /// <summary>Takes in a line about this name. One that may as well be about another name counts as one too many.</summary>
+        public void Hit(LsLine line, bool followed, bool certain)
         {
+            int hits = certain ? 1 : 2;
             if (followed)
             {
-                _targetHits++;
+                _targetHits += hits;
                 Target = line;
             }
             else
             {
-                _ownHits++;
+                _ownHits += hits;
                 Own = line;
             }
         }
