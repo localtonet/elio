@@ -17,6 +17,8 @@ public sealed class Vault
 
     private static readonly byte[] Context = "elio-vault-v1"u8.ToArray();
 
+    // The folder this vault was opened in. Its files are there, and the system's keychain keeps its key under that name.
+    private readonly string _directory = ElioPaths.DataDirectory;
     private readonly string _keyPath = Path.Combine(ElioPaths.DataDirectory, "vault.key");
     private readonly string _dataPath = Path.Combine(ElioPaths.DataDirectory, "vault.dat");
     private readonly Lock _gate = new();
@@ -326,14 +328,14 @@ public sealed class Vault
     private bool KeychainHolds(byte[] key) =>
         _protector is null
         && SystemKeyStore.Supported
-        && SystemKeyStore.Read(ElioPaths.DataDirectory) is byte[] kept
+        && SystemKeyStore.Read(_directory) is byte[] kept
         && CryptographicOperations.FixedTimeEquals(kept, key);
 
     // Takes the key out of the system's keychain, which gave it out a moment ago. Whether that worked is read from
     // the keychain itself, since the tools answer differently when there was nothing to remove.
     private bool LetGoOf(byte[] key)
     {
-        _ = SystemKeyStore.Remove(ElioPaths.DataDirectory);
+        _ = SystemKeyStore.Remove(_directory);
         return !KeychainHolds(key);
     }
 
@@ -360,7 +362,7 @@ public sealed class Vault
             }
 
             // The file is the only place the key is in, so it goes only once the keychain gives the key back out.
-            if (!SystemKeyStore.Supported || !SystemKeyStore.Write(ElioPaths.DataDirectory, _key) || !KeychainHolds(_key))
+            if (!SystemKeyStore.Supported || !SystemKeyStore.Write(_directory, _key) || !KeychainHolds(_key))
                 throw new VaultLockedException(VaultLockReason.Unavailable, L.T("This system has nowhere else to keep the vault's key, so the password stays."));
 
             File.Delete(_keyPath);
@@ -502,7 +504,7 @@ public sealed class Vault
         {
             if (_protector is not null) return LoadOrCreateProtectedKey(_protector, stored, prompt, out locked);
             if (!SystemKeyStore.Supported) return null;
-            if (SystemKeyStore.Read(ElioPaths.DataDirectory) is { Length: KeySize } kept) return kept;
+            if (SystemKeyStore.Read(_directory) is { Length: KeySize } kept) return kept;
 
             // The keychain has no key. That may be so only since a moment ago: a password that is being set writes the
             // file first and takes the key out of the keychain then. So the file is looked at again before a new key
@@ -594,10 +596,10 @@ public sealed class Vault
     }
 
     // On macOS and Linux the key lives in the system's keychain, not in a file beside the vault.
-    private static byte[]? CreateStoredKey()
+    private byte[]? CreateStoredKey()
     {
         byte[] key = RandomNumberGenerator.GetBytes(KeySize);
-        return SystemKeyStore.Write(ElioPaths.DataDirectory, key) ? key : null;
+        return SystemKeyStore.Write(_directory, key) ? key : null;
     }
 
     private const string SetAside = ".unreadable-";

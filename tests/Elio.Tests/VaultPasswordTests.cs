@@ -16,13 +16,14 @@ public sealed class VaultPasswordTests : TempDataDirectoryTest, IDisposable
     private const string Password = "correct horse battery";
 
     private readonly TestVaultKeys _keys = new(new TestKeyProtector(1));
+    private readonly IKeyStore? _keychainBefore = SystemKeyStore.Override;
 
     public VaultPasswordTests() => VaultPassword.CostOverride = (64, 1, 1);
 
     public new void Dispose()
     {
         VaultPassword.CostOverride = null;
-        SystemKeyStore.Override = null;
+        SystemKeyStore.Override = _keychainBefore;
         WindowsHelloProtector.SignerOverride = null;
         WindowsHelloProtector.Lock();
         _keys.Dispose();
@@ -709,6 +710,26 @@ public sealed class VaultPasswordTests : TempDataDirectoryTest, IDisposable
         Assert.False(next.IsLocked);
         Assert.False(next.PasswordEnabled);
         Assert.Equal("server-password", next.Get(id));
+    }
+
+    [Fact]
+    public void Keychain_IsAskedForTheKeyOfTheVaultsOwnFolder_AlsoOnceTheDataFolderIsAnother()
+    {
+        // The folder is named by a variable, which the tests change while the app's one vault goes on. The files of that
+        // vault stay where they are, and its key has to be looked for under the same name.
+        FakeKeychain keychain = UseKeychain();
+        Guid id = Guid.NewGuid();
+        var vault = new Vault();
+        vault.Set(id, "server-password");
+        Environment.SetEnvironmentVariable("ELIO_DATA_DIR", TestData.Root);
+
+        vault.SetPassword(Password);
+        Assert.Equal(0, keychain.Count);
+        vault.RemovePassword();
+        Assert.Equal(1, keychain.Count);
+
+        Environment.SetEnvironmentVariable("ELIO_DATA_DIR", DataDirectory);
+        Assert.Equal("server-password", new Vault().Get(id));
     }
 
     [Fact]

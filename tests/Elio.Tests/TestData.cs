@@ -8,7 +8,7 @@ namespace Elio.Tests;
 
 /// <summary>
 /// Points Elio's data folder at a temporary one before any test runs, so nothing here can read or write the
-/// real settings, server list or known hosts of whoever runs the tests.
+/// real settings, server list or known hosts of whoever runs the tests. Nor does anything here ask their keychain.
 /// </summary>
 internal static class TestData
 {
@@ -23,6 +23,11 @@ internal static class TestData
         Directory.CreateDirectory(Root);
         Environment.SetEnvironmentVariable("ELIO_DATA_DIR", Root);
         AppDomain.CurrentDomain.ProcessExit += (_, _) => Delete(Root);
+
+        // The app has one vault, made by whichever test asks for anything of the app first, and on a Mac its key would go
+        // to the login keychain and stay there. Windows keeps it in the data folder. A system without a keychain is left
+        // as it is, because there the vault goes another way, which is worth a test too.
+        if (!OperatingSystem.IsWindows() && SystemKeyStore.Supported) SystemKeyStore.Override = new TestKeychain();
     }
 
     public static void Delete(string folder)

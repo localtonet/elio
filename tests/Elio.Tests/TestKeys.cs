@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Elio.Core;
 
 namespace Elio.Tests;
@@ -29,4 +30,27 @@ internal sealed class TestVaultKeys : IDisposable
     public TestVaultKeys(IKeyProtector? protector = null) => VaultKeys.Platform = protector ?? new TestKeyProtector();
 
     public void Dispose() => VaultKeys.Platform = _before;
+}
+
+/// <summary>
+/// Stands in for the login keychain of a Mac, or the keyring of a Linux desktop, for a vault that was made without a test
+/// protector. It keeps one key for each data folder, as they do, and forgets them all when the tests are over.
+/// </summary>
+internal sealed class TestKeychain : IKeyStore
+{
+    private readonly ConcurrentDictionary<string, byte[]> _kept = new(StringComparer.Ordinal);
+
+    public byte[]? Read(string dataDirectory) => _kept.TryGetValue(dataDirectory, out byte[]? key) ? [.. key] : null;
+
+    public bool Write(string dataDirectory, byte[] key)
+    {
+        _kept[dataDirectory] = [.. key];
+        return true;
+    }
+
+    public bool Remove(string dataDirectory)
+    {
+        _kept.TryRemove(dataDirectory, out _);
+        return true;
+    }
 }

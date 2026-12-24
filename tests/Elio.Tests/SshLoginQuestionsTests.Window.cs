@@ -17,6 +17,7 @@ public sealed partial class SshLoginQuestionsTests
     /// password when a server says no. A login that fails costs nothing that is saved, and what is typed is saved once a
     /// login with it has worked.
     /// </summary>
+    /// <remarks>A login over SSH that works opens a terminal, so those tests need its engine. A desktop needs none.</remarks>
     [Collection(WindowCollection.Name)]
     public sealed class FromTheWindow(WindowFixture app)
     {
@@ -108,7 +109,7 @@ public sealed partial class SshLoginQuestionsTests
             window.Click(window.Find<Button>("pane-action"));
         }
 
-        [Fact]
+        [EngineFact]
         public void AfterAMistypedCode_TheSavedPasswordGoesWithTheNextOne()
         {
             using StandingServer server = Server([AsksForPassword, AsksForCode], answers => answers is [Password, Code]);
@@ -132,7 +133,7 @@ public sealed partial class SshLoginQuestionsTests
             });
         }
 
-        [Fact]
+        [EngineFact]
         public void ACodeTypedIntoTheBoxOfThePassword_DoesNotTakeThePlaceOfTheSavedOne()
         {
             using StandingServer server = Server([AsksForPassword, AsksForCode], answers => answers is [Password, Code]);
@@ -156,7 +157,7 @@ public sealed partial class SshLoginQuestionsTests
             });
         }
 
-        [Fact]
+        [EngineFact]
         public void ANewPassword_IsSavedOnceTheLoginWithItHasWorked()
         {
             using StandingServer server = Server([AsksForPassword, AsksForCode], answers => answers is [New, Code]);
@@ -177,7 +178,7 @@ public sealed partial class SshLoginQuestionsTests
             });
         }
 
-        [Fact]
+        [EngineFact]
         public void AMistypedCodeWhereNoPasswordIsSaved_CanBeTypedAgain_AndNothingIsSavedForIt()
         {
             // Whoever has a Kerberos ticket is asked for no password, and may still be asked for a code.
@@ -203,7 +204,7 @@ public sealed partial class SshLoginQuestionsTests
             });
         }
 
-        [Fact]
+        [EngineFact]
         public void ARefusedPassword_StaysSaved_IsNotSentAgainByItself_AndGivesWayToOneThatWorks()
         {
             using StandingServer server = Server([AsksForPassword], answers => answers is [New]);
@@ -235,7 +236,7 @@ public sealed partial class SshLoginQuestionsTests
             });
         }
 
-        [Fact]
+        [EngineFact]
         public void ASavedPasswordThatWasTurnedDown_CanBeSentOnceMore()
         {
             // As when the account was locked for a while.
