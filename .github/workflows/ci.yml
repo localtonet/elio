@@ -7,6 +7,10 @@
 # Those that start the window and click through it (WindowTests) use Avalonia without a screen, so no runner needs a
 # display for them.
 #
+# The Mac is one with an Intel processor. GitHub is short of Macs with Apple's own: on 2026-12-24 three runs in a row were
+# given none, and a job that waits for one longer than 15 minutes is cancelled. Elio is made for both kinds. A release is
+# still built on Apple's own (release.yml).
+#
 # The iPhone and iPad app is not built here: so far only a release builds it (release.yml), on a Mac.
 name: CI
 
@@ -31,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
