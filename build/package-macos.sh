@@ -26,17 +26,15 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$PUBLISH/elio" "$PUBLISH"/*.dylib "$APP/Contents/MacOS/"
 chmod 755 "$APP/Contents/MacOS/elio"
 
-# The icon, drawn from the same picture the website uses, in every size macOS asks for.
+# The icon, in every size macOS asks for. build/icon-1024.png is the website's favicon.svg as a Mac drew it once, with
+# "qlmanage -t -s 1024". It is not drawn here any more, because GitHub's Intel Macs with macOS 26 can wait for good for
+# the service that draws icons (https://github.com/actions/runner-images/issues/14751).
 ICONSET=$WORK/Elio.iconset
 mkdir "$ICONSET"
-qlmanage -t -s 1024 -o "$WORK" "$ROOT/web/Elio.Web/wwwroot/favicon.svg" > /dev/null 2>&1 || true
-PICTURE=$WORK/favicon.svg.png
-# On a Mac that does not draw it, the same picture as the website has it ready, only smaller. Not an app without an icon.
-[ -f "$PICTURE" ] || PICTURE=$ROOT/web/Elio.Web/wwwroot/img/icon-512.png
 for size in 16 32 128 256 512; do
-    sips -z $size $size "$PICTURE" --out "$ICONSET/icon_${size}x${size}.png" > /dev/null
     double=$((size * 2))
-    sips -z $double $double "$PICTURE" --out "$ICONSET/icon_${size}x${size}@2x.png" > /dev/null
+    sips -z $size $size "$ROOT/build/icon-1024.png" --out "$ICONSET/icon_${size}x${size}.png" > /dev/null
+    sips -z $double $double "$ROOT/build/icon-1024.png" --out "$ICONSET/icon_${size}x${size}@2x.png" > /dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Elio.icns"
 

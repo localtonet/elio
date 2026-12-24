@@ -108,10 +108,14 @@ jobs:
   # from a download, so it needs a signature but no notarization.
   #
   # This job and the "macos" one below run on a Mac with an Intel processor, because GitHub is short of Macs with
-  # Apple's own (see ci.yml). Each of them builds for both kinds, so it makes no difference to what comes out.
+  # Apple's own (see ci.yml, also for why it is macOS 15). Each of them builds for both kinds, so it makes no difference
+  # to what comes out. DEVELOPER_DIR picks the Xcode for macOS 26 there, which is not the one it starts with.
   mac-helper:
     needs: languages
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
 
@@ -254,7 +258,10 @@ jobs:
   #   and to notarize: MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_PASSWORD (an app-specific password), MACOS_NOTARY_TEAM_ID
   macos:
     needs: languages
-    runs-on: macos-26-intel
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     strategy:
       fail-fast: false
       matrix:
