@@ -29,15 +29,16 @@ chmod 755 "$APP/Contents/MacOS/elio"
 # The icon, drawn from the same picture the website uses, in every size macOS asks for.
 ICONSET=$WORK/Elio.iconset
 mkdir "$ICONSET"
-qlmanage -t -s 1024 -o "$WORK" "$ROOT/web/Elio.Web/wwwroot/favicon.svg" > /dev/null 2>&1
-if [ -f "$WORK/favicon.svg.png" ]; then
-    for size in 16 32 128 256 512; do
-        sips -z $size $size "$WORK/favicon.svg.png" --out "$ICONSET/icon_${size}x${size}.png" > /dev/null
-        double=$((size * 2))
-        sips -z $double $double "$WORK/favicon.svg.png" --out "$ICONSET/icon_${size}x${size}@2x.png" > /dev/null
-    done
-    iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Elio.icns"
-fi
+qlmanage -t -s 1024 -o "$WORK" "$ROOT/web/Elio.Web/wwwroot/favicon.svg" > /dev/null 2>&1 || true
+PICTURE=$WORK/favicon.svg.png
+# On a Mac that does not draw it, the same picture as the website has it ready, only smaller. Not an app without an icon.
+[ -f "$PICTURE" ] || PICTURE=$ROOT/web/Elio.Web/wwwroot/img/icon-512.png
+for size in 16 32 128 256 512; do
+    sips -z $size $size "$PICTURE" --out "$ICONSET/icon_${size}x${size}.png" > /dev/null
+    double=$((size * 2))
+    sips -z $double $double "$PICTURE" --out "$ICONSET/icon_${size}x${size}@2x.png" > /dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Elio.icns"
 
 # CFBundleVersion takes digits and dots only, so a pre-release's "-beta.1" is left to the short version string.
 BUILD_VERSION=$(echo "$VERSION" | sed 's/[-+].*//')

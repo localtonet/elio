@@ -106,9 +106,12 @@ jobs:
 
   # Elio's screen helper for a Mac, which the Windows builds carry and send to the Mac over SSH. It is not installed
   # from a download, so it needs a signature but no notarization.
+  #
+  # This job and the "macos" one below run on a Mac with an Intel processor, because GitHub is short of Macs with
+  # Apple's own (see ci.yml). Each of them builds for both kinds, so it makes no difference to what comes out.
   mac-helper:
     needs: languages
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
 
@@ -251,7 +254,7 @@ jobs:
   #   and to notarize: MACOS_NOTARY_APPLE_ID, MACOS_NOTARY_PASSWORD (an app-specific password), MACOS_NOTARY_TEAM_ID
   macos:
     needs: languages
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     strategy:
       fail-fast: false
       matrix:

@@ -8,8 +8,8 @@
 # display for them.
 #
 # The Mac is one with an Intel processor. GitHub is short of Macs with Apple's own: on 2026-12-24 three runs in a row were
-# given none, and a job that waits for one longer than 15 minutes is cancelled. Elio is made for both kinds. A release is
-# still built on Apple's own (release.yml).
+# given none, and a job that waits for one longer than 15 minutes is cancelled. Elio is made for both kinds, and a release
+# builds the packages for both on an Intel one too (release.yml).
 #
 # The iPhone and iPad app is not built here: so far only a release builds it (release.yml), on a Mac.
 name: CI
