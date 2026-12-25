@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Elio's window opens where it was closed and as large as it was, filling the screen if it did. Where the screen it stood on is gone, it opens on one that is there.
 - **Commands run by AI tools** is a list in the column the tools run in now. Beside a tool it is folded away under it.
 - **Mark commands in this shell** also has the shell say which folder it is in (OSC 7).
 - **Clear screen and history** is in a terminal's right-click menu too.
@@ -28,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Clear screen and history** left `^L` behind in the Command Prompt of Windows, which has no key for drawing its prompt again. While a program was running, the shell came upon that key when the program had ended and cleared the screen a second time, with the last lines of the program on it. A device on a serial port was sent the key as well, and is sent nothing now.
 - A terminal could keep some hundreds of lines fewer than **Lines of output a terminal keeps to scroll back through** says. It keeps at least that many now.
 - A local shell that went on while Elio was closed is picked up again without the bells, notifications, automatic answers and file transfers of what it had printed until then. All of them came a second time. The keyboard mode a program in it had asked for is no longer lost either.
+- When Elio was closed while it asked for the vault's password at its start, the tabs of last time were forgotten.
 - In Arabic, Hebrew, Persian and Urdu the window's own buttons, such as the one that closes it, lay over Elio's name.
 - On a Mac, a shell of the computer itself did not know the size of its terminal until the window changed its size. Programs in it took it to be 80 by 24, and their lines could wrap in the wrong place. It knows the size from the start now.
 - On the touchpad a phone shows under a remote desktop, a button stays down for as long as a finger is on it, whatever another finger does on the pad. A short touch on the pad used to let go of the button, and of the window that was being moved with it. A finger that slides on the button it holds now moves the pointer too, so one finger is enough to drag.

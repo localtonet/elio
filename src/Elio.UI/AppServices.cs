@@ -390,14 +390,16 @@ public static class AppServices
         () => SyncCoordinator.Snapshot(withSecrets: true),
         () => DateTime.UtcNow);
 
-    /// <summary>Records the tabs open in every window, so a restart can bring them back.</summary>
+    /// <summary>Records the tabs open in every window and where the one in front stands, so a restart can bring them back.</summary>
     public static void SaveLayout()
     {
-        var layout = new SessionLayout();
+        SaveHistory();
+        if (OpenViews.All.Any(view => view.TabsToCome)) return;
+
+        var layout = new SessionLayout { Window = OpenViews.Windows.LastOrDefault()?.Place };
         foreach (WorkspaceView workspace in WorkspaceView.All) layout.Tabs.AddRange(workspace.ExportTabs());
         layout.ServersHidden = OpenViews.Windows.LastOrDefault()?.View.HostList.IsVisible == false;
         LayoutStore.Save(layout);
-        SaveHistory();
     }
 }
 

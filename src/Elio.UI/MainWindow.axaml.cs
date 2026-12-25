@@ -30,12 +30,14 @@ public partial class MainWindow : Window
 
         // Otherwise the search box takes the focus, and its ring is the first thing anyone sees.
         Opened += (_, _) => FocusManager?.Focus(null);
+        WatchPlace();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == ActualTransparencyLevelProperty) ShowBackdrop();
+        if (change.Property == WindowStateProperty) NotePlaceSoon();
     }
 
     // Without a backdrop from the system the window has to be its own, or the sidebar's tint would lie on nothing.

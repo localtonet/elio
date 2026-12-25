@@ -15,9 +15,24 @@ public partial class MainView
     /// </summary>
     public async Task OpenVaultThenRestoreAsync()
     {
-        await OpenVaultAsync();
+        TabsToCome = true;
+        try
+        {
+            await OpenVaultAsync();
+        }
+        finally
+        {
+            TabsToCome = false;
+        }
+
         RestoreSession();
     }
+
+    /// <summary>
+    /// Set while the vault is being opened at the start. The tabs of last time are only in their file until then, so it is not
+    /// to be written over: Elio may be closed at the question for the password.
+    /// </summary>
+    internal bool TabsToCome { get; private set; }
 
     /// <summary>
     /// Opens the vault where it is shut: by asking for its password if it has one, and otherwise the way Windows

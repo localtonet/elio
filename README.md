@@ -84,7 +84,7 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 - Closing a window asks first while it has connections open or a program running in a local shell, since closing ends them. A local shell that only sits at its prompt is not asked about; on macOS, where Elio cannot see what a shell is running, it is. Closing the last window asks as well while port forwards run without a terminal. **Ask before closing a window that has connections open or programs running** in Settings turns the question off. Running transfers and unsaved changes in the editor are asked about either way.
 - Drag a tab along the strip to reorder it, or out of it to give it a window of its own without dropping the connection (also **Move to new window** in the tab's menu). **Show beside the current tab** and **Show below the current tab** fold any tab into another as a split.
 - Right-click a tab to rename it, give it a color, pin it, or close the others. **Reopen closed tab** is `Ctrl+Shift+Z` and **Last used tab** is `Ctrl+Shift+O`.
-- Session restore: tabs, panes and their sizes come back after a restart (**Restore tabs at startup** in Settings).
+- Session restore: tabs, panes and their sizes come back after a restart (**Restore tabs at startup** in Settings). The window opens where it was closed and as large as it was, filling the screen if it did. Where the screen it stood on is no longer there, it opens on one that is.
 - A split opens in the folder the first pane is in, and a status line under every pane shows what is running there and the terminal's size.
 
 ![The window with the server list hidden: two terminals side by side have all of its width, and a button at the left of the tabs brings the list back](docs/screenshots/list-hidden-dark.webp)

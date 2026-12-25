@@ -95,6 +95,7 @@ public partial class App : Application
         {
             case IClassicDesktopStyleApplicationLifetime desktop:
                 var window = new MainWindow();
+                window.StandAsBefore(AppServices.LoadLayout().Window);
                 desktop.MainWindow = window;
                 AnnounceWindow(window);
                 window.View.ShowServers(!AppServices.LoadLayout().ServersHidden);
