@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Elio.Core;
 
@@ -56,6 +57,7 @@ public sealed class DesktopSettings : CarriesUnknown
     public uint? KeyboardLayout { get; set; }
 
     /// <summary>The fixed size, or null where there is none that can be asked for.</summary>
+    [JsonIgnore]
     public (int Width, int Height)? FixedSize =>
         Width is >= LeastSide and <= MostSide && Height is >= LeastSide and <= MostSide ? (Width.Value, Height.Value) : null;
 

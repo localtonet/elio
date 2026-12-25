@@ -53,6 +53,10 @@ public sealed class DesktopSettingsTests
     }
 
     [Fact]
+    public void AFile_HoldsWhatWasChosen_AndNothingWorkedOutFromIt() =>
+        Assert.DoesNotContain(nameof(DesktopSettings.FixedSize), DesktopSettings.TextOf(Everything()));
+
+    [Fact]
     public void AFile_BringsOnlyWhatADesktopCanBeAskedFor()
     {
         static string Host(string name, string desktop) => $$"""{"Name": "{{name}}", "Kind": 5, "Address": "a.example.com", "Desktop": {{desktop}}}""";
