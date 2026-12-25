@@ -401,6 +401,46 @@ public sealed partial class SshLoginQuestionsTests
             });
         }
 
+        [Fact]
+        public void HowADesktopBehindAServerIsShown_IsChosenWithItsLogin_AndKeptForTheServer()
+        {
+            using var server = new StandingServer(TakesThePassword);
+            var computer = new RdpStandIn();
+            HostEntry host = Alice(server);
+
+            IRdpConnector? before = RdpSupport.Connector;
+            RdpSupport.Connector = computer;
+            try
+            {
+                With(host, server.HostKey, Password, (window, workspace) =>
+                {
+                    AppServices.Vault.Set(DesktopLogin.SecretId(host.Id), new DesktopLogin("bob", New, 3390).Write());
+                    _ = workspace.OpenDesktopAsync(host, askLogin: true);
+                    Asked(window, "credential-1");
+                    window.Click(window.Find<Button>("desktop-more", window.Dialogs));
+                    window.Settle();
+                    window.Find<ComboBox>("desktop-quality", window.Dialogs).SelectedIndex = (int)DesktopQuality.Least;
+
+                    // A port that is none brings the form back, with everything as it was.
+                    Answer(window, "credential-2", "no port");
+                    Asked(window, "credential-2");
+                    window.Click(window.Find<Button>("desktop-more", window.Dialogs));
+                    window.Settle();
+                    Assert.Equal((int)DesktopQuality.Least, window.Find<ComboBox>("desktop-quality", window.Dialogs).SelectedIndex);
+                    Answer(window, "credential-2", "3390");
+                    UntilOpen(window);
+
+                    Assert.Equal([$"bob / {New}"], computer.Tried);
+                    Assert.Equal(DesktopQuality.Least, computer.Asked!.Quality);
+                    Assert.Equal(DesktopQuality.Least, AppServices.Library.Hosts.Single(h => h.Id == host.Id).Desktop?.Quality);
+                });
+            }
+            finally
+            {
+                RdpSupport.Connector = before;
+            }
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]

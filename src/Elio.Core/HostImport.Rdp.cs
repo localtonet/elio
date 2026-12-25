@@ -4,8 +4,9 @@ namespace Elio.Core;
 public static partial class HostImport
 {
     /// <summary>
-    /// The computer a .rdp file connects to, as a library with that one server in it. The address, the port and
-    /// the user are taken from the file's "name:type:value" lines. The password is not read.
+    /// The computer a .rdp file connects to, as a library with that one server in it. The address, the port, the user,
+    /// where its sound is heard and whether the clipboard is shared are taken from the file's "name:type:value" lines.
+    /// The password is not read, and neither is the size: every file has one, of a window in that other program.
     /// </summary>
     /// <param name="text">The file's text. Windows writes these files as UTF-16, and decoding them is left to the caller.</param>
     /// <param name="fileName">The file's name or path. The server is called this, without the extension.</param>
@@ -14,6 +15,7 @@ public static partial class HostImport
     {
         string full = string.Empty, user = string.Empty, domain = string.Empty;
         string? serverPort = null;
+        var desktop = new DesktopSettings();
 
         foreach (string line in WithoutEncodingMark(text).Split('\n'))
         {
@@ -22,7 +24,7 @@ public static partial class HostImport
             int value = type < 0 ? -1 : line.IndexOf(':', type + 1);
             if (value < 0) continue;
 
-            // Only these four lines have their value taken out. The password is on another line and is passed over.
+            // Only these lines have their value taken out. The password is on another line and is passed over.
             switch (line[..type].Trim().ToLowerInvariant())
             {
                 case "full address":
@@ -40,6 +42,14 @@ public static partial class HostImport
                 case "domain":
                     domain = line[(value + 1)..].Trim();
                     break;
+
+                case "audiomode":
+                    desktop.Sound = line[(value + 1)..].Trim() switch { "1" => DesktopSound.There, "2" => DesktopSound.Nowhere, _ => DesktopSound.Here };
+                    break;
+
+                case "redirectclipboard":
+                    desktop.OwnClipboard = line[(value + 1)..].Trim() == "0";
+                    break;
             }
         }
 
@@ -49,8 +59,7 @@ public static partial class HostImport
             throw new ImportFormatException(0, L.T("This file does not say which computer to connect to. Its \"full address\" line is missing or empty."));
         }
 
-        var library = new HostLibrary();
-        library.Hosts.Add(ImportedDesktop(
+        HostEntry host = ImportedDesktop(
             Path.GetFileNameWithoutExtension(fileName).Trim(),
             address,
 
@@ -58,8 +67,9 @@ public static partial class HostImport
             port ?? PortOr(serverPort, DesktopLogin.UsualPort),
             user,
             domain,
-            group: null));
-        return library;
+            group: null);
+        host.Desktop = DesktopSettings.Stored(desktop);
+        return new HostLibrary { Hosts = [host] };
     }
 
     /// <summary>

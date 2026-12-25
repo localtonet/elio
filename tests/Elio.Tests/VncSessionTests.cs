@@ -744,7 +744,7 @@ public sealed class VncSessionTests
         {
         }
 
-        public void Resize(int width, int height)
+        public void Resize(int width, int height, int scale = 100)
         {
         }
 

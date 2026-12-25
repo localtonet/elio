@@ -232,7 +232,7 @@ public class RdpTouchTests
     [Fact]
     public void APhoneAsksForADesktopItsNarrowSideCanHold()
     {
-        Assert.Equal((720, 1340), RdpView.DesktopSize(new Size(376, 700), phone: true));
-        Assert.Equal((376, 700), RdpView.DesktopSize(new Size(376, 700), phone: false));
+        Assert.Equal((720, 1340, 100), RdpView.DesktopFor(new Size(376, 700), display: 2.6, phone: true, scales: true, settings: null));
+        Assert.Equal((376, 700, 100), RdpView.DesktopFor(new Size(376, 700), display: 1, phone: false, scales: true, settings: null));
     }
 }

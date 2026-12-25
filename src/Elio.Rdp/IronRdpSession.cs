@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Threading.Channels;
@@ -27,6 +28,7 @@ internal sealed class IronRdpSession : IRdpSession
     private readonly HashSet<RdpPointerButton> _buttons = [];
     private readonly SharedClipboard? _clipboard;
     private readonly NativeAudio? _audio;
+    private readonly DisplayChannel _display;
     private readonly bool _drive;
 
     private DecodedImage _image;
@@ -34,7 +36,9 @@ internal sealed class IronRdpSession : IRdpSession
     private int _width;
     private int _height;
     private RdpRect? _changed;
-    private (int Width, int Height)? _wanted;
+    private (int Width, int Height, int Scale)? _wanted;
+    private int _tellings;
+    private readonly int _firstScale;
     private (int X, int Y) _pointer;
     private Task _reading = Task.CompletedTask;
     private Task _writing = Task.CompletedTask;
@@ -43,11 +47,15 @@ internal sealed class IronRdpSession : IRdpSession
     private bool _disposed;
     private readonly int _sizeStep;
 
-    public IronRdpSession(TcpClient client, SslStream stream, Framed<SslStream> framed, ConnectionResult result, SharedClipboard? clipboard, NativeAudio? audio, bool drive, int sizeStep = 1)
+    /// <param name="scale">How large the server was told to draw everything, in percent. Null for one that does not listen to that.</param>
+    public IronRdpSession(TcpClient client, SslStream stream, Framed<SslStream> framed, ConnectionResult result, SharedClipboard? clipboard, NativeAudio? audio, DisplayChannel display, bool drive, int? scale, int sizeStep)
     {
         _clipboard = clipboard;
         _audio = audio;
+        _display = display;
         _drive = drive;
+        Scales = scale is not null;
+        _firstScale = scale ?? 100;
         _client = client;
         _stream = stream;
         _framed = framed;
@@ -63,6 +71,8 @@ internal sealed class IronRdpSession : IRdpSession
     public event System.Action<RdpCursorKind, RdpCursor?>? CursorChanged;
 
     public Task Completion => _completion.Task;
+
+    public bool Scales { get; }
 
     public void Start()
     {
@@ -161,13 +171,8 @@ internal sealed class IronRdpSession : IRdpSession
             {
                 // Not cancelled when the session closes: the library would stop waiting for the read but leave it behind,
                 // and nobody would look at the error it then ends with. Closing the stream ends the read itself.
-                var (action, payload) = await _framed.ReadPdu();
-                ActiveStageOutputIterator outputs;
-                lock (_gate) outputs = _stage.Process(_image, action, payload);
-                using (outputs)
-                {
-                    if (!await HandleAsync(outputs)) break;
-                }
+                var (action, frame) = await _framed.ReadPdu();
+                if (!await ProcessAsync(action, frame)) break;
 
                 // A size asked for before the server was ready to hear it.
                 lock (_gate) SendResize();
@@ -183,6 +188,18 @@ internal sealed class IronRdpSession : IRdpSession
         {
             _completion.TrySetException(ex);
         }
+    }
+
+    private async Task<bool> ProcessAsync(Devolutions.IronRdp.Action action, byte[] frame)
+    {
+        ActiveStageOutputIterator outputs;
+        lock (_gate)
+        {
+            outputs = _stage.Process(_image, action, frame);
+            _display.Update();
+        }
+
+        using (outputs) return await HandleAsync(outputs);
     }
 
     // False when the server has ended the session.
@@ -211,7 +228,7 @@ internal sealed class IronRdpSession : IRdpSession
                     CursorChanged?.Invoke(RdpCursorKind.Custom, new RdpCursor(Bytes(pointer.Data), pointer.Width, pointer.Height, pointer.HotspotX, pointer.HotspotY));
                     break;
                 case ActiveStageOutputType.DeactivateAll:
-                    await ReactivateAsync();
+                    if (!await ReactivateAsync()) return false;
                     break;
                 case ActiveStageOutputType.Terminate:
                     return false;
@@ -232,7 +249,7 @@ internal sealed class IronRdpSession : IRdpSession
     }
 
     // What a server does when the desktop's size changes: it takes the session down to this point and builds it up again.
-    private async Task ReactivateAsync()
+    private async Task<bool> ReactivateAsync()
     {
         ConnectionActivationSequence sequence;
         lock (_gate) sequence = _stage.CreateConnectionActivation();
@@ -241,10 +258,26 @@ internal sealed class IronRdpSession : IRdpSession
         while (true)
         {
             buffer.Clear();
-            PduHint? hint = sequence.NextPduHint();
-            Written written = hint is null
-                ? sequence.StepNoInput(buffer)
-                : sequence.Step(await _framed.ReadByHint(hint), buffer);
+            Written written;
+            if (sequence.NextPduHint() is null)
+            {
+                written = sequence.StepNoInput(buffer);
+            }
+            else
+            {
+                var (action, frame) = await _framed.ReadPdu();
+
+                // The clipboard, sound and the rest have channels of their own, which do not wait for this. The library
+                // would throw away what comes over them here.
+                if (!IsData(frame, sequence.IoChannelId))
+                {
+                    if (!await ProcessAsync(action, frame)) return false;
+                    continue;
+                }
+
+                written = sequence.Step(frame, buffer);
+            }
+
             if (written.WrittenType != WrittenType.Nothing)
             {
                 var reply = new byte[(int)written.Size.Get()];
@@ -270,29 +303,38 @@ internal sealed class IronRdpSession : IRdpSession
                 _stage.EnableServerPointer = done.EnableServerPointer;
             }
 
-            return;
+            return true;
         }
     }
 
-    public void Resize(int width, int height)
+    // Whether this is something the server sends over a channel: what kind of message it is stands behind seven bytes of
+    // the layers around it, and the channel behind who sent it.
+    private static bool IsData(byte[] frame, int channel) =>
+        frame.Length > 12 && frame[0] == 3 && frame[7] >> 2 == 26 && BinaryPrimitives.ReadUInt16BigEndian(frame.AsSpan(10)) == channel;
+
+    public void Resize(int width, int height, int scale = 100)
     {
         lock (_gate)
         {
             if (_disposed) return;
 
-            _wanted = RdpSizes.Fit(width, height, _sizeStep);
+            (int fitWidth, int fitHeight) = RdpSizes.Fit(width, height, _sizeStep);
+            _wanted = (fitWidth, fitHeight, Scales ? scale : 100);
+            _tellings = 0;
             SendResize();
         }
     }
 
+    // What was asked for stays wanted: a server that begins anew, as Windows does when somebody logs in, is told again.
+    // Not for ever, though, should one begin anew because of what it is told.
     private void SendResize()
     {
-        if (_disposed || _wanted is not { } wanted || _stage.DisplayControlState != DisplayControlState.Ready) return;
-        _wanted = null;
-        if (wanted == (_width, _height)) return;
+        if (_disposed || _wanted is not { } wanted || !_display.IsReady || wanted == _display.Told || _tellings == 3) return;
 
-        ActiveStageOutputIterator? outputs = _stage.EncodedResize((uint)wanted.Width, (uint)wanted.Height);
-        if (outputs is not null) SendAll(outputs);
+        // What the connection began with needs no telling.
+        if (_display.Told is null && wanted == (_width, _height, _firstScale)) return;
+        _tellings++;
+        Send(_display.Tell(_stage, wanted.Width, wanted.Height, wanted.Scale));
     }
 
     public void MouseMove(int x, int y)
@@ -427,6 +469,7 @@ internal sealed class IronRdpSession : IRdpSession
             _image.Dispose();
             _stage.Dispose();
             _audio?.Dispose();
+            _display.Dispose();
         }
     }
 }

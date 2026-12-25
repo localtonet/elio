@@ -511,6 +511,7 @@ public sealed partial class HostListView : UserControl
         edited.Changed(DateTime.UtcNow);
         LibraryEdits.Replace(_library, edited);
         Commit();
+        if (edited.Kind == HostKind.Rdp) WorkspaceView.ShowDesktopsAsChosen(edited.Id, edited.Desktop);
     }
 
     private async Task RemoveAsync(HostEntry host)

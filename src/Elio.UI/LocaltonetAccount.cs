@@ -292,6 +292,16 @@ public sealed class LocaltonetAccount
         Notify();
     }
 
+    /// <summary>Keeps what the user has chosen for a device's desktop. That stays on this computer too.</summary>
+    public void KeepDesktop(HostEntry device, DesktopSettings? settings)
+    {
+        HostEntry now = _cache.Devices.FirstOrDefault(d => d.Id == device.Id) ?? device;
+        now.Desktop = settings;
+        now.Changed(DateTime.UtcNow);
+        _store.Save(_cache);
+        Notify();
+    }
+
     /// <summary>
     /// Asks Localtonet for each account's current device list. While the vault is shut there is no key to ask with, and
     /// what is known stays as it is: it is asked for again once the vault is open.

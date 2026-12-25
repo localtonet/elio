@@ -35,6 +35,7 @@ public static class DeviceEntries
                 AllowMcpCommands = before?.AllowMcpCommands == true,
                 AllowMcpFiles = before?.AllowMcpFiles == true,
                 AllowMcpRemote = before?.AllowMcpRemote == true,
+                Desktop = before?.Desktop,
                 ModifiedUtc = before?.ModifiedUtc ?? default,
 
                 // Without an access key every new connection is approved in the browser, which shouldn't pop up by itself.

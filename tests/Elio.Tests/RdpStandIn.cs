@@ -9,15 +9,22 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
     /// <summary>The logins that were tried, in order, as "user / password".</summary>
     public ConcurrentQueue<string> Tried { get; } = new();
 
+    /// <summary>What was asked for the last time.</summary>
+    public RdpTarget? Asked { get; private set; }
+
+    /// <summary>Whether its desktops draw letters and windows larger when they are told to.</summary>
+    public bool Scales { get; init; }
+
     /// <summary>The desktop that was opened last.</summary>
     public Desktop? Open { get; private set; }
 
     public Task<IRdpSession> ConnectAsync(RdpTarget target, Func<string, Task<bool>> trust, CancellationToken cancellation)
     {
         Tried.Enqueue($"{target.User} / {target.Password}");
+        Asked = target;
         return accepts?.Invoke(target) == false
             ? Task.FromException<IRdpSession>(new RdpLoginException("The computer did not accept that."))
-            : Task.FromResult<IRdpSession>(Open = new Desktop());
+            : Task.FromResult<IRdpSession>(Open = new Desktop { Scales = Scales });
     }
 
     /// <summary>A desktop that writes down what is typed into it and what the mouse does. It shows nothing until it is told to.</summary>
@@ -35,9 +42,14 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
         /// <summary>Where the pointer was moved to last.</summary>
         public (int X, int Y) Pointer { get; set; }
 
+        /// <summary>The sizes that were asked for, in order, each with how large everything is to be on it.</summary>
+        public List<(int Width, int Height, int Scale)> Sizes { get; } = [];
+
+        public bool Scales { get; init; }
+
         public event Action? FrameChanged;
 
-        public event Action<RdpCursorKind, RdpCursor?>? CursorChanged { add { } remove { } }
+        public event Action<RdpCursorKind, RdpCursor?>? CursorChanged;
 
         public Task Completion => _over.Task;
 
@@ -50,6 +62,9 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
             _picture = (width, height);
             FrameChanged?.Invoke();
         }
+
+        /// <summary>Gives the pointer another shape.</summary>
+        public void Point(RdpCursor shape) => CursorChanged?.Invoke(RdpCursorKind.Custom, shape);
 
         public void Start()
         {
@@ -78,9 +93,7 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
         {
         }
 
-        public void Resize(int width, int height)
-        {
-        }
+        public void Resize(int width, int height, int scale = 100) => Sizes.Add((width, height, scale));
 
         public ValueTask DisposeAsync()
         {

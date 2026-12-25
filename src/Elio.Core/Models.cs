@@ -164,6 +164,9 @@ public sealed class HostEntry : CarriesUnknown
     /// <summary>Line settings, for a serial entry.</summary>
     public SerialSettings? Serial { get; set; }
 
+    /// <summary>How its remote desktop is shown, for an RDP entry and for a server whose desktop is opened through SSH. Null leaves all of it to Elio.</summary>
+    public DesktopSettings? Desktop { get; set; }
+
     /// <summary>Where a local shell starts. Null means the home folder.</summary>
     public string? Directory { get; set; }
 
@@ -191,13 +194,13 @@ public sealed class HostEntry : CarriesUnknown
 
     // What an entry did not have in 0.3.0. Whatever is added to it from now on belongs here as well: the versions after
     // that one carry along what they do not know, but that one goes on dropping it.
-    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, Dictionary<string, JsonElement>? Unknown) Later
+    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, DesktopSettings? Desktop, Dictionary<string, JsonElement>? Unknown) Later
     {
-        get => (Notes, UseKerberos, TerminalType, Charset, Unknown);
-        set => (Notes, UseKerberos, TerminalType, Charset, Unknown) = value;
+        get => (Notes, UseKerberos, TerminalType, Charset, Desktop, Unknown);
+        set => (Notes, UseKerberos, TerminalType, Charset, Desktop, Unknown) = value;
     }
 
-    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{Unknown?.Count}";
+    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{DesktopSettings.TextOf(Desktop)}\n{Unknown?.Count}";
 
     /// <summary>The user has changed this entry on this device.</summary>
     public void Changed(DateTime now) => ModifiedUtc = WholeUtc = now;

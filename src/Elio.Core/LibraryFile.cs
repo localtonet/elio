@@ -56,6 +56,7 @@ public static class LibraryFile
                 .. library.Hosts, .. library.Groups, .. library.Snippets, .. library.Identities ?? [],
                 .. library.Hosts.Select(host => host.Proxy), .. library.Groups.Select(group => group.Proxy),
                 .. library.Hosts.Select(host => host.Serial), .. library.Hosts.SelectMany(host => host.Forwards ?? []),
+                .. library.Hosts.Select(host => host.Desktop),
             ];
             foreach (CarriesUnknown? part in parts) part?.Unknown = null;
 
@@ -89,6 +90,7 @@ public static class LibraryFile
                 // set is kept under its own name, whatever the file called it, and left out when it is not one.
                 host.TerminalType = TerminalTypes.Stored(host.TerminalType);
                 host.Charset = Charsets.NameOf(host.Charset);
+                host.Desktop = DesktopSettings.Stored(host.Desktop);
             }
 
             LeaveOutKeysElsewhere(library);

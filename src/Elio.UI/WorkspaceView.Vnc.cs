@@ -30,9 +30,6 @@ public partial class WorkspaceView
     private RdpPane CreateVncPane(HostEntry host, bool interactive)
     {
         var pane = new RdpPane(host) { Owner = this, Vnc = true, Tunneled = host.Kind == HostKind.Ssh };
-
-        // Many of these servers keep the size they have, so they are often shown a little smaller or larger than they are.
-        RenderOptions.SetBitmapInterpolationMode(pane.View, BitmapInterpolationMode.HighQuality);
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 

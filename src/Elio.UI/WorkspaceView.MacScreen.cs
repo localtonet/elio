@@ -31,9 +31,6 @@ public partial class WorkspaceView
     private RdpPane CreateMacScreenPane(HostEntry host, bool interactive)
     {
         var pane = new RdpPane(host) { Owner = this, MacScreen = true };
-
-        // The Mac's screen keeps its size, so it is nearly always shown a little smaller or larger than it is.
-        RenderOptions.SetBitmapInterpolationMode(pane.View, BitmapInterpolationMode.HighQuality);
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 
