@@ -8,7 +8,7 @@ using Elio.Core;
 namespace Elio.UI;
 
 /// <summary>The saved servers, in nested groups. Choosing one opens it in a new tab.</summary>
-public sealed class HostListView : UserControl
+public sealed partial class HostListView : UserControl
 {
     private const double IndentPerLevel = 14;
     private const double GroupRowHeight = 28;
@@ -24,10 +24,11 @@ public sealed class HostListView : UserControl
     private const double DragStartDistance = 6;
 
     /// <summary>
-    /// Lets a row be dragged onto a terminal pane, where the server then opens beside what is there. A press that does
-    /// not move stays a click.
+    /// Lets a row be dragged onto a terminal pane, where the server then opens beside what is there, or into a group of
+    /// the list. A press that does not move stays a click.
     /// </summary>
-    internal static void EnableDrag(Control row, HostEntry host)
+    /// <param name="dragged">What goes along with this row, asked as the drag begins.</param>
+    internal static void EnableDrag(Control row, Func<HostEntry[]> dragged)
     {
         // On a phone a finger that moves is scrolling the list, and the list lies over the panes, so there is
         // nowhere to drop a row anyway. A drag started here would take the finger away from the scrolling.
@@ -51,8 +52,8 @@ public sealed class HostListView : UserControl
 
             pressed = null;
             var data = new DataTransfer();
-            data.Add(DataTransferItem.Create(HostsFormat, new[] { host }));
-            _ = DragDrop.DoDragDropAsync(start, data, DragDropEffects.Copy);
+            data.Add(DataTransferItem.Create(HostsFormat, dragged()));
+            _ = DragDrop.DoDragDropAsync(start, data, DragDropEffects.Copy | DragDropEffects.Move);
         };
     }
 
@@ -125,6 +126,9 @@ public sealed class HostListView : UserControl
     private readonly TextBox _filter;
     private readonly HashSet<Guid> _selected = [];
 
+    // The server that was clicked last, from which a click with Shift selects.
+    private Guid? _selectedFrom;
+
     // The shells of this computer, listed only while there is nothing else to open. Null where there are none.
     private readonly DockPanel? _localShells;
 
@@ -165,7 +169,7 @@ public sealed class HostListView : UserControl
 
     public IReadOnlyList<Snippet> Snippets => _library.Snippets;
 
-    /// <summary>The servers picked with Ctrl+click.</summary>
+    /// <summary>The servers picked with Ctrl+click, or with Shift+click from one to another.</summary>
     public IReadOnlyList<HostEntry> SelectedHosts => _library.Hosts.Where(h => _selected.Contains(h.Id)).ToList();
 
     public IReadOnlyList<HostEntry> Hosts => _library.Hosts;
@@ -237,7 +241,7 @@ public sealed class HostListView : UserControl
             layout.Children.Add(Docked(_localShells, Dock.Bottom));
         }
 
-        layout.Children.Add(new ScrollViewer { Content = _rows });
+        layout.Children.Add(ServerRows());
 
         // The hairline is on the side the workspace is on, whichever way the language reads.
         Content = new Border { Background = ElioColors.Sidebar, BorderBrush = ElioColors.Border, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(10, ShowsBrand ? BrandInset : TopInset, 10, 10), Child = layout };
@@ -330,7 +334,7 @@ public sealed class HostListView : UserControl
             Highlight(row);
             ConnectOnActivate(row, () => ConnectRequested?.Invoke(entry));
             row.ContextMenu = new ContextMenu { ItemsSource = new[] { Item(L.T("Open"), () => ConnectRequested?.Invoke(entry)) } };
-            EnableDrag(row, entry);
+            EnableDrag(row, () => [entry]);
             rows.Children.Add(row);
         }
 
@@ -418,13 +422,15 @@ public sealed class HostListView : UserControl
         Commit();
     }
 
-    public async Task AddGroupAsync(HostGroup? parent)
+    /// <returns>The new group, or null if the user backed out.</returns>
+    public async Task<HostGroup?> AddGroupAsync(HostGroup? parent)
     {
         string title = parent is null ? L.T("Add group") : L.T("Add group in \"{0}\"", parent.Name);
-        if (await _dialogs.EditGroupAsync(title, null, parent?.Id, _library) is not HostGroup created) return;
+        if (await _dialogs.EditGroupAsync(title, null, parent?.Id, _library) is not HostGroup created) return null;
         created.Changed(DateTime.UtcNow);
         _library.Groups.Add(created);
         Commit();
+        return created;
     }
 
     /// <summary>
@@ -562,6 +568,18 @@ public sealed class HostListView : UserControl
     private void ToggleSelected(HostEntry host)
     {
         if (!_selected.Remove(host.Id)) _selected.Add(host.Id);
+        ShowSelection();
+    }
+
+    // Every server on show from the one clicked last to this one, and no other.
+    private void SelectUpTo(HostEntry host)
+    {
+        List<Guid> shown = _rows.Children.OfType<Border>().Select(row => row.Tag).OfType<Guid>().Where(id => _library.Hosts.Any(h => h.Id == id)).ToList();
+        int to = shown.IndexOf(host.Id);
+        int from = _selectedFrom is Guid last && shown.Contains(last) ? shown.IndexOf(last) : to;
+        _selectedFrom = shown[from];
+        _selected.Clear();
+        _selected.UnionWith(shown[Math.Min(from, to)..(Math.Max(from, to) + 1)]);
         ShowSelection();
     }
 
@@ -856,6 +874,8 @@ public sealed class HostListView : UserControl
         if (ssh) menu.Add(Item(L.T("Open VNC desktop…"), () => VncRequested?.Invoke(host)));
         if (ssh && WorkspaceView.MacScreenAvailable) menu.Add(Item(L.T("Open Mac screen"), () => ScreenRequested?.Invoke(host)));
         menu.Add(Item(L.T("Edit"), () => _ = EditAsync(host)));
+        var move = new MenuItem { Header = L.T("Move to group") };
+        menu.Add(move);
         menu.Add(Item(L.T("Duplicate"), () => Duplicate(host)));
         menu.Add(Item(L.T("Delete"), () => _ = RemoveAsync(host)));
         var row = new Border
@@ -886,15 +906,41 @@ public sealed class HostListView : UserControl
 
         Highlight(row);
         row.Background = RestingBrush(row);
+
+        // A press on one of several that are selected may begin a drag of all of them. Only when it is let go of again
+        // without one is it a click, which leaves nothing selected.
+        bool click = false;
         row.PointerPressed += (_, e) =>
         {
+            click = false;
             if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) ToggleSelected(host);
+
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                SelectUpTo(host);
+                return;
+            }
+
+            _selectedFrom = host.Id;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || (OperatingSystem.IsMacOS() && e.KeyModifiers.HasFlag(KeyModifiers.Meta))) ToggleSelected(host);
+            else if (_selected.Contains(host.Id)) click = true;
             else if (_selected.Count > 0) ClearSelection();
         };
+        row.PointerReleased += (_, _) =>
+        {
+            if (click) ClearSelection();
+            click = false;
+        };
         ConnectOnActivate(row, () => ConnectRequested?.Invoke(host));
-        EnableDrag(row, host);
+        EnableDrag(row, () =>
+        {
+            click = false;
+            return [.. ActedOn(host)];
+        });
         row.ContextMenu = new ContextMenu { ItemsSource = menu };
+
+        // Made as the menu opens: every row has a menu, and a long list of groups in each would be made for nothing.
+        row.ContextMenu.Opening += (_, _) => move.ItemsSource = GroupsToMoveTo(ActedOn(host));
 
         // What was written down about the server is what someone hovering over it wants to be reminded of.
         if (host.Notes is { Length: > 0 } notes) ToolTip.SetTip(row, notes);

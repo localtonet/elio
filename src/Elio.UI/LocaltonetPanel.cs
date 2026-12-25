@@ -206,7 +206,7 @@ public sealed class LocaltonetPanel : UserControl
     private Control Row(HostEntry device)
     {
         Control built = BuildRow(device);
-        HostListView.EnableDrag(built, device);
+        HostListView.EnableDrag(built, () => [device]);
         return built;
     }
 

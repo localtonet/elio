@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "প্রতিটি লাইন কখন লেখা হয়েছে সেই সময় তার পাশে দেখান",
   "Show the number of each line beside it": "প্রতিটি লাইনের পাশে তার নম্বর দেখান",
   "AI tools beside the terminals": "টার্মিনালের পাশে এআই টুল",
+  "Move to group": "গ্রুপে সরান",
   "Time beside each line on / off": "প্রতিটি লাইনের পাশে সময় চালু / বন্ধ করুন",
   "Line numbers on / off": "লাইন নম্বর চালু / বন্ধ করুন",
   "Ask the AI tool about this": "এ বিষয়ে এআই টুলকে জিজ্ঞাসা করুন",

@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "हर पंक्ति के बगल में उसके लिखे जाने का समय दिखाएँ",
   "Show the number of each line beside it": "हर पंक्ति के बगल में उसकी संख्या दिखाएँ",
   "AI tools beside the terminals": "टर्मिनलों के बगल में एआई टूल",
+  "Move to group": "समूह में ले जाएँ",
   "Time beside each line on / off": "हर पंक्ति के बगल में समय चालू / बंद करें",
   "Line numbers on / off": "पंक्ति संख्याएँ चालू / बंद करें",
   "Ask the AI tool about this": "इस बारे में एआई टूल से पूछें",

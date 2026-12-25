@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "Показувати біля кожного рядка час, коли його було виведено",
   "Show the number of each line beside it": "Показувати біля кожного рядка його номер",
   "AI tools beside the terminals": "ШІ-інструменти поруч із терміналами",
+  "Move to group": "Перемістити в групу",
   "Time beside each line on / off": "Увімкнути / вимкнути час біля кожного рядка",
   "Line numbers on / off": "Увімкнути / вимкнути номери рядків",
   "Ask the AI tool about this": "Запитати про це ШІ-інструмент",

@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "Mostrar ao lado de cada linha a hora em que ela foi escrita",
   "Show the number of each line beside it": "Mostrar ao lado de cada linha o número dela",
   "AI tools beside the terminals": "Ferramentas de IA ao lado dos terminais",
+  "Move to group": "Mover para um grupo",
   "Time beside each line on / off": "Ativar / desativar a hora ao lado de cada linha",
   "Line numbers on / off": "Ativar / desativar os números de linha",
   "Ask the AI tool about this": "Perguntar à ferramenta de IA sobre isto",
