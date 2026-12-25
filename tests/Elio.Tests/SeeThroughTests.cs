@@ -370,8 +370,11 @@ public sealed class SeeThroughTests
             using SKBitmap taken = Draw(seeThrough, second);
             picture = taken.Bytes;
 
-            // The window is drawn on another thread, and is not to flash solid while the picture is taken.
-            elsewhere = Task.Run(() => SeeThrough.IsSolid).GetAwaiter().GetResult();
+            // The window is drawn on another thread, and is not to flash solid while the picture is taken. The pool would not
+            // do for one: what is given to it and waited for at once is sometimes run right here.
+            var window = new Thread(() => elsewhere = SeeThrough.IsSolid);
+            window.Start();
+            window.Join();
         });
 
         Assert.Equal(solid.Bytes, picture);
