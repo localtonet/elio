@@ -170,10 +170,12 @@ public partial class WorkspaceView
         return pane;
     }
 
-    // Terminals and Remote Desktop sessions open the same ways: a new tab, a grid, a split, a restored tab.
+    // Terminals, desktops and the files of a server that has nothing else open the same ways: a new tab, a grid, a split, a
+    // restored tab.
     private ContentPane CreateSessionPane(HostEntry host, bool interactive, string? directory = null, string? shellId = null) =>
         host.Kind == HostKind.Rdp ? CreateRdpPane(host, interactive)
         : host.Kind == HostKind.Vnc ? CreateVncPane(host, interactive)
+        : host.Kind == HostKind.Ftp ? CreateFilesPane(host, interactive)
         : CreatePane(host, interactive, directory, shellId: shellId);
 
     private async Task ConnectRdpAsync(RdpPane pane, bool interactive)

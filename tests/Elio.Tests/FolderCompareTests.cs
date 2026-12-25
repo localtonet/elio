@@ -1,3 +1,4 @@
+using Elio.Connections;
 using Elio.UI.Files;
 
 namespace Elio.Tests;
@@ -9,6 +10,10 @@ public sealed class FolderCompareTests
 
     private static FileRow File(string name, long size = 100, DateTime? modified = null) =>
         new(name, "/x/" + name, size, modified ?? Noon, false, false, string.Empty, null);
+
+    // As it stands in the list of an FTP server that says when a file was written only to the minute, or worse.
+    private static FileRow Vague(string name, long size, DateTime modified, TimeSpan off) =>
+        new(name, "/x/" + name, size, modified, false, false, string.Empty, new RemoteEntry(name, "/x/" + name, size, modified, false, false, string.Empty) { TimeOff = off });
 
     private static FileRow Folder(string name) => new(name, "/x/" + name, 4096, Noon, true, false, string.Empty, null);
 
@@ -67,6 +72,24 @@ public sealed class FolderCompareTests
     [InlineData(-3, CompareState.RightNewer)]
     public void Times_WithinTwoSeconds_AreTheSame(double secondsApart, CompareState? expected) =>
         Assert.Equal(expected, FolderComparison.CompareFiles(File("a", 10, Noon.AddSeconds(secondsApart)), File("a", 10, Noon)));
+
+    // What a list does not say is no difference, and what it does say still counts.
+    [Theory]
+    [InlineData(40, 1, null)]
+    [InlineData(90, 1, CompareState.LeftNewer)]
+    [InlineData(-90, 1, CompareState.RightNewer)]
+    [InlineData(3600 * 20, 60 * 24, null)]
+    [InlineData(3600 * 30, 60 * 24, CompareState.LeftNewer)]
+    public void ATimeThatIsOnlyKnownRoughly_IsTheSameWithinThat(double secondsApart, int minutesOff, CompareState? expected)
+    {
+        FileRow listed = Vague("a", 10, Noon, TimeSpan.FromMinutes(minutesOff));
+
+        Assert.Equal(expected, FolderComparison.CompareFiles(File("a", 10, Noon.AddSeconds(secondsApart)), listed));
+        Assert.Equal(
+            expected switch { CompareState.LeftNewer => CompareState.RightNewer, CompareState.RightNewer => CompareState.LeftNewer, _ => null },
+            FolderComparison.CompareFiles(listed, File("a", 10, Noon.AddSeconds(secondsApart))));
+        if (expected is null) Assert.Equal(CompareState.SizeDiffers, FolderComparison.CompareFiles(listed, File("a", 11, Noon.AddSeconds(secondsApart))));
+    }
 
     [Fact]
     public void TheSameTime_AndAnotherSize_CannotSayWhichIsNewer() =>

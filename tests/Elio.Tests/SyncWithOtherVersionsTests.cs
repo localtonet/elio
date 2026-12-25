@@ -167,7 +167,7 @@ public sealed class SyncWithOtherVersionsTests
             foreach (PropertyInfo property in added) property.SetValue(full, Sample(property));
 
             T merged = completed(new T(), full);
-            foreach (PropertyInfo property in added) Assert.True(Equals(Sample(property), property.GetValue(merged)), $"{typeof(T).Name}.{property.Name} is lost when an Elio 0.3.0 passes the item on.");
+            foreach (PropertyInfo property in added) Assert.True(Equals(property.GetValue(full), property.GetValue(merged)), $"{typeof(T).Name}.{property.Name} is lost when an Elio 0.3.0 passes the item on.");
         }
 
         static object Sample(PropertyInfo property)
@@ -175,6 +175,7 @@ public sealed class SyncWithOtherVersionsTests
             Type type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             if (type == typeof(string)) return "something";
             if (type == typeof(bool)) return true;
+            if (type == typeof(FtpSettings)) return new FtpSettings { Encryption = FtpEncryption.Required };
             if (type == typeof(int)) return 7;
             if (type == typeof(Guid)) return new Guid(7, 0, 0, new byte[8]);
             throw new NotSupportedException($"Give {property.Name} a sample here, a {type.Name} that is not what it starts out as.");

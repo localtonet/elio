@@ -99,6 +99,7 @@ Moniker: elio
 Tags:
 - ssh
 - sftp
+- ftp
 - terminal
 - telnet
 - serial

@@ -1146,8 +1146,8 @@ public sealed partial class WorkspaceView : UserControl
     {
         if (!await EnsureSecretsAsync(host)) return null;
 
-        // Null for a desktop: what callers do with the answer is only meant for a terminal.
-        if (host.Kind is HostKind.Rdp or HostKind.Vnc)
+        // Null for a desktop and for files: what callers do with the answer is only meant for a terminal.
+        if (host.Kind is HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)
         {
             AddTab(CreateSessionPane(host, interactive: true));
             LayoutChanged();
@@ -1468,11 +1468,10 @@ public sealed partial class WorkspaceView : UserControl
         return pane;
     }
 
-    // The file panel talks SFTP, which only an SSH server has.
     private async Task<bool> HasFilesAsync(HostEntry host)
     {
-        if (host.Kind == HostKind.Ssh) return true;
-        await _dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH servers."));
+        if (HasFiles(host)) return true;
+        await _dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH and FTP servers."));
         return false;
     }
 
@@ -1525,10 +1524,9 @@ public sealed partial class WorkspaceView : UserControl
         void Report(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Remote.ShowNotice(text));
         void ReportOther(string text, Uri? url) => Dispatcher.UIThread.Post(() => view?.Local.ShowNotice(text));
 
-        var server = new FileServer(host.Name, cancellation => ConnectFilesAsync(host, Report, cancellation), (command, cancellation) => RunFilesCommandAsync(host, Report, command, cancellation), host.Id.ToString("N"));
-        view = other is null
-            ? new FilesView(server, null, _dialogs)
-            : new FilesView(server, new FileServer(other.Name, cancellation => ConnectFilesAsync(other, ReportOther, cancellation), (command, cancellation) => RunFilesCommandAsync(other, ReportOther, command, cancellation), other.Id.ToString("N")), _dialogs, sameServer: other.Id == host.Id);
+        view = new FilesView(FilesOf(host, Report), other is null ? null : FilesOf(other, ReportOther), _dialogs, sameServer: other?.Id == host.Id);
+        if (host.Kind == HostKind.Ftp) view.Remote.FirstFolder = host.Directory;
+        if (other?.Kind == HostKind.Ftp) view.Local.FirstFolder = other.Directory;
         var pane = new FilesPane(host, view, other) { Owner = this };
         view.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         ListenToSides(pane);
@@ -1843,7 +1841,7 @@ public sealed partial class WorkspaceView : UserControl
             if (!saved.Files) return host is null ? null : CreateSessionPane(host, interactive: false, saved.Directory, saved.ShellId);
 
             // Of two servers' files, one may have been deleted since. The other's then open the usual way.
-            HostEntry? other = saved.OtherHostId is Guid otherId && findHost(otherId) is { Kind: HostKind.Ssh } found ? found : null;
+            HostEntry? other = saved.OtherHostId is Guid otherId && findHost(otherId) is { } found && HasFiles(found) ? found : null;
             return host is not null ? CreateFilesPane(host, interactive: false, other)
                 : other is not null ? CreateFilesPane(other, interactive: false)
                 : null;
@@ -2053,7 +2051,11 @@ public sealed partial class WorkspaceView : UserControl
         return true;
     }
 
-    private bool NeedsSecret(HostEntry host) => host.Kind is HostKind.Ssh or HostKind.Rdp && !host.Localtonet && LoginOf(host).NeedsSecret;
+    private bool NeedsSecret(HostEntry host) =>
+        (host.Kind is HostKind.Ssh or HostKind.Rdp && !host.Localtonet && LoginOf(host).NeedsSecret)
+
+        // Without a user it is a server that lets everybody in, which wants no password from anybody.
+        || (host.Kind == HostKind.Ftp && host.User.Length > 0 && KnownSecret(host) is null);
 
     private async Task<CommandResult> RunOnDeviceAsync(HostEntry device, string command, CancellationToken cancellation)
     {
@@ -2871,7 +2873,8 @@ public sealed partial class WorkspaceView : UserControl
         // A server whose certificate did not make it trusted is asked about like any other, and is told why it came to that.
         string certificate = key.CertificateNote is { Length: > 0 } note ? "\n\n" + note : string.Empty;
 
-        if (AppServices.KnownHosts.Check(target.Host, target.Port, key.Fingerprint) == HostKeyStatus.Changed)
+        // One that has begun to encrypt since it was agreed to do without has shown no other key before.
+        if (AppServices.KnownHosts.Check(target.Host, target.Port, key.Fingerprint) == HostKeyStatus.Changed && !GoesWithoutEncryption(target))
         {
             return _dialogs.ConfirmAsync(
                 L.T("Host key changed"),

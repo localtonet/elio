@@ -429,15 +429,15 @@ public partial class MainView : UserControl
     {
         if (host is null) return;
 
-        if (!IsSsh(host))
+        if (!WorkspaceView.HasFiles(host))
         {
-            await Dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH servers."));
+            await Dialogs.ShowMessageAsync(L.T("Files"), L.T("The file panel only opens for SSH and FTP servers."));
             return;
         }
 
         // The same server may be picked again: that is two folders of one machine side by side.
         HostEntry? other = null;
-        List<PaletteItem> items = HostList.Hosts.Where(IsSsh).Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => other = h))
+        List<PaletteItem> items = HostList.Hosts.Where(WorkspaceView.HasFiles).Select(h => new PaletteItem(h.Name, HostListView.Describe(h), () => other = h))
             .Concat(AppServices.Localtonet.Devices.Where(IsSsh).Select(d => new PaletteItem(d.Name, L.T("Localtonet device"), () => other = d)))
             .ToList();
 

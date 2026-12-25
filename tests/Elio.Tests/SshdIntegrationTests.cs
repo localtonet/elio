@@ -661,7 +661,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
         File.WriteAllBytes(Path.Combine(source, "b.bin"), RandomNumberGenerator.GetBytes(300_000));
         try
         {
-            await using var queue = new TransferQueue(cancellation => SftpConnection.ConnectAsync([Target.Endpoint()], Pinned(known), cancellation));
+            await using var queue = new TransferQueue(async cancellation => await SftpConnection.ConnectAsync([Target.Endpoint()], Pinned(known), cancellation));
 
             TransferJob upload = queue.Upload([source], folder);
             await UntilFinishedAsync(upload);
@@ -711,7 +711,7 @@ public sealed class SshdIntegrationTests : TempDataDirectoryTest
             var picked = new List<RemoteEntry>();
             for (int i = 1; i <= 6; i++) picked.AddRange(await setup.ListAsync($"{folder}/from/{i}", CancellationToken.None));
 
-            Task<SftpConnection> ConnectAsync(CancellationToken cancellation) => SftpConnection.ConnectAsync([Target.Endpoint()], Pinned(known), cancellation);
+            async Task<FileConnection> ConnectAsync(CancellationToken cancellation) => await SftpConnection.ConnectAsync([Target.Endpoint()], Pinned(known), cancellation);
             await using var queue = new TransferQueue(ConnectAsync, ConnectAsync)
             {
                 SameServer = true,

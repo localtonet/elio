@@ -139,7 +139,7 @@ public sealed class FilePanel : UserControl
                 e.Handled = true;
                 string typed = _path.Text?.Trim() ?? string.Empty;
                 if (typed.Length == 0) _path.Text = CurrentPath;
-                else _ = NavigateAsync(FullPath(typed));
+                else _ = NavigateAsync(FullPath(typed, CurrentPath));
             }
         };
 
@@ -713,6 +713,9 @@ public sealed class FilePanel : UserControl
         _status.Text = text;
     }
 
+    /// <summary>The folder to start in, where the source's own suggestion is not wanted. One that is not a whole path is counted from there.</summary>
+    public string? FirstFolder { get; set; }
+
     /// <summary>Starts in the folder that is wanted, if it can be shown, or else in the one the source suggests.</summary>
     /// <param name="wanted">Finds out where to start while the server is being connected to. Null means nowhere in particular.</param>
     public async Task StartAsync(Task<string?>? wanted = null)
@@ -732,14 +735,15 @@ public sealed class FilePanel : UserControl
 
         string? first = wanted is null ? null : await wanted;
         if (Follows) first ??= _along;
+        if (first is null && FirstFolder is { Length: > 0 } folder) first = FullPath(folder, start);
         if (first is null || await NavigateAsync(first))
         {
             if (first is null) await NavigateAsync(start);
             return;
         }
 
-        // Where the terminal is may be closed to the user who logs in, as /root is after sudo in it. What is shown then
-        // is not what was asked for, so the reason stays.
+        // Where the terminal is may be closed to the user who logs in, as /root is after sudo in it, and the folder a server
+        // is to start in may be gone. What is shown then is not what was asked for, so the reason stays.
         string why = StatusText;
         if (await NavigateAsync(start)) ShowError(why);
     }
@@ -827,7 +831,7 @@ public sealed class FilePanel : UserControl
 
     // What was typed in the path box as a whole path: a name is looked for in the folder shown, and . and .. are worked out,
     // so that going up from there leads where it should.
-    private string FullPath(string typed)
+    private string FullPath(string typed, string from)
     {
         if (typed.StartsWith('~')) return typed;
 
@@ -835,7 +839,7 @@ public sealed class FilePanel : UserControl
         {
             try
             {
-                return Path.IsPathFullyQualified(CurrentPath) ? Path.GetFullPath(typed, CurrentPath) : typed;
+                return Path.IsPathFullyQualified(from) ? Path.GetFullPath(typed, from) : typed;
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
             {
@@ -844,7 +848,7 @@ public sealed class FilePanel : UserControl
         }
 
         var parts = new List<string>();
-        foreach (string part in (typed.StartsWith('/') ? typed : RemotePath.Combine(CurrentPath, typed)).Split('/', StringSplitOptions.RemoveEmptyEntries))
+        foreach (string part in (typed.StartsWith('/') ? typed : RemotePath.Combine(from, typed)).Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             if (part == "..") { if (parts.Count > 0) parts.RemoveAt(parts.Count - 1); }
             else if (part != ".") parts.Add(part);

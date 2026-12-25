@@ -72,8 +72,12 @@ public sealed class OneTimeKeyStorageTests : TempDataDirectoryTest, IDisposable
         Assert.Equal(id, OneTimeKey.SecretId(server));
         Assert.NotEqual(id, OneTimeKey.SecretId(Guid.NewGuid()));
 
-        Guid[] all = [server, ServerSecrets.PasswordId(new HostEntry { Id = server, Kind = HostKind.Vnc }), ProxySettings.SecretId(server), DesktopLogin.SecretId(server), DesktopLogin.VncSecretId(server), id];
-        Assert.Equal(6, all.Distinct().Count());
+        Guid[] all =
+        [
+            server, ServerSecrets.PasswordId(new HostEntry { Id = server, Kind = HostKind.Vnc }), ServerSecrets.PasswordId(new HostEntry { Id = server, Kind = HostKind.Ftp }),
+            ProxySettings.SecretId(server), DesktopLogin.SecretId(server), DesktopLogin.VncSecretId(server), id,
+        ];
+        Assert.Equal(7, all.Distinct().Count());
         Assert.Equal(all, ServerSecrets.IdsOf(server));
     }
 

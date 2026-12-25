@@ -37,19 +37,8 @@ internal static class SftpCopy
     /// <param name="part">The temporary name, where the usual one is not free.</param>
     public static async Task UploadAsync(SftpClient client, string localPath, string remotePath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null, string? part = null)
     {
-        part ??= remotePath + PartSuffix;
-        using SafeFileHandle source = File.OpenHandle(localPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.Asynchronous);
-        long size = RandomAccess.GetLength(source);
-
-        ReadAt read = (buffer, offset, token) => ReadExactlyAsync(source, buffer, offset, token);
-
-        // A new file takes its permissions from the local one where that means anything.
-        short? modeWhenNew = OperatingSystem.IsWindows() ? null : DigitsOf(File.GetUnixFileMode(localPath));
-        (long start, short? mode) = await FindUploadStartAsync(client, read, size, remotePath, part, modeWhenNew, cancellation).ConfigureAwait(false);
-        setPosition(start);
-        await WritePartAsync(client, read, part, start, size, mode, add, limits, cancellation).ConfigureAwait(false);
-
-        await Task.Run(() => Publish(client, part, remotePath, File.GetLastWriteTimeUtc(localPath), mode), cancellation).ConfigureAwait(false);
+        await using var source = new LocalFile(localPath);
+        await ReceiveAsync(client, source, remotePath, setPosition, add, cancellation, limits, part).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -60,19 +49,52 @@ internal static class SftpCopy
     /// <param name="part">The temporary name, where the usual one is not free.</param>
     public static async Task CopyAsync(SftpClient from, SftpClient to, string sourcePath, string targetPath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null, string? part = null)
     {
-        part ??= targetPath + PartSuffix;
-        SftpFileAttributes original = await from.GetAttributesAsync(sourcePath, cancellation).ConfigureAwait(false);
-        long size = original.Size;
+        await using CopySource source = await OpenAsync(from, sourcePath, cancellation).ConfigureAwait(false);
+        await ReceiveAsync(to, source, targetPath, setPosition, add, cancellation, limits, part).ConfigureAwait(false);
+    }
 
-        // The stream asks for the blocks ahead of the one being read, which keeps the source as busy as the target.
-        await using SftpFileStream source = await from.OpenAsync(sourcePath, FileMode.Open, FileAccess.Read, cancellation).ConfigureAwait(false);
-        ReadAt read = (buffer, offset, token) => ReadExactlyAsync(source, buffer, offset, token);
+    /// <summary>Opens a file on a server to be copied to another.</summary>
+    public static async Task<CopySource> OpenAsync(SftpClient client, string path, CancellationToken cancellation)
+    {
+        SftpFileAttributes attributes = await client.GetAttributesAsync(path, cancellation).ConfigureAwait(false);
+        return new RemoteFile(attributes, await client.OpenAsync(path, FileMode.Open, FileAccess.Read, cancellation).ConfigureAwait(false));
+    }
 
-        (long start, short? mode) = await FindUploadStartAsync(to, read, size, targetPath, part, ModeOf(original), cancellation).ConfigureAwait(false);
+    /// <summary>Writes a file from anywhere the way an upload does. A new one takes its permissions from the file it is a copy of, where that means anything.</summary>
+    public static async Task ReceiveAsync(SftpClient client, CopySource source, string remotePath, Action<long> setPosition, Action<long> add, CancellationToken cancellation, IReadOnlyList<TransferThrottle>? limits = null, string? part = null)
+    {
+        part ??= remotePath + PartSuffix;
+        long size = source.Size;
+        (long start, short? mode) = await FindUploadStartAsync(client, source.ReadAsync, size, remotePath, part, source.Mode, cancellation).ConfigureAwait(false);
         setPosition(start);
-        await WritePartAsync(to, read, part, start, size, mode, add, limits, cancellation).ConfigureAwait(false);
+        await WritePartAsync(client, source.ReadAsync, part, start, size, mode, add, limits, cancellation).ConfigureAwait(false);
 
-        await Task.Run(() => Publish(to, part, targetPath, original.LastWriteTimeUtc, mode), cancellation).ConfigureAwait(false);
+        await Task.Run(() => Publish(client, part, remotePath, source.ModifiedUtc, mode), cancellation).ConfigureAwait(false);
+    }
+
+    /// <summary>A file on a server. The stream asks for the blocks ahead of the one being read, which keeps the source as busy as the target.</summary>
+    private sealed class RemoteFile(SftpFileAttributes attributes, SftpFileStream stream) : CopySource
+    {
+        public override long Size => attributes.Size;
+
+        public override DateTime ModifiedUtc => attributes.LastWriteTimeUtc;
+
+        public override short? Mode => ModeOf(attributes);
+
+        public override async ValueTask ReadAsync(Memory<byte> buffer, long offset, CancellationToken cancellation)
+        {
+            // Reading on uses the blocks already asked for. Only a jump throws them away.
+            if (stream.Position != offset) stream.Seek(offset, SeekOrigin.Begin);
+
+            while (buffer.Length > 0)
+            {
+                int read = await stream.ReadAsync(buffer, cancellation).ConfigureAwait(false);
+                if (read == 0) throw GotShorter();
+                buffer = buffer[read..];
+            }
+        }
+
+        public override ValueTask DisposeAsync() => stream.DisposeAsync();
     }
 
     /// <summary>
@@ -82,14 +104,8 @@ internal static class SftpCopy
     public static async Task WriteBytesAsync(SftpClient client, string remotePath, byte[] data, CancellationToken cancellation)
     {
         string part = remotePath + PartSuffix;
-        ReadAt read = (buffer, offset, _) =>
-        {
-            data.AsMemory((int)offset, buffer.Length).CopyTo(buffer);
-            return ValueTask.CompletedTask;
-        };
-
         (_, short? mode) = await LookAtTargetAsync(client, remotePath, part, modeWhenNew: null, cancellation).ConfigureAwait(false);
-        await WritePartAsync(client, read, part, start: 0, data.Length, mode, static _ => { }, null, cancellation).ConfigureAwait(false);
+        await WritePartAsync(client, new BytesInMemory(data).ReadAsync, part, start: 0, data.Length, mode, static _ => { }, null, cancellation).ConfigureAwait(false);
         await Task.Run(() => Publish(client, part, remotePath, DateTime.UtcNow, mode), cancellation).ConfigureAwait(false);
     }
 
@@ -98,7 +114,7 @@ internal static class SftpCopy
     /// temporary one, which is for a folder that was just made for it: nobody else looks for it there.
     /// </summary>
     public static Task WriteNewAsync(SftpClient client, SafeFileHandle source, long length, string remotePath, Action<long> add, IReadOnlyList<TransferThrottle>? limits, CancellationToken cancellation) =>
-        WritePartAsync(client, (buffer, offset, token) => ReadExactlyAsync(source, buffer, offset, token), remotePath, start: 0, length, OwnerOnly, add, limits, cancellation);
+        WritePartAsync(client, (buffer, offset, token) => LocalFile.ReadExactlyAsync(source, buffer, offset, token), remotePath, start: 0, length, OwnerOnly, add, limits, cancellation);
 
     /// <summary>The first bytes of a file, or all of it if it is shorter.</summary>
     public static async Task<byte[]> ReadBytesAsync(SftpClient client, string remotePath, int limit, CancellationToken cancellation)
@@ -123,10 +139,6 @@ internal static class SftpCopy
 
         return result.ToArray();
     }
-
-    /// <summary>Copies a file to another place on the same server, through this connection.</summary>
-    public static Task CopyWithinAsync(SftpClient client, string sourcePath, string targetPath, CancellationToken cancellation) =>
-        CopyAsync(client, client, sourcePath, targetPath, static _ => { }, static _ => { }, cancellation);
 
     /// <summary>Fills a buffer with the source's bytes from a place in it, wherever the source is.</summary>
     private delegate ValueTask ReadAt(Memory<byte> buffer, long offset, CancellationToken cancellation);
@@ -201,30 +213,6 @@ internal static class SftpCopy
             // Whatever is still on its way after a failure has nobody left to hear how it ended.
             foreach ((Task write, _) in pending) _ = write.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
-
-    private static async ValueTask ReadExactlyAsync(SafeFileHandle file, Memory<byte> buffer, long offset, CancellationToken cancellation)
-    {
-        while (buffer.Length > 0)
-        {
-            int read = await RandomAccess.ReadAsync(file, buffer, offset, cancellation).ConfigureAwait(false);
-            if (read == 0) throw new EndOfStreamException(L.T("The file got shorter during the transfer."));
-            buffer = buffer[read..];
-            offset += read;
-        }
-    }
-
-    private static async ValueTask ReadExactlyAsync(SftpFileStream file, Memory<byte> buffer, long offset, CancellationToken cancellation)
-    {
-        // Reading on uses the blocks already asked for. Only a jump throws them away.
-        if (file.Position != offset) file.Seek(offset, SeekOrigin.Begin);
-
-        while (buffer.Length > 0)
-        {
-            int read = await file.ReadAsync(buffer, cancellation).ConfigureAwait(false);
-            if (read == 0) throw new EndOfStreamException(L.T("The file got shorter during the transfer."));
-            buffer = buffer[read..];
         }
     }
 
@@ -366,12 +354,6 @@ internal static class SftpCopy
         return (short)((Digit(a.OwnerCanRead, a.OwnerCanWrite, a.OwnerCanExecute) * 100) + (Digit(a.GroupCanRead, a.GroupCanWrite, a.GroupCanExecute) * 10) + Digit(a.OthersCanRead, a.OthersCanWrite, a.OthersCanExecute));
     }
 
-    private static short DigitsOf(UnixFileMode mode)
-    {
-        int bits = (int)mode;
-        return (short)((((bits >> 6) & 7) * 100) + (((bits >> 3) & 7) * 10) + (bits & 7));
-    }
-
     /// <summary>Saves to a temporary name and moves it into place at the end.</summary>
     /// <param name="limits">
     /// The speed limits the download goes by, or null for none. The data is paid for as it is taken from the stream, which
@@ -447,12 +429,11 @@ internal static class SftpCopy
     }
 
     /// <summary>Removes the temporary file of a transfer the user cancelled.</summary>
-    /// <param name="part">Its name, where the usual one was not free.</param>
-    public static async Task DeleteRemotePartAsync(SftpClient client, string remotePath, CancellationToken cancellation, string? part = null)
+    public static async Task DeleteRemotePartAsync(SftpClient client, string part, CancellationToken cancellation)
     {
         try
         {
-            await client.DeleteFileAsync(part ?? remotePath + PartSuffix, cancellation).ConfigureAwait(false);
+            await client.DeleteFileAsync(part, cancellation).ConfigureAwait(false);
         }
         catch (SshException)
         {

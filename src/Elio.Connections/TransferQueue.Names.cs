@@ -24,10 +24,10 @@ public sealed partial class TransferQueue
         static path => Task.Run(() => File.Delete(path)));
 
     // What was made is removed whether or not the job goes on, so that does not end with the job.
-    private static Place On(SftpConnection server, CancellationToken cancellation) => OnServer(
+    private static Place On(FileConnection server, CancellationToken cancellation) => OnServer(
         async path => await server.StatAsync(path, cancellation).ConfigureAwait(false) is not null,
         path => server.CreateFileAsync(path, cancellation),
-        path => server.Client.DeleteFileAsync(path, server.Lost));
+        path => server.DeleteFileAsync(path, server.Lost));
 
     private static Place On(ShellConnection server, CancellationToken cancellation) => OnServer(
         async path => await server.StatAsync(path, cancellation).ConfigureAwait(false) is not null,

@@ -197,7 +197,7 @@ public sealed class TransferThrottleTests
     public void ANegativeLimit_IsRefused() =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new TransferThrottle { BytesPerSecond = -1 });
 
-    private static async Task<SftpConnection> NeverConnectsAsync(CancellationToken cancellation)
+    private static async Task<FileConnection> NeverConnectsAsync(CancellationToken cancellation)
     {
         await Task.Delay(Timeout.Infinite, cancellation);
         throw new InvalidOperationException("Unreachable.");
