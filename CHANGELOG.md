@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On a Mac, a shell of the computer itself did not know the size of its terminal until the window changed its size. Programs in it took it to be 80 by 24, and their lines could wrap in the wrong place. It knows the size from the start now.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

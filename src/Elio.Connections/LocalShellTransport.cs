@@ -591,6 +591,10 @@ internal sealed unsafe partial class UnixPty : IPty
             NativeMemory.Free(environment);
             if (error != 0) throw new IOException($"{words[0]}: {new Win32Exception(error).Message}");
 
+            // macOS refused the size above: it takes none until the other end has been opened, which the start has now done.
+            // Opening that end here first would also do, but a program that ends before it is closed again loses its output.
+            if (Mac) SetSize(master, columns, rows);
+
             var pty = new UnixPty(master, pid, wake[0], wake[1]);
             master = wake[0] = wake[1] = -1;
             return pty;
