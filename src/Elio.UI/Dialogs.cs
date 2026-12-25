@@ -539,6 +539,10 @@ public sealed partial class DialogHost : Panel
         Control sharedField = Field(L.T("Folder the remote desktop can see (empty for none)"), shared);
         TextBlock vncNote = Label(L.T("VNC is not encrypted. Someone on the network in between can see the desktop and read what you type. If the computer has SSH, add it as an SSH server and open its VNC desktop from the menu of that server."));
         TextBox variables = MultiLine(existing is null ? null : string.Join('\n', existing.Environment.Select(v => $"{v.Key}={v.Value}")), "environment");
+
+        // A path reads from left to right in every language. In a window that is turned around, its first slash would stand at
+        // its end.
+        foreach (TextBox path in new[] { key, folder, shared }) path.FlowDirection = FlowDirection.LeftToRight;
         var local = new StackPanel
         {
             Spacing = 12,

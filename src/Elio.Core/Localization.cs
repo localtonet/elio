@@ -87,16 +87,15 @@ public static class L
     }
 
     /// <summary>The text in the user's language, or as given if there is no translation for it.</summary>
-    public static string T(string english) =>
-        _translations.TryGetValue(english, out string? translated) && translated.Length > 0 ? translated : english;
+    public static string T(string english) => Shown(Translated(english));
 
     /// <summary>The text in the user's language, with {0}, {1} and so on filled in.</summary>
     public static string T(string english, params object?[] values)
     {
-        string format = T(english);
+        string format = Translated(english);
         try
         {
-            return string.Format(CultureInfo.CurrentCulture, format, values);
+            return Shown(string.Format(CultureInfo.CurrentCulture, format, values));
         }
         catch (FormatException)
         {
@@ -104,4 +103,29 @@ public static class L
             return string.Format(CultureInfo.CurrentCulture, english, values);
         }
     }
+
+    private static string Translated(string english) =>
+        _translations.TryGetValue(english, out string? translated) && translated.Length > 0 ? translated : english;
+
+    private static string Shown(string text) => RightToLeft ? WithItsEndInPlace(text) : text;
+
+    /// <summary>
+    /// Avalonia's text blocks take the signs at the end of a text for part of a Latin word or a number before them. In a
+    /// sentence that reads from right to left, the full stop after such a word then stands in front of it. A mark that is
+    /// not seen, and counts as a letter from right to left, keeps the two apart.
+    /// </summary>
+    internal static string WithItsEndInPlace(string text)
+    {
+        if (text.Contains('\n')) return string.Join('\n', text.Split('\n').Select(WithItsEndInPlace));
+
+        // Signs that belong to the word, like the slashes of "https://", are not among these and stay with it.
+        ReadOnlySpan<char> before = text.AsSpan().TrimEnd(".,:;!?\u2026\"'\u00AB\u00BB\u201C\u201D\u2018\u2019)]");
+        bool needed = before.Length > 0 && before.Length < text.Length && !IsRightToLeft(before[^1]) && text.Any(IsRightToLeft);
+        return needed ? text + '\u200F' : text;
+    }
+
+    /// <summary>Whether a letter belongs to a script that is written from right to left.</summary>
+    /// <remarks>Hebrew, Arabic and the scripts between them, and the forms of their letters that have a place of their own.</remarks>
+    public static bool IsRightToLeft(char letter) =>
+        letter is (>= '\u0590' and <= '\u08FF') or (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFC');
 }
