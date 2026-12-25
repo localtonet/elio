@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Elio no longer says at its start that it closed unexpectedly when it had not. Closing a Remote Desktop pane, or giving up while one was connecting, could leave an error behind that was taken for a crash. An error that does not close Elio is now written to a file of its own in the logs folder, `error-….log`, and only a real crash is told about.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
