@@ -9,6 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - On a Mac, a shell of the computer itself did not know the size of its terminal until the window changed its size. Programs in it took it to be 80 by 24, and their lines could wrap in the wrong place. It knows the size from the start now.
+- On the touchpad a phone shows under a remote desktop, a button stays down for as long as a finger is on it, whatever another finger does on the pad. A short touch on the pad used to let go of the button, and of the window that was being moved with it. A finger that slides on the button it holds now moves the pointer too, so one finger is enough to drag.
+- A finger that rested on that touchpad for a moment, which is a right click, had to be lifted before it could move the pointer again. It can go on now.
+- When Android ended a touch half way, for a gesture of its own, because the screen turned or because another app came up, the pointer of a remote desktop could stop for good, and the button that was held could stay down. The button is let go of now and the pointer goes on, and Android's swipe back no longer starts on the touchpad.
+- In Arabic, Hebrew and Persian the touchpad moved the pointer left when the finger went right, and had its two buttons the wrong way round.
 
 ## [0.4.0] - 2026-12-24
 

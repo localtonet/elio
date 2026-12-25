@@ -11,10 +11,17 @@ namespace Elio.UI.Rdp;
 /// <summary>A touchpad under a phone's view of a desktop, with its two buttons, for aiming at what is too small to tap.</summary>
 public sealed class RdpTouchpad : UserControl
 {
+    // Every touchpad on show, and where. There can be one in each pane.
+    private static readonly Dictionary<RdpTouchpad, PixelRect> OnShow = [];
+
     private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     public RdpTouchpad(RdpView view)
     {
+        // As on the desktop above it, whichever way the app is read: a finger that goes right moves the pointer right, and
+        // the left button is on the left.
+        FlowDirection = FlowDirection.LeftToRight;
+
         var gestures = new RdpPad
         {
             MoveBy = view.MovePointer,
@@ -48,32 +55,50 @@ public sealed class RdpTouchpad : UserControl
             gestures.Up(e.Pointer.Id, Environment.TickCount64);
             e.Handled = true;
         };
+
+        // Comes after a finger was lifted too, when there is nothing left of it. Otherwise the system has taken the touch away.
+        pad.PointerCaptureLost += (_, e) =>
+        {
+            _hold.Stop();
+            gestures.Lost(e.Pointer.Id);
+        };
         DetachedFromVisualTree += (_, _) =>
         {
             _hold.Stop();
             gestures.Cancel();
+            KeepGesturesOut(shown: false);
         };
+        LayoutUpdated += (_, _) => KeepGesturesOut(IsEffectivelyVisible);
 
-        // Held down for as long as the finger stays, so that another finger on the pad can drag with it.
+        // Held down for as long as the finger stays, so that another finger on the pad can drag with it, or this one by
+        // sliding.
         Border Mouse(RdpPointerButton button, string tag)
         {
             Border key = Surface(tag);
             key.PointerPressed += (_, e) =>
             {
-                view.ButtonAtPointer(button, true);
+                gestures.DownOn(button, e.Pointer.Id, e.GetPosition(key));
                 key.Background = ElioColors.Accent;
                 e.Pointer.Capture(key);
                 e.Handled = true;
             };
-            key.PointerReleased += (_, e) => Let(e);
-            key.PointerCaptureLost += (_, _) => Let(null);
+            key.PointerMoved += (_, e) =>
+            {
+                gestures.Moved(e.Pointer.Id, e.GetPosition(key));
+                e.Handled = true;
+            };
+            key.PointerReleased += (_, e) =>
+            {
+                Let(e.Pointer.Id);
+                e.Handled = true;
+            };
+            key.PointerCaptureLost += (_, e) => Let(e.Pointer.Id);
             return key;
 
-            void Let(PointerReleasedEventArgs? e)
+            void Let(int finger)
             {
-                view.ButtonAtPointer(button, false);
+                gestures.Lost(finger);
                 key.Background = ElioColors.Control;
-                if (e is not null) e.Handled = true;
             }
         }
 
@@ -91,6 +116,22 @@ public sealed class RdpTouchpad : UserControl
             Padding = new Thickness(4),
             Child = new Grid { RowDefinitions = new RowDefinitions("*,4,Auto"), Children = { pad, buttons } },
         };
+    }
+
+    // The buttons lie at the edges of the screen, and fingers on the pad often start there. That is where Android's swipe back
+    // starts as well, and taking a touch for one would end it here and let go of the window that is being moved.
+    private void KeepGesturesOut(bool shown)
+    {
+        if (AppServices.KeepGesturesOut is not { } keepOut) return;
+
+        PixelRect where = shown && TopLevel.GetTopLevel(this) is { } screen && this.TranslatePoint(default, screen) is { } corner
+            ? PixelRect.FromRect(new Rect(corner, Bounds.Size), screen.RenderScaling)
+            : default;
+        if (where == OnShow.GetValueOrDefault(this)) return;
+
+        if (where == default) OnShow.Remove(this);
+        else OnShow[this] = where;
+        keepOut(OnShow.Values);
     }
 
     private static Border Surface(string tag) => new()

@@ -4,6 +4,7 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Runtime;
 using Android.Views;
+using Avalonia;
 using Avalonia.Android;
 using Elio.UI;
 
@@ -51,6 +52,7 @@ public class MainActivity : AvaloniaMainActivity
         Current = this;
         AppServices.ScanQrCode = ScanAsync;
         AppServices.LeaveApp = () => MoveTaskToBack(true);
+        AppServices.KeepGesturesOut = KeepGesturesOut;
         AppServices.SettingsChanged += KeepOutOfPictures;
         KeepOutOfPictures();
         AppServices.SettingsChanged += FollowAiTools;
@@ -72,6 +74,66 @@ public class MainActivity : AvaloniaMainActivity
         AppServices.ConnectionsChanged -= FollowConnections;
         if (ReferenceEquals(Current, this)) Current = null;
         base.OnDestroy();
+    }
+
+    // The view Avalonia draws the app in and hears its touches from.
+    private AvaloniaView? AppView => FindViewById<ViewGroup>(global::Android.Resource.Id.Content)?.GetChildAt(0) as AvaloniaView;
+
+    // The swipe back from the edges of the screen came with Android 10, and so did the way to ask for a part without it.
+    private void KeepGesturesOut(IReadOnlyCollection<PixelRect> parts)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(29) && AppView is { } view)
+            view.SystemGestureExclusionRects = [.. parts.Select(part => new global::Android.Graphics.Rect(part.X, part.Y, part.Right, part.Bottom))];
+    }
+
+    // The fingers Avalonia was told are on the screen, by the numbers Android gives them.
+    private readonly HashSet<int> _fingers = [];
+
+    // Avalonia (12.1) counts a finger as down until it hears of its end, and Android does not tell of each. A touch that it takes
+    // away, for a gesture of its own or because the screen turns, ends once for all the fingers, which Avalonia takes for the first
+    // of them only. And an app that has left the screen hears of the last finger to go, not of those before it. One that is left
+    // behind stays down for good, and takes the later ones that get its number to wherever it was. So those that Avalonia would
+    // miss end here.
+    public override bool DispatchTouchEvent(MotionEvent? e)
+    {
+        if (e is { ActionMasked: not MotionEventActions.Move } && AppView is { } view)
+        {
+            int finger = e.GetPointerId(e.ActionIndex);
+            switch (e.ActionMasked)
+            {
+                case MotionEventActions.Down:
+                    EndFingers(view, e);
+                    goto case MotionEventActions.PointerDown;
+                case MotionEventActions.PointerDown:
+                    if (e.GetToolType(e.ActionIndex) == MotionEventToolType.Finger) _fingers.Add(finger);
+                    break;
+                case MotionEventActions.PointerUp:
+                    _fingers.Remove(finger);
+                    break;
+                case MotionEventActions.Up or MotionEventActions.Cancel:
+                    _fingers.Remove(finger);
+                    EndFingers(view, e);
+                    break;
+            }
+        }
+
+        return base.DispatchTouchEvent(e);
+    }
+
+    // Each as a touch of its own that is taken away.
+    private void EndFingers(AvaloniaView view, MotionEvent e)
+    {
+        foreach (int finger in _fingers)
+        {
+            using var who = new MotionEvent.PointerProperties { Id = finger, ToolType = MotionEventToolType.Finger };
+            using var where = new MotionEvent.PointerCoords { X = e.GetX(), Y = e.GetY() };
+            using MotionEvent? end = MotionEvent.Obtain(
+                e.DownTime, e.EventTime, MotionEventActions.Cancel, 1, [who], [where], e.MetaState, 0, 1, 1, e.DeviceId, 0, e.Source, 0);
+            view.DispatchTouchEvent(end);
+            end?.Recycle();
+        }
+
+        _fingers.Clear();
     }
 
     // Leaving and coming back are what the app lock counts its time by.

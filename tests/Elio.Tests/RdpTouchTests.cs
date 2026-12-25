@@ -17,6 +17,13 @@ public class RdpTouchTests
         Pinch = (_, _, parted) => _sent.Add($"pinch {(parted > 1 ? "out" : "in")}"),
     };
 
+    private RdpPad Pad() => new()
+    {
+        MoveBy = by => _sent.Add($"by {by.X:0},{by.Y:0}"),
+        Button = (button, pressed) => _sent.Add($"{button} {(pressed ? "down" : "up")}"),
+        Wheel = down => _sent.Add($"wheel {down:0}"),
+    };
+
     [Fact]
     public void ATapClicksAndASecondOneNearbyLandsOnTheSameSpot()
     {
@@ -72,12 +79,7 @@ public class RdpTouchTests
     [Fact]
     public void TheTouchpadMovesClicksScrollsAndDrags()
     {
-        var pad = new RdpPad
-        {
-            MoveBy = by => _sent.Add($"by {by.X:0},{by.Y:0}"),
-            Button = (button, pressed) => _sent.Add($"{button} {(pressed ? "down" : "up")}"),
-            Wheel = down => _sent.Add($"wheel {down:0}"),
-        };
+        RdpPad pad = Pad();
 
         // Moving a finger moves the pointer by as much, and clicks nothing.
         pad.Down(1, new Point(10, 10), 0);
@@ -109,6 +111,122 @@ public class RdpTouchTests
         pad.Up(2, 9100);
         Assert.NotEmpty(_sent);
         Assert.All(_sent, sent => Assert.StartsWith("wheel", sent));
+    }
+
+    [Fact]
+    public void WhileAButtonOfTheTouchpadIsHeldNothingOnThePadClicks()
+    {
+        RdpPad pad = Pad();
+        pad.DownOn(RdpPointerButton.Left, 1, new Point(10, 10));
+
+        // Each of these would be a click otherwise: a finger that rests before it moves, one that only touches, and two at once.
+        pad.Down(2, new Point(50, 50), 1000);
+        Assert.False(pad.MayHold);
+        pad.Held();
+        pad.Moved(2, new Point(53, 50));
+        pad.Up(2, 2000);
+        pad.Down(3, new Point(50, 50), 2100);
+        pad.Up(3, 2150);
+        pad.Down(4, new Point(50, 50), 2200);
+        pad.Down(5, new Point(90, 50), 2200);
+        pad.Up(4, 2250);
+        pad.Up(5, 2250);
+        Assert.Equal(["Left down", "by 3,0"], _sent);
+
+        pad.Up(1, 3000);
+        Assert.Equal(["Left down", "by 3,0", "Left up"], _sent);
+    }
+
+    [Fact]
+    public void AFingerThatIsOnTheTouchpadBeforeTheButtonIsPressedDoesNotLetGoOfItEither()
+    {
+        RdpPad pad = Pad();
+        pad.Down(1, new Point(50, 50), 0);
+        pad.DownOn(RdpPointerButton.Left, 2, new Point(10, 10));
+        pad.Up(1, 100);
+        pad.Up(2, 200);
+        Assert.Equal(["Left down", "Left up"], _sent);
+
+        // Dragging with a tap has the left button down already. The one under the pad takes it over.
+        pad.Down(1, new Point(50, 50), 1000);
+        pad.Up(1, 1050);
+        pad.Down(1, new Point(50, 50), 1150);
+        pad.Moved(1, new Point(70, 50));
+        _sent.Clear();
+        pad.DownOn(RdpPointerButton.Left, 2, new Point(10, 10));
+        pad.Moved(1, new Point(75, 50));
+        pad.Up(1, 1400);
+        Assert.Equal(["by 5,0"], _sent);
+        pad.Up(2, 1500);
+        Assert.Equal(["by 5,0", "Left up"], _sent);
+    }
+
+    [Fact]
+    public void AFingerThatSlidesOnTheButtonItHoldsMovesThePointerUnlessAnotherDoes()
+    {
+        RdpPad pad = Pad();
+        pad.DownOn(RdpPointerButton.Left, 1, new Point(10, 10));
+
+        // A finger that presses a button shifts a little. That is a click, which stays where it was aimed.
+        pad.Moved(1, new Point(18, 10));
+        Assert.Equal(["Left down"], _sent);
+
+        _sent.Clear();
+        pad.Moved(1, new Point(25, 10));
+        pad.Moved(1, new Point(35, 10));
+        Assert.Equal(["by 10,0"], _sent);
+
+        _sent.Clear();
+        pad.Down(2, new Point(50, 50), 1000);
+        pad.Moved(1, new Point(80, 10));
+        pad.Moved(2, new Point(55, 50));
+        pad.Up(2, 1100);
+        pad.Moved(1, new Point(85, 10));
+        Assert.Equal(["by 5,0"], _sent);
+    }
+
+    [Fact]
+    public void AFingerThatRestedOnTheTouchpadStillMovesThePointer()
+    {
+        RdpPad pad = Pad();
+        pad.Down(1, new Point(10, 10), 0);
+        pad.Held();
+        pad.Moved(1, new Point(13, 10));
+        pad.Moved(1, new Point(30, 10));
+        pad.Up(1, 2000);
+        Assert.Equal(["Right down", "Right up", "by 20,0"], _sent);
+    }
+
+    [Fact]
+    public void AFingerThatIsTakenAwayMeansNothingAndIsForgotten()
+    {
+        _touch.Down(1, new Point(10, 10));
+        _touch.Lost(1);
+        Assert.Empty(_sent);
+        _touch.Down(2, new Point(10, 10));
+        _touch.Moved(2, new Point(40, 10));
+        _touch.Lost(2);
+        Assert.Equal(["move 10,10", "Left down", "move 40,10", "Left up"], _sent);
+
+        _sent.Clear();
+        RdpPad pad = Pad();
+        pad.Down(1, new Point(10, 10), 0);
+        pad.Lost(1);
+        Assert.Empty(_sent);
+        pad.Down(2, new Point(10, 10), 1000);
+        pad.Moved(2, new Point(30, 10));
+        pad.Up(2, 1100);
+        Assert.Equal(["by 20,0"], _sent);
+
+        // Whatever is held when the touchpad goes is let go of, once.
+        _sent.Clear();
+        pad.DownOn(RdpPointerButton.Left, 1, new Point(10, 10));
+        pad.DownOn(RdpPointerButton.Left, 2, new Point(20, 10));
+        pad.Lost(1);
+        Assert.Equal(["Left down"], _sent);
+        pad.Cancel();
+        pad.Lost(2);
+        Assert.Equal(["Left down", "Left up"], _sent);
     }
 
     [Fact]

@@ -20,15 +20,22 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
             : Task.FromResult<IRdpSession>(Open = new Desktop());
     }
 
-    /// <summary>A desktop that shows nothing, and writes down what is typed into it.</summary>
+    /// <summary>A desktop that writes down what is typed into it and what the mouse does. It shows nothing until it is told to.</summary>
     internal sealed class Desktop : IRdpSession
     {
         private readonly TaskCompletionSource _over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private (int Width, int Height)? _picture;
 
         /// <summary>Texts as they came, and "key" with its place for each key that was pressed.</summary>
         public List<string> Typed { get; } = [];
 
-        public event Action? FrameChanged { add { } remove { } }
+        /// <summary>The buttons of the mouse as they went down and up, such as "Left down", and "wheel" each time it turned.</summary>
+        public List<string> Clicked { get; } = [];
+
+        /// <summary>Where the pointer was moved to last.</summary>
+        public (int X, int Y) Pointer { get; set; }
+
+        public event Action? FrameChanged;
 
         public event Action<RdpCursorKind, RdpCursor?>? CursorChanged { add { } remove { } }
 
@@ -37,25 +44,28 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
         /// <summary>The computer ends the session.</summary>
         public void End() => _over.TrySetResult();
 
+        /// <summary>Sends a picture of this size, with nothing on it.</summary>
+        public void Show(int width, int height)
+        {
+            _picture = (width, height);
+            FrameChanged?.Invoke();
+        }
+
         public void Start()
         {
         }
 
         public void ReadFrame(RdpFrameReader reader)
         {
+            if (_picture is not var (width, height)) return;
+            reader(new byte[width * height * 4], width, height, new RdpRect(0, 0, width, height));
         }
 
-        public void MouseMove(int x, int y)
-        {
-        }
+        public void MouseMove(int x, int y) => Pointer = (x, y);
 
-        public void MouseButton(RdpPointerButton button, bool pressed)
-        {
-        }
+        public void MouseButton(RdpPointerButton button, bool pressed) => Clicked.Add($"{button} {(pressed ? "down" : "up")}");
 
-        public void Wheel(bool vertical, int units)
-        {
-        }
+        public void Wheel(bool vertical, int units) => Clicked.Add("wheel");
 
         public void Key(int scancode, bool pressed)
         {

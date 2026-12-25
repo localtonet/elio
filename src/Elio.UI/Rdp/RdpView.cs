@@ -442,6 +442,15 @@ public sealed class RdpView : Control
         e.Handled = true;
     }
 
+    // Comes after a finger was lifted too, when there is nothing left of it. Otherwise the system has taken the touch away.
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        if (e.Pointer.Type != PointerType.Touch) return;
+        _hold.Stop();
+        _touch.Lost(e.Pointer.Id);
+    }
+
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);

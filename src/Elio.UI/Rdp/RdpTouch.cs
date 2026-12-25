@@ -105,6 +105,17 @@ public sealed class RdpTouch
         _gesture = _fingers.Count == 0 ? Gesture.None : Gesture.Spent;
     }
 
+    /// <summary>
+    /// The finger is gone without having been lifted: the system has taken the touch for a gesture of its own. It means
+    /// nothing, but a finger still counted here would make every later one the second of two.
+    /// </summary>
+    public void Lost(int finger)
+    {
+        if (!_fingers.Remove(finger)) return;
+        if (_gesture == Gesture.Dragging) Button(RdpPointerButton.Left, false);
+        _gesture = _fingers.Count == 0 ? Gesture.None : Gesture.Spent;
+    }
+
     /// <summary>The finger has been held still long enough.</summary>
     public void Held()
     {

@@ -30,6 +30,12 @@ public static class AppServices
     public static Action? LeaveApp { get; set; }
 
     /// <summary>
+    /// Keeps the system's own gestures out of these parts of the app's view, given in pixels, and lets them have the rest. Set
+    /// by a platform head whose system has gestures that start on top of an app, as Android's swipe back does; null elsewhere.
+    /// </summary>
+    public static Action<IReadOnlyCollection<Avalonia.PixelRect>>? KeepGesturesOut { get; set; }
+
+    /// <summary>
     /// Keeps the device from falling asleep until what it returns is disposed of. Set by a platform head whose device would
     /// otherwise stop in the middle of what an AI tool asked for; null elsewhere.
     /// </summary>
