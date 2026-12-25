@@ -506,6 +506,31 @@ namespace Renci.SshNet.Channels
                 return;
             }
 
+            // Elio: a request takes its turn as data does, see SendData: behind our own close message it makes OpenSSH end the
+            // whole connection too. Everything else sent here comes from the thread that receives, which must never wait for
+            // this lock: whoever closes the channel holds it until the server has closed it as well, and only that thread hears
+            // of that. What it sends is that there is room for more data and that a request of the server's was refused, and
+            // OpenSSH passes over both on a channel it no longer has.
+            if (message is ChannelRequestMessage)
+            {
+                if (_closeMessageSent)
+                {
+                    return;
+                }
+
+                lock (_messagingLock)
+                {
+                    if (_closeMessageSent || !IsOpen)
+                    {
+                        return;
+                    }
+
+                    _session.SendMessage(message);
+                }
+
+                return;
+            }
+
             _session.SendMessage(message);
         }
 

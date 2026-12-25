@@ -671,6 +671,31 @@ public sealed class ShellSshdIntegrationTests : TempDataDirectoryTest
     }
 
     [SshdFact]
+    public async Task ACommandCancelledAsItEnds_DoesNotEndTheConnection()
+    {
+        // The same goes for the signal that a cancelled command is sent. The server says how a command ended right before it
+        // closes the channel, so whoever cancels a moment after hearing that does so just as the channel is closed.
+        using SshChain chain = await SshChain.OpenAsync([Target.Endpoint()], (_, _) => true, CancellationToken.None).WaitAsync(Patience);
+        await Parallel.ForEachAsync(Enumerable.Range(0, 300), new ParallelOptions { MaxDegreeOfParallelism = 2 }, async (i, _) =>
+        {
+            using Renci.SshNet.SshCommand command = chain.Last.CreateCommand("exit 3");
+            Task done = command.ExecuteAsync(CancellationToken.None);
+            while (command.ExitStatus is null && !done.IsCompleted) Thread.SpinWait(1);
+            Thread.SpinWait(i * 10);
+            command.CancelAsync();
+
+            // Which of the two came first is left to chance.
+            if (await Record.ExceptionAsync(() => done) is Exception ended) Assert.IsAssignableFrom<OperationCanceledException>(ended);
+            Assert.Equal(3, command.ExitStatus);
+        }).WaitAsync(Patience);
+
+        // The server may not have come to the last signal yet. It has once it answers this.
+        using Renci.SshNet.SshCommand another = chain.Last.CreateCommand("exit 4");
+        await another.ExecuteAsync(CancellationToken.None).WaitAsync(Patience);
+        Assert.Equal(4, another.ExitStatus);
+    }
+
+    [SshdFact]
     public async Task ManyThingsAtOnce_AllGetDone()
     {
         using ShellConnection files = await ConnectAsync(Root());

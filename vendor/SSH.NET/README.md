@@ -27,7 +27,7 @@ Everything new lives in the `Elio` folder. Changes to upstream files are marked 
 | The key inside a certificate is read as a number without a sign | `Security/Certificate.cs` | Read with a sign, an Ed25519 key that starts with `0xFF` and a byte of `0x80` or more lost its first byte, so about one certified Ed25519 host key in 512 could not be verified. A key without a certificate was always read this way |
 | What a certificate's authority signed is public: `CertificateSignedData.Of` | `Elio/CertificateSignedData.cs` | Elio verifies the signature on a host certificate itself, with the key of an authority the user trusts. Nothing upstream is touched |
 | Logging in with a Kerberos ticket, `gssapi-with-mic` (RFC 4462): `GssApiAuthenticationMethod`, `IGssApiContext` | `Elio/GssApiAuthenticationMethod.cs`, `Elio/GssApiMessages.cs`, `SshMessageFactory.cs`, `Session.cs` | Upstream has no such login. The library only carries the tokens; Elio gets them from the system (`KerberosLogin` in `Elio.Connections`) |
-| Nothing is sent on a channel after its close message | `Channels/Channel.cs` | OpenSSH ends the whole connection otherwise, which happened when a command ended while its input was still being sent |
+| No data, end of input or request is sent on a channel after its close message | `Channels/Channel.cs` | OpenSSH ends the whole connection otherwise, which happened when a command ended while its input was still being sent, or just as it was cancelled. What the receiving thread sends can still come after it, as that thread must never wait for whoever is closing the channel. OpenSSH takes no notice of those messages |
 
 ## Updating to a newer SSH.NET
 
