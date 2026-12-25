@@ -9,7 +9,7 @@ internal sealed class WindowsFactAttribute : FactAttribute
 {
     public WindowsFactAttribute()
     {
-        if (!OperatingSystem.IsWindows()) Skip = "Windows Hello exists only on Windows.";
+        if (!OperatingSystem.IsWindows()) Skip = "This is about something that only Windows has.";
     }
 }
 
@@ -88,6 +88,59 @@ public sealed class VaultTests : TempDataDirectoryTest, IDisposable
         }
 
         Assert.Contains(SetAside, name => name.StartsWith("vault.dat.unreadable-", StringComparison.Ordinal));
+    }
+
+    // The key of a vault without a password is bound to its computer. So each of the two has a vault of its own in the
+    // folder, and finds it again however often the folder goes from one to the other.
+    [WindowsFact]
+    public void Folder_TakenToAnotherComputerAndBack_HasTheVaultOfEach()
+    {
+        Guid id = Guid.NewGuid();
+        new Vault().Set(id, "typed at home");
+        var other = new TestKeyProtector(2);
+
+        for (int round = 0; round < 3; round++)
+        {
+            using (new TestVaultKeys(other))
+            {
+                var there = new Vault();
+                Assert.Equal(round == 0 ? null : "typed at work", there.Get(id));
+                there.Set(id, "typed at work");
+            }
+
+            Assert.Equal("typed at home", new Vault().Get(id));
+
+            // One key and one vault wait for the other computer, and nothing piles up.
+            Assert.Equal(2, SetAside.Length);
+        }
+    }
+
+    [WindowsFact]
+    public void Folder_WithADamagedKeyThatWasPutAside_StillGetsANewOne()
+    {
+        new Vault().Set(Guid.NewGuid(), "secret");
+        File.WriteAllBytes(KeyFile + ".unreadable-20200101000000", new TestKeyProtector(1).Protect([1, 2, 3])!);
+        File.WriteAllBytes(KeyFile, [9, 9, 9]);
+
+        var vault = new Vault();
+
+        Assert.True(vault.IsAvailable);
+        Assert.False(vault.IsLocked);
+        Assert.Empty(vault.Entries);
+    }
+
+    [WindowsFact]
+    public void Folder_BroughtBack_HasTheVaultThatWasStartedLast()
+    {
+        // A vault that was given up for an empty one is not to come back in its place.
+        Guid id = Guid.NewGuid();
+        var given = new Vault();
+        given.Set(id, "given up");
+        given.Reset();
+        given.Set(id, "started since");
+        using (new TestVaultKeys(new TestKeyProtector(2))) _ = new Vault().Get(id);
+
+        Assert.Equal("started since", new Vault().Get(id));
     }
 
     [Fact]

@@ -408,9 +408,10 @@ public partial class MainView : UserControl
 
     public async Task ShowSettingsAsync()
     {
-        bool connect = false;
-        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true)) AppServices.SaveSettings();
+        bool connect = false, password = false;
+        if (await Dialogs.EditSettingsAsync(AppServices.Settings, () => connect = true, () => password = true)) AppServices.SaveSettings();
         if (connect) await Dialogs.ShowConnectAiToolAsync();
+        if (password) await SetVaultPasswordAsync();
     }
 
     /// <summary>Opens this computer's usual shell in a new tab.</summary>
@@ -621,6 +622,7 @@ public partial class MainView : UserControl
         {
             items.Add(new(L.T("New window"), L.T("App"), () => Run("new-window")));
             items.Add(new(L.T("Full screen on / off"), L.T("App"), () => Run("fullscreen")));
+            items.Add(new(L.T("Open Elio's data folder"), ElioPaths.DataDirectory, () => _ = DialogHost.OpenDataFolderAsync(this)));
         }
 
         if (!AppServices.MobileLayout) items.Add(new(L.T("Check for updates"), L.T("App"), () => _ = UpdateCheck.CheckNowAsync(Workspace)));

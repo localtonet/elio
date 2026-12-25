@@ -7,7 +7,7 @@ namespace Elio.Core;
 /// Passwords and key passphrases, encrypted on disk. The encryption key is itself locked to the
 /// signed-in user by the operating system, so a copied file is useless on its own. The user can put the key
 /// behind a password of their own instead, which is also the only way to keep anything where the system has no
-/// keyring.
+/// keyring, and the only one that opens the vault on another computer.
 /// </summary>
 public sealed class Vault
 {
@@ -72,6 +72,25 @@ public sealed class Vault
             catch (VaultLockedException)
             {
                 // The file cannot be read right now, so there is nothing to say about it.
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the vault's password opens it wherever its files are copied to. Otherwise the vault opens only on this
+    /// computer, with a password as without one. Never prompts.
+    /// </summary>
+    public bool OpensElsewhere
+    {
+        get
+        {
+            try
+            {
+                return ReadIfThere(_keyPath) is byte[] stored && VaultPassword.IsPasswordBlob(stored);
+            }
+            catch (VaultLockedException)
+            {
                 return false;
             }
         }
@@ -236,9 +255,15 @@ public sealed class Vault
     /// kept it, would still open the vault without the password, and what Elio itself keeps of either is removed
     /// here. A copy that someone made earlier is beyond reach, as it is when Windows Hello is turned on.
     /// </remarks>
+    /// <param name="elsewhere">
+    /// Whether the password is to open the vault on other computers too, see <see cref="OpensElsewhere"/>. The key file
+    /// is then left without what binds it to this device, and whoever has a copy can try passwords on it. Null leaves
+    /// that as it is. Where the system keeps the key in a keychain and not in a file, there is nothing to choose: a
+    /// password always opens it everywhere.
+    /// </param>
     /// <exception cref="VaultLockedException">The vault is shut and has to be opened first, or the key could not be saved or could not be taken out of the system's keychain. The vault is as it was.</exception>
     /// <exception cref="ArgumentException">The password is shorter than <see cref="MinPasswordLength"/>. Whoever asks the user for it checks that first and says so.</exception>
-    public void SetPassword(string password)
+    public void SetPassword(string password, bool? elsewhere = null)
     {
         if (password.Length < VaultPassword.MinLength) throw new ArgumentException("The vault's password is too short.", nameof(password));
 
@@ -289,7 +314,7 @@ public sealed class Vault
                 if (held && changing && !LetGoOf(before!))
                     throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be taken out of the system's keychain, so a password would protect nothing. The vault is as it was."));
 
-                byte[]? stored = _protector is null ? blob : _protector.Protect(VaultPassword.ForKeyFile(blob));
+                byte[]? stored = _protector is null || (elsewhere ?? OpensElsewhere) ? blob : _protector.Protect(VaultPassword.ForKeyFile(blob));
                 if (stored is null)
                     throw new VaultLockedException(VaultLockReason.Failed, L.T("The vault's key could not be saved."));
 
@@ -518,16 +543,16 @@ public sealed class Vault
         return null;
     }
 
-    // What the key file holds when it is a key behind a password, already out of the device's own wrapping. Null
-    // for every other file, and for one made on another device.
+    // What the key file holds when it is a key behind a password, already out of the device's own wrapping if it is in
+    // one. Null for every other file, and for one that is bound to another device.
     private byte[]? PasswordBlob() => PasswordBlob(ReadIfThere(_keyPath));
 
     private byte[]? PasswordBlob(byte[]? stored)
     {
         if (stored is null) return null;
+        if (VaultPassword.IsPasswordBlob(stored)) return stored;
 
-        byte[]? blob = _protector is null ? stored : _protector.Unprotect(stored);
-        return blob is not null && VaultPassword.IsPasswordBlob(blob) ? blob : null;
+        return _protector?.Unprotect(stored) is byte[] blob && VaultPassword.IsPasswordBlob(blob) ? blob : null;
     }
 
     /// <summary>
@@ -585,7 +610,11 @@ public sealed class Vault
             }
 
             // Created by another user or machine. Move it aside rather than silently losing it.
-            if (OperatingSystem.IsWindows()) PutAside(_keyPath);
+            if (OperatingSystem.IsWindows())
+            {
+                PutAside(_keyPath);
+                if (TakeBackKey(protector)) return LoadOrCreateKey(prompt, out locked);
+            }
         }
 
         byte[] key = RandomNumberGenerator.GetBytes(KeySize);
@@ -593,6 +622,33 @@ public sealed class Vault
 
         AtomicFile.Write(_keyPath, stream => stream.Write(wrapped));
         return key;
+    }
+
+    /// <summary>
+    /// Looks through the key files that were put aside for one that is this computer's own, the newest first, and makes
+    /// that the vault's key again. There is one when Elio was taken to another computer and back with its files: each of
+    /// the two finds the other's key there, cannot read it, and puts it aside.
+    /// </summary>
+    private bool TakeBackKey(IKeyProtector protector)
+    {
+        try
+        {
+            foreach (string aside in Directory.GetFiles(_directory, Path.GetFileName(_keyPath) + SetAside + "*").OrderDescending(StringComparer.Ordinal))
+            {
+                // Only one that is good for something: a damaged one would be put aside and found here for ever.
+                if (protector.Unprotect(AtomicFile.Read(aside)) is not byte[] kept) continue;
+                if (kept.Length != KeySize && !VaultPassword.IsPasswordBlob(kept) && !WindowsHelloProtector.IsHelloBlob(kept)) continue;
+
+                File.Move(aside, _keyPath);
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It stays where it is, and the vault begins with a new key, as on a computer it has not been on before.
+        }
+
+        return false;
     }
 
     // On macOS and Linux the key lives in the system's keychain, not in a file beside the vault.

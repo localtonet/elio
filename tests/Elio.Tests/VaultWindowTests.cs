@@ -144,6 +144,52 @@ public sealed class VaultWindowTests : IDisposable
         Assert.Equal("the server's own password", vault.Get(_server));
     });
 
+    /// <summary>
+    /// The settings name the folder, and lead to a password that opens the vault wherever that folder is taken. Only
+    /// Windows binds a key that has a password to the computer as well, so only there is something to choose.
+    /// </summary>
+    [WindowsFact]
+    public void TheSettings_SayWhereEverythingIs_AndLeadToAPasswordThatOpensItElsewhere() => _app.Run(window =>
+    {
+        Vault vault = AppServices.Vault;
+        string onlyHere = L.T("The saved passwords in it open only for you on this computer. With a password of its own, the vault can open on other computers too.");
+        string everywhere = L.T("The saved passwords in it open on any computer, with the vault's password.");
+        window.Run(L.T("Settings"));
+        Assert.Equal(ElioPaths.DataDirectory, window.Find<TextBox>("data-folder", window.Dialogs).Text);
+        Assert.Contains(onlyHere, WindowDriver.Texts(window.Dialogs));
+
+        Button set = window.Find<Button>("vault-password", window.Dialogs);
+        Assert.Equal(L.T("Save and set a password for the vault…"), set.Content);
+        window.Click(set);
+        window.Settle();
+        Assert.Contains(L.T("Set a password for the vault"), WindowDriver.Texts(window.Dialogs));
+
+        CheckBox elsewhere = window.Find<CheckBox>("vault-elsewhere", window.Dialogs);
+        Assert.False(elsewhere.IsChecked);
+        window.Click(elsewhere);
+        Answer(window, First, First);
+        ReadMessage(window, L.T("The vault has a password now. Elio asks for it each time it starts."));
+        Assert.True(vault.OpensElsewhere);
+        Assert.Equal("the server's own password", vault.Get(_server));
+
+        window.Run(L.T("Settings"));
+        Assert.Contains(everywhere, WindowDriver.Texts(window.Dialogs));
+        Assert.DoesNotContain(onlyHere, WindowDriver.Texts(window.Dialogs));
+        Assert.Empty(window.All<Button>("vault-password", window.Dialogs));
+        window.Press(PhysicalKey.Escape);
+
+        // Changed, it opens where it did before, unless that is changed with it.
+        window.Run(L.T("Change the vault's password"));
+        elsewhere = window.Find<CheckBox>("vault-elsewhere", window.Dialogs);
+        Assert.True(elsewhere.IsChecked);
+        window.Click(elsewhere);
+        Answer(window, First, Second, Second);
+        ReadMessage(window, L.T("The vault's password was changed."));
+        Assert.False(vault.OpensElsewhere);
+        Assert.True(vault.IsPassword(Second));
+        Assert.True(window.Offers(L.T("Open Elio's data folder")));
+    });
+
     [Fact]
     public void AtTheStart_SayingNoLeavesTheVaultShut_AndAnEmptyOneCanTakeItsPlace() => _app.Run(window =>
     {

@@ -94,17 +94,19 @@ public partial class MainView
         fields.Add(new CredentialField(L.T("New vault password"), Secret: true));
         fields.Add(new CredentialField(L.T("The same password again"), Secret: true));
 
-        CredentialAnswer? answer = await Dialogs.AskCredentialsAsync(
+        // Windows locks the key to the account that is signed in, under a password as without one, unless it is told not to.
+        // In portable mode that would lock the vault out of every other computer it is taken to.
+        bool? elsewhere = OperatingSystem.IsWindows() ? (changing ? vault.OpensElsewhere : ElioPaths.IsPortable) : null;
+        var answer = await Dialogs.AskVaultPasswordAsync(
             title,
             L.T("The vault holds the passwords and keys saved for your servers. With a password of its own it stays shut at every start until the password is typed, and where this system has no keyring a password is what lets the vault keep anything at all. Choose at least {0} characters. Nobody can recover this password: if it is lost, what the vault holds is lost with it.", Vault.MinPasswordLength),
             fields,
-            offerRemember: false,
-            remembered: false,
-            confirm: L.T("Set the password"));
+            elsewhere);
         if (answer is null) return;
 
-        string password = answer.Values[^2];
-        if (password != answer.Values[^1] || password.Length < Vault.MinPasswordLength)
+        (IReadOnlyList<string> typed, elsewhere) = answer.Value;
+        string password = typed[^2];
+        if (password != typed[^1] || password.Length < Vault.MinPasswordLength)
         {
             await Dialogs.ShowMessageAsync(title, L.T("The two passwords must match and be at least {0} characters.", Vault.MinPasswordLength));
             return;
@@ -113,14 +115,14 @@ public partial class MainView
         try
         {
             // Making the key from the password is meant to take a while, and must not hold the window up meanwhile.
-            string? current = changing && !proven ? answer.Values[0] : null;
+            string? current = changing && !proven ? typed[0] : null;
             if (current is not null && !await Task.Run(() => vault.IsPassword(current)))
             {
                 await Dialogs.ShowMessageAsync(title, L.T("That is not the vault's password."));
                 return;
             }
 
-            await Task.Run(() => vault.SetPassword(password));
+            await Task.Run(() => vault.SetPassword(password, elsewhere));
             await Dialogs.ShowMessageAsync(title, changing
                 ? L.T("The vault's password was changed.")
                 : L.T("The vault has a password now. Elio asks for it each time it starts."));
