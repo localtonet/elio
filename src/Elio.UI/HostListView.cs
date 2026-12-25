@@ -198,15 +198,7 @@ public sealed class HostListView : UserControl
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { addGroup, add } };
 
-        if (AppServices.LocalShells.Count > 0)
-        {
-            // A click opens the usual shell, a right click offers the others.
-            Button shell = HeaderButton(ElioStyle.IconTerminal, L.T("Open local shell: {0}", AppServices.LocalShells[0].Name));
-            shell.Tag = "local-shell";
-            shell.Click += (_, _) => ConnectRequested?.Invoke(AppServices.LocalShells[0]);
-            shell.ContextMenu = new ContextMenu { ItemsSource = AppServices.LocalShells.Select(s => Item(s.Name, () => ConnectRequested?.Invoke(s))).ToList() };
-            buttons.Children.Insert(0, shell);
-        }
+        if (AppServices.LocalShells.Count > 0) buttons.Children.Insert(0, ShellButtons());
         var header = new DockPanel { Margin = new Thickness(6, 0, 0, 6) };
         DockPanel.SetDock(buttons, Dock.Right);
         header.Children.Add(buttons);
@@ -287,6 +279,47 @@ public sealed class HostListView : UserControl
                 Entry(ElioStyle.IconSearch, L.T("Command palette"), "palette"),
             },
         };
+    }
+
+    /// <summary>Opens the usual shell of this computer, and beside that, with an arrow or a right click, any other one.</summary>
+    private Control ShellButtons()
+    {
+        Button shell = HeaderButton(ElioStyle.IconTerminal, L.T("Open local shell: {0}", AppServices.LocalShells[0].Name));
+        shell.Tag = "local-shell";
+        shell.Click += (_, _) => ConnectRequested?.Invoke(AppServices.LocalShells[0]);
+
+        // Made anew each time, since the user can have added one. A menu that is opened from here does not say that it opens.
+        var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        menu.Opening += (_, _) => menu.ItemsSource = ShellChoices();
+        shell.ContextMenu = menu;
+
+        // Too narrow for a finger, which opens the same menu by staying on the button.
+        if (AppServices.MobileLayout) return shell;
+
+        Button others = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconChevronDown, size: 9, weight: 2), L.T("Other shells"), 26);
+        others.Width = 16;
+        others.Tag = "other-shells";
+        others.Click += (_, _) =>
+        {
+            menu.ItemsSource = ShellChoices();
+            menu.Open(shell);
+        };
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { shell, others } };
+    }
+
+    /// <summary>The shells found on this computer, those the user has saved among the servers, and the way to save one more.</summary>
+    private List<Control> ShellChoices()
+    {
+        // A menu takes a single underscore for the mark of the next letter's key, and hides it.
+        MenuItem Open(HostEntry shell) => Item(shell.Name.Replace("_", "__", StringComparison.Ordinal), () => ConnectRequested?.Invoke(shell));
+
+        List<Control> choices = [.. AppServices.LocalShells.Select(Open)];
+        List<HostEntry> own = Sorted(_library.Hosts.Where(h => h.Kind == HostKind.Local)).ToList();
+        if (own.Count > 0) choices.Add(new Separator());
+        choices.AddRange(own.Select(Open));
+        choices.Add(new Separator());
+        choices.Add(Item(L.T("Add a shell of your own"), () => _ = AddAsync(HostKind.Local)));
+        return choices;
     }
 
     /// <summary>Adds what a file of servers holds that is not here already: its groups, commands and identities too.</summary>
@@ -410,9 +443,10 @@ public sealed class HostListView : UserControl
         return choices;
     }
 
-    public async Task AddAsync()
+    /// <param name="kind">What the form begins with. It can still be made anything else there.</param>
+    public async Task AddAsync(HostKind kind = HostKind.Ssh)
     {
-        if (await _dialogs.EditHostAsync(null, GroupChoices(), _library.Hosts) is not HostEntry created) return;
+        if (await _dialogs.EditHostAsync(null, GroupChoices(), _library.Hosts, kind) is not HostEntry created) return;
         created.Changed(DateTime.UtcNow);
         _library.Hosts.Add(created);
         Commit();
@@ -639,8 +673,8 @@ public sealed class HostListView : UserControl
     }
 
     /// <summary>
-    /// The shells of this computer take room that the servers need, and the button at the top of the list opens them
-    /// (a right click offers the others). So they are only listed here while there is no server or device to show instead.
+    /// The shells of this computer take room that the servers need, and the buttons at the top of the list open them. So
+    /// they are only listed here while there is no server or device to show instead.
     /// </summary>
     private void ShowLocalShells()
     {

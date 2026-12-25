@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "줄 번호 켜기 / 끄기",
   "Ask the AI tool about this": "이 내용을 AI 도구에 물어보기",
   "From the terminal {0}:": "{0} 터미널에서 가져옴:",
+  "Other shells": "다른 셸",
+  "Add a shell of your own": "사용자 지정 셸 추가",
   "{0} did not let the command be started.": "{0}에서 명령 시작을 허용하지 않았습니다.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "이 터미널이 화면에 없을 때 프로그램이 텍스트를 복사했습니다. 클립보드는 그대로 두었습니다.",
   "Copied to the clipboard: {0} characters": "클립보드에 복사함: {0}자",

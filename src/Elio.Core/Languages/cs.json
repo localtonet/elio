@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Zapnout / vypnout čísla řádků",
   "Ask the AI tool about this": "Zeptat se na to nástroje AI",
   "From the terminal {0}:": "Z terminálu {0}:",
+  "Other shells": "Ostatní shelly",
+  "Add a shell of your own": "Přidat vlastní shell",
   "{0} did not let the command be started.": "Server {0} nedovolil příkaz spustit.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Program zkopíroval text, když tento terminál nebyl na obrazovce. Schránka zůstala beze změny.",
   "Copied to the clipboard: {0} characters": "Zkopírováno do schránky, počet znaků: {0}",

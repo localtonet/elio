@@ -611,6 +611,7 @@ public partial class MainView : UserControl
         items.AddRange(WorkspaceView.ModemChoices.Select(choice => new PaletteItem(choice.Title, L.T("Pane"), () => _ = Workspace.TransferWithModemAsync(choice))));
         items.Add(new(L.T("Next pane"), L.T("Pane"), () => Workspace.FocusPane(1)));
         items.Add(new(L.T("Previous pane"), L.T("Pane"), () => Workspace.FocusPane(-1)));
+        if (AppServices.LocalShells.Count > 0) items.Add(new(L.T("Add a shell of your own"), L.T("Local shell"), () => _ = HostList.AddAsync(HostKind.Local)));
         if (AiTools.CanRun)
         {
             items.Add(new(L.T("AI tools beside the terminals"), string.Join(", ", AiTools.All.Select(tool => tool.Name)), Workspace.OpenAiTool));

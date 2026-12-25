@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Bật / tắt số dòng",
   "Ask the AI tool about this": "Hỏi công cụ AI về nội dung này",
   "From the terminal {0}:": "Từ terminal {0}:",
+  "Other shells": "Các shell khác",
+  "Add a shell of your own": "Thêm shell của riêng bạn",
   "{0} did not let the command be started.": "{0} không cho phép khởi động lệnh.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Một chương trình đã sao chép văn bản khi terminal này không ở trên màn hình. Bảng nhớ tạm được giữ nguyên.",
   "Copied to the clipboard: {0} characters": "Đã sao chép vào bảng nhớ tạm: {0} ký tự",

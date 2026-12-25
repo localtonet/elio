@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Slå på / av radnummer",
   "Ask the AI tool about this": "Fråga AI-verktyget om det här",
   "From the terminal {0}:": "Från terminalen {0}:",
+  "Other shells": "Andra shell",
+  "Add a shell of your own": "Lägg till ett eget shell",
   "{0} did not let the command be started.": "Servern {0} lät inte kommandot startas.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Ett program kopierade text medan den här terminalen inte visades på skärmen. Urklipp lämnades oförändrat.",
   "Copied to the clipboard: {0} characters": "Kopierat till urklipp: {0} tecken",

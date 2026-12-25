@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "লাইন নম্বর চালু / বন্ধ করুন",
   "Ask the AI tool about this": "এ বিষয়ে এআই টুলকে জিজ্ঞাসা করুন",
   "From the terminal {0}:": "{0} টার্মিনাল থেকে:",
+  "Other shells": "অন্য শেলগুলো",
+  "Add a shell of your own": "আপনার নিজের একটি শেল যোগ করুন",
   "{0} did not let the command be started.": "{0} সার্ভার কমান্ডটি চালু করতে দেয়নি।",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "এই টার্মিনালটি স্ক্রিনে না থাকা অবস্থায় একটি প্রোগ্রাম টেক্সট কপি করেছে। ক্লিপবোর্ড যেমন ছিল তেমনই রাখা হয়েছে।",
   "Copied to the clipboard: {0} characters": "ক্লিপবোর্ডে কপি হয়েছে: {0}টি অক্ষর",

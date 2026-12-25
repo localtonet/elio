@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Zeilennummern ein / aus",
   "Ask the AI tool about this": "Das KI-Tool dazu fragen",
   "From the terminal {0}:": "Aus dem Terminal {0}:",
+  "Other shells": "Andere Shells",
+  "Add a shell of your own": "Eigene Shell hinzufügen",
   "{0} did not let the command be started.": "Der Server {0} hat den Start des Befehls nicht zugelassen.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Ein Programm hat Text kopiert, während dieses Terminal nicht auf dem Bildschirm war. Die Zwischenablage wurde nicht verändert.",
   "Copied to the clipboard: {0} characters": "In die Zwischenablage kopiert: {0} Zeichen",

@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "行番号のオン / オフ",
   "Ask the AI tool about this": "これについて AI ツールに質問",
   "From the terminal {0}:": "ターミナル {0} より:",
+  "Other shells": "他のシェル",
+  "Add a shell of your own": "独自のシェルを追加",
   "{0} did not let the command be started.": "{0} はコマンドの起動を許可しませんでした。",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "このターミナルが画面に表示されていない間に、プログラムがテキストをコピーしました。クリップボードは変更されていません。",
   "Copied to the clipboard: {0} characters": "クリップボードにコピーしました: {0} 文字",

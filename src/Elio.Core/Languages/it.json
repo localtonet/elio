@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Attiva / disattiva i numeri di riga",
   "Ask the AI tool about this": "Chiedi allo strumento di IA a riguardo",
   "From the terminal {0}:": "Dal terminale {0}:",
+  "Other shells": "Altre shell",
+  "Add a shell of your own": "Aggiungi una shell personalizzata",
   "{0} did not let the command be started.": "{0} non ha permesso l'avvio del comando.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Un programma ha copiato del testo mentre questo terminale non era sullo schermo. Gli appunti non sono stati modificati.",
   "Copied to the clipboard: {0} characters": "Copiato negli appunti: {0} caratteri",

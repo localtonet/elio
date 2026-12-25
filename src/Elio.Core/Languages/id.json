@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Aktifkan / nonaktifkan nomor baris",
   "Ask the AI tool about this": "Tanyakan ini kepada alat AI",
   "From the terminal {0}:": "Dari terminal {0}:",
+  "Other shells": "Shell lainnya",
+  "Add a shell of your own": "Tambah shell Anda sendiri",
   "{0} did not let the command be started.": "Server {0} tidak mengizinkan perintah dimulai.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Sebuah program menyalin teks saat terminal ini tidak ada di layar. Papan klip dibiarkan seperti semula.",
   "Copied to the clipboard: {0} characters": "Disalin ke papan klip: {0} karakter",

@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "Activați / dezactivați numerele de linie",
   "Ask the AI tool about this": "Întrebați instrumentul IA despre asta",
   "From the terminal {0}:": "Din terminalul {0}:",
+  "Other shells": "Alte shell-uri",
+  "Add a shell of your own": "Adăugați un shell propriu",
   "{0} did not let the command be started.": "Serverul {0} nu a permis pornirea comenzii.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Un program a copiat text în timp ce acest terminal nu era pe ecran. Clipboardul a rămas neschimbat.",
   "Copied to the clipboard: {0} characters": "Copiat în clipboard, număr de caractere: {0}",

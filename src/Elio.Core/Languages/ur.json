@@ -1563,6 +1563,8 @@
   "Line numbers on / off": "لائن نمبر آن / آف کریں",
   "Ask the AI tool about this": "اس بارے میں AI ٹول سے پوچھیں",
   "From the terminal {0}:": "ٹرمینل {0} سے:",
+  "Other shells": "دیگر shells",
+  "Add a shell of your own": "اپنا shell شامل کریں",
   "{0} did not let the command be started.": "سرور {0} نے کمانڈ شروع نہیں ہونے دی۔",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "ایک پروگرام نے اس وقت متن کاپی کیا جب یہ ٹرمینل اسکرین پر نہیں تھا۔ کلپ بورڈ کو جوں کا توں رہنے دیا گیا۔",
   "Copied to the clipboard: {0} characters": "کلپ بورڈ پر کاپی ہو گیا، حروف کی تعداد: {0}",
