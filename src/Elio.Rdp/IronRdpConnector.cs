@@ -19,6 +19,8 @@ public sealed class IronRdpConnector : IRdpConnector
         // Before anything is waited for, while still on the thread the caller came on.
         SharedClipboard? clipboard = target.Clipboard ? SharedClipboard.Create() : null;
         NativeAudio? audio = null;
+        Framed<NetworkStream>? plain = null;
+        Framed<SslStream>? framed = null;
         var client = new TcpClient { NoDelay = true };
         try
         {
@@ -31,7 +33,7 @@ public sealed class IronRdpConnector : IRdpConnector
             if (audio is not null) connector.WithNativeAudio(audio);
             clipboard?.Attach(connector);
 
-            var plain = new Framed<NetworkStream>(client.GetStream());
+            plain = new Framed<NetworkStream>(client.GetStream());
             var buffer = WriteBuf.New();
             try
             {
@@ -60,7 +62,7 @@ public sealed class IronRdpConnector : IRdpConnector
                 throw new RdpCertificateRejectedException();
 
             connector.MarkSecurityUpgradeAsDone();
-            var framed = new Framed<SslStream>(secure);
+            framed = new Framed<SslStream>(secure);
 
             bool networkLevel = connector.ShouldPerformCredssp();
             if (networkLevel) await LogInAsync(connector, target.Host, publicKey!, framed, cancellation);
@@ -88,6 +90,22 @@ public sealed class IronRdpConnector : IRdpConnector
             client.Dispose();
             clipboard?.Dispose();
             audio?.Dispose();
+            if (plain is not null) _ = FinishReadingAsync(plain);
+            if (framed is not null) _ = FinishReadingAsync(framed);
+        }
+    }
+
+    // A read that is cancelled goes on inside the library, which has the next read finish it. Once the connection is closed
+    // it ends with an error, and an error nobody has looked at would be written down as one of Elio's own. So one more
+    // read is made here, for all there is, which on a closed connection comes to an end by itself.
+    private static async Task FinishReadingAsync<T>(Framed<T> closed) where T : Stream
+    {
+        try
+        {
+            await closed.ReadExact(int.MaxValue);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
         }
     }
 

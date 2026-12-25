@@ -511,7 +511,7 @@ A few keys belong to the terminal itself: the right arrow accepts a suggestion a
 - What you paste into an SSH terminal as a file goes into a folder that is made for it with a random name, and that only the user you logged in as can open.
 - On a phone, Elio can be locked behind the device's fingerprint, face or passcode.
 - No telemetry. Passwords and keys are never written to logs.
-- When Elio fails, a report is written to its logs folder on your computer and you are told at the next start. It is never sent anywhere.
+- When Elio closes because of an error, a report is written to its logs folder on your computer and you are told at the next start. An error that did not close it is written there too. Neither is ever sent anywhere.
 - The only request Elio makes on its own is a version check: on a computer, at most once every six hours, it asks GitHub for the latest release and tells you if there is a newer one. Nothing about you or your servers is sent, and **Check for new versions when Elio starts** in Settings turns it off.
 - Updates are installed only when you press **Update and restart**, and only if they come from us. Each release carries a manifest (`update.json`) that lists its version and the SHA-256 of every file, signed with ECDSA (P-256) by a key that exists only in the release workflow's secrets. Elio checks the signature against the public keys built into the program ([`update-keys.txt`](src/Elio.Core/update-keys.txt)), the manifest against the version it was told about, and the downloaded file against the manifest, before it replaces anything. A file someone swapped on the releases page, or an older signed release served again, is refused. A copy built without a key in that file never installs anything by itself.
 

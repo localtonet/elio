@@ -24,15 +24,21 @@ public sealed class RdpConnectorTests
 
     private sealed record Seen(string Fingerprint, int BytesAfterHandshake);
 
-    // Answers one client and reports what it sent over TLS before closing.
-    private static async Task<Seen> ServeAsync(TcpListener listener, CancellationToken cancellation)
+    /// <summary>A certificate a stand-in for a server can show, signed by itself as those of Remote Desktop servers are.</summary>
+    internal static X509Certificate2 MakeCertificate()
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=stand-in", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using X509Certificate2 made = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
 
         // Windows will not serve with a key that only lives in memory.
-        using X509Certificate2 certificate = X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
+        return X509CertificateLoader.LoadPkcs12(made.Export(X509ContentType.Pkcs12), null);
+    }
+
+    // Answers one client and reports what it sent over TLS before closing.
+    private static async Task<Seen> ServeAsync(TcpListener listener, CancellationToken cancellation)
+    {
+        using X509Certificate2 certificate = MakeCertificate();
         string fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(certificate.RawData)).TrimEnd('=');
 
         using TcpClient client = await listener.AcceptTcpClientAsync(cancellation);
