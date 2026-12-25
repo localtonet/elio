@@ -202,6 +202,7 @@ p code, li code {
 }
 .shot figcaption, .mock figcaption { margin-top: 12px; font-size: .875rem; color: var(--muted); text-align: center; }
 .shot.narrow { max-width: 400px; margin-inline: auto; }
+.shot.slim { max-width: 270px; margin-inline: auto; }
 .hero-shot { margin-top: 56px; }
 .hero-shot img { border-radius: 14px; box-shadow: var(--shadow-big); }
 

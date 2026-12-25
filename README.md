@@ -237,6 +237,7 @@ Elio connects over TCP. On a slow or distant line the picture lags, and the line
 ### Servers
 
 - A server library with nested groups, tags and search. Right-click a group to add a group inside it, edit it, open all of its servers or run a command on them.
+- **Drag into a group.** Drag a server onto a group, or onto any server in it, and a frame shows the group it is about to come into. On a server that is in no group, or below the last row, it is taken out of its own. Ctrl+click selects several servers and Shift+click all of them up to the one clicked, and they are dragged together. **Move to group** in the right-click menu does the same without dragging, with a group made on the spot if you like.
 - **Notes.** A server can carry notes of your own: what it is for, whom to ask before restarting it. They show when the pointer rests on the server, the search finds what is written in them, and they go where the server goes: to your other devices with sync, and into a file of exported servers. They are never sent to the server itself, and AI tools and plugins are not shown them.
 - **Duplicate** in a server's right-click menu adds a copy of it, saved password included, to change into the next server of its kind.
 - **Group defaults.** A group can say what its servers connect with: an identity, a user name, a port, jump hosts, a proxy, the SSH agent, Kerberos, Mosh. A server uses them wherever it sets nothing of its own, groups inside the group inherit them, and the nearest one wins. The server form shows what applies and which group it comes from.
@@ -259,6 +260,8 @@ Elio connects over TCP. On a slow or distant line the picture lags, and the line
 - **A backup of everything.** **Back up everything to a file** in the palette writes what sync would carry into one file: your servers, groups, snippets, identities, workspaces and the keys your servers are known by, together with the passwords and keys the vault keeps for them, locked with a password you choose (at least ten characters). **Restore from a backup file** adds what such a file holds to what is here: nothing is removed, where both have the same item the one changed last is kept, and a server's key that is already known here is never replaced. Nothing opens the file without its password, and Elio cannot recover it. What belongs to one device stays out of the file: settings, the Localtonet sign-in and the tokens of cloud accounts.
 - **Going back to an earlier state.** Elio keeps the state of your servers, groups, snippets, identities, workspaces and saved passwords and keys as it changes: up to thirty from the last day, and the last one of each day for a month. After a mistake, **Go back to an earlier state…** in the palette lists them with what each would bring back, take away and change, and asks before it does anything. What is there at that moment is kept too, so going back can itself be undone, and with sync on your other devices follow. Trusted host keys and settings stay as they are. An earlier state has everything about a server in it, the boxes that let AI tools use it included, and the passwords you have removed since: **Forget the earlier states** in the palette removes them all, and a box in Settings turns the feature off.
 
+<img src="docs/screenshots/move-to-group-dark.webp" alt="Two selected servers, staging-db and staging-web, being dragged onto the group Staging in the server list, with a frame around that group" width="250">
+
 <img src="docs/screenshots/import-dark.webp" alt="What Import servers offers: OpenSSH config, PuTTY, WinSCP, FileZilla, mRemoteNG, MobaXterm, Remote Desktop files, an Ansible inventory, CSV and cloud accounts" width="560">
 
 <img src="docs/screenshots/vault-password-dark.webp" alt="Setting a password for the vault: what it means, and two fields for the new password" width="420">
@@ -267,7 +270,7 @@ Elio connects over TCP. On a slow or distant line the picture lags, and the line
 
 ### Many servers at once
 
-- **Open a group side by side.** Right-click a group and choose **Open all side by side**, or Ctrl+click several servers and choose **Open selected side by side**: one tab, one pane each.
+- **Open a group side by side.** Right-click a group and choose **Open all side by side**, or select several servers with Ctrl+click or Shift+click and choose **Open selected side by side**: one tab, one pane each.
 - **Workspaces.** **Save this layout as a workspace…** keeps the window's tabs under a name: which servers and local shells, how each tab is split, and the tabs' names, colors and pins. **Open workspace…**, or the workspaces button at the bottom of the sidebar, adds those tabs to the window and connects them as a restored session does. A server deleted since is left out with a note. Workspaces travel to your other devices with sync, like the servers they open.
 - **Drag onto a pane.** Drag a server or a local shell from the sidebar onto a terminal. The half of the pane under the pointer lights up, and the new connection opens on that side: left, right, above or below.
 - **Broadcast input** (`Ctrl+Shift+B`): type once, reach every pane in the tab, with a red bar across the top for as long as it is on. A pane can be left out from its right-click menu.
@@ -487,7 +490,7 @@ Every shortcut can be changed under **Keyboard shortcuts** (`Ctrl+Shift+K`, or t
 
 On macOS, `Cmd` takes the place of `Ctrl` in all of these except **Next tab** and **Previous tab**. Four more differ there: the panes are `Cmd+]` and `Cmd+[` and the tabs `Cmd+1` to `Cmd+9`, without Shift, which a Mac keeps with the digits for pictures of the screen, full screen is `Ctrl+Cmd+F`, and the server list is `Ctrl+Cmd+S`. Commands without a default key, such as **Group tabs by repository**, are in the palette.
 
-A few keys belong to the terminal itself: the right arrow accepts a suggestion and Alt+Up / Alt+Down choose one, Enter and Shift+Enter move through search matches and Esc closes the search bar, Ctrl+click opens a link, and Ctrl+click in the sidebar selects several servers.
+A few keys belong to the terminal itself: the right arrow accepts a suggestion and Alt+Up / Alt+Down choose one, Enter and Shift+Enter move through search matches and Esc closes the search bar, Ctrl+click opens a link, and Ctrl+click and Shift+click in the sidebar select several servers (Cmd+click works there too on a Mac).
 
 <img src="docs/screenshots/shortcuts-dark.webp" alt="The Keyboard shortcuts window, one editable key sequence per command" width="420">
 

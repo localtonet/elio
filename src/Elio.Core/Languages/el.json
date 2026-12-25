@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "Εμφάνιση της ώρας εγγραφής κάθε γραμμής δίπλα της",
   "Show the number of each line beside it": "Εμφάνιση του αριθμού κάθε γραμμής δίπλα της",
   "AI tools beside the terminals": "Εργαλεία AI δίπλα στα τερματικά",
+  "Move to group": "Μετακίνηση σε ομάδα",
   "Time beside each line on / off": "Ενεργοποίηση / απενεργοποίηση ώρας δίπλα σε κάθε γραμμή",
   "Line numbers on / off": "Ενεργοποίηση / απενεργοποίηση αριθμών γραμμών",
   "Hide the server list": "Απόκρυψη της λίστας διακομιστών",

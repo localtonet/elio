@@ -251,7 +251,7 @@
               <li>Any number of <strong>jump hosts</strong>, each verified on its own, a SOCKS5 or HTTP <strong>proxy</strong>, or a command such as <code>cloudflared</code> to connect through.</li>
               <li><strong>Passwords from 1Password or Bitwarden</strong>, fetched when you connect, and one connection shared by every terminal you open to a server.</li>
               <li>A <strong>keychain</strong> of identities: a user name with a password or a key, saved once and used on any number of servers. Generate a key and install it on your servers from the same window.</li>
-              <li><strong>Group defaults</strong>: a group says what its servers connect with, and a server uses that wherever it sets nothing of its own.</li>
+              <li><strong>Groups</strong>, inside each other if you like: drag servers into one, several at a time, or move them from their menu. A group can say what its servers connect with, and a server uses that wherever it sets nothing of its own.</li>
               <li><strong>Import</strong> from OpenSSH config, PuTTY, WinSCP, FileZilla, mRemoteNG, MobaXterm, <code>.rdp</code> files, an Ansible inventory or a CSV file, and from AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode, Vultr, Proxmox VE and Tailscale. Passwords are never read from another program's file. Export your servers as an OpenSSH config too.</li>
               <li>Local, remote and dynamic (SOCKS5) <strong>port forwarding</strong>, <strong>agent forwarding</strong> and <strong>X11 forwarding</strong>.</li>
               <li><strong>A server at a glance</strong>: turn it on, and the line under an SSH terminal shows a Linux server's processor use, memory, disk and load.</li>
@@ -287,6 +287,16 @@
                        alt="The question a server asks while logging in: Verification code, with a field to type it in.">
                 </picture>
                 <figcaption>A server asking for a one-time code.</figcaption>
+              </figure>
+            </div>
+            <div>
+              <figure class="shot slim">
+                <picture>
+                  <source srcset="img/move-to-group-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                  <img src="img/move-to-group-dark.webp" width="500" height="920" loading="lazy" decoding="async"
+                       alt="The server list. Two servers, staging-db and staging-web, are selected and being dragged onto the group Staging, which has a frame around it.">
+                </picture>
+                <figcaption>Two servers on their way into a group.</figcaption>
               </figure>
             </div>
           </div>

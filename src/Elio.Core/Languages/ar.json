@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "إظهار وقت كتابة كل سطر بجانبه",
   "Show the number of each line beside it": "إظهار رقم كل سطر بجانبه",
   "AI tools beside the terminals": "أدوات الذكاء الاصطناعي بجانب الطرفيات",
+  "Move to group": "نقل إلى مجموعة",
   "Time beside each line on / off": "تشغيل / إيقاف الوقت بجانب كل سطر",
   "Line numbers on / off": "تشغيل / إيقاف أرقام الأسطر",
   "Hide the server list": "إخفاء قائمة الخوادم",

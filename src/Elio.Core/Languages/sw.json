@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "Onyesha kando ya kila mstari wakati ulipoandikwa",
   "Show the number of each line beside it": "Onyesha nambari ya kila mstari kando yake",
   "AI tools beside the terminals": "Zana za AI kando ya terminal",
+  "Move to group": "Hamishia kwenye kikundi",
   "Time beside each line on / off": "Washa / zima wakati kando ya kila mstari",
   "Line numbers on / off": "Washa / zima nambari za mistari",
   "Hide the server list": "Ficha orodha ya seva",

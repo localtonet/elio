@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "Показывать рядом с каждой строкой время, когда она была выведена",
   "Show the number of each line beside it": "Показывать рядом с каждой строкой её номер",
   "AI tools beside the terminals": "ИИ-инструменты рядом с терминалами",
+  "Move to group": "Переместить в группу",
   "Time beside each line on / off": "Включить / выключить время рядом с каждой строкой",
   "Line numbers on / off": "Включить / выключить номера строк",
   "Hide the server list": "Скрыть список серверов",

@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "Pokazuj obok każdego wiersza godzinę jego zapisania",
   "Show the number of each line beside it": "Pokazuj obok każdego wiersza jego numer",
   "AI tools beside the terminals": "Narzędzia AI obok terminali",
+  "Move to group": "Przenieś do grupy",
   "Time beside each line on / off": "Włącz / wyłącz godzinę obok każdego wiersza",
   "Line numbers on / off": "Włącz / wyłącz numery wierszy",
   "Hide the server list": "Ukryj listę serwerów",

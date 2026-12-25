@@ -1559,6 +1559,7 @@
   "Show the time each line was written beside it": "各行の横に、書き込まれた時刻を表示する",
   "Show the number of each line beside it": "各行の横に行番号を表示する",
   "AI tools beside the terminals": "ターミナル横の AI ツール",
+  "Move to group": "グループに移動",
   "Time beside each line on / off": "各行の横の時刻表示のオン / オフ",
   "Line numbers on / off": "行番号のオン / オフ",
   "Hide the server list": "サーバー一覧を非表示",
