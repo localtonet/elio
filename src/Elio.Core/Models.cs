@@ -927,6 +927,10 @@ public sealed class SessionLayout : IVersionedFile
 
     public int SchemaVersion { get; set; } = CurrentVersion;
     int IVersionedFile.SupportedVersion => CurrentVersion;
+
+    /// <summary>The server list was hidden in the window that was worked in last, and the terminals had its room.</summary>
+    public bool ServersHidden { get; set; }
+
     public List<TabLayout> Tabs { get; set; } = [];
     public int ActiveTab { get; set; }
 }

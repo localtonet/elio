@@ -240,12 +240,26 @@ public sealed class HostListView : UserControl
         layout.Children.Add(new ScrollViewer { Content = _rows });
 
         // The hairline is on the side the workspace is on, whichever way the language reads.
-        Content = new Border { Background = ElioColors.Sidebar, BorderBrush = ElioColors.Border, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(10, ShowsBrand ? BrandInset : TopInset, 10, 10), Child = layout };
+        var list = new Border { Background = ElioColors.Sidebar, BorderBrush = ElioColors.Border, BorderThickness = new Thickness(0, 0, 1, 0), Padding = new Thickness(10, ShowsBrand ? BrandInset : TopInset, 10, 10), Child = layout };
+        Content = AppServices.MobileLayout ? list : new Panel { Children = { list, HideButton() } };
         Rebuild();
         RebuildSnippets();
     }
 
-    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "ai-panel", "shortcuts" or "palette".</summary>
+    // Level with the tabs, and beside the first of them: where the button that brings the list back is while it is hidden.
+    private Button HideButton()
+    {
+        Button hide = HeaderButton(ElioStyle.IconSidebar, L.T("Hide the server list"));
+        hide.Tag = "hide-servers";
+        hide.Focusable = false;
+        hide.HorizontalAlignment = HorizontalAlignment.Right;
+        hide.VerticalAlignment = VerticalAlignment.Top;
+        hide.Margin = new Thickness(0, 6, 11, 0);
+        hide.Click += (_, _) => ActionRequested?.Invoke("server-list");
+        return hide;
+    }
+
+    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "ai-panel", "shortcuts", "palette" or "server-list".</summary>
     public event Action<string>? ActionRequested;
 
     /// <summary>

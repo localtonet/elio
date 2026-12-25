@@ -50,6 +50,9 @@ public sealed class ShortcutMap
             ["picture"] = $"{primary}+Shift+S",
             ["history"] = $"{primary}+Shift+H",
             ["ai-panel"] = $"{primary}+Shift+A",
+
+            // A Mac's own programs show and hide their sidebar with this one.
+            ["server-list"] = mac ? "Ctrl+Cmd+S" : "Ctrl+Shift+J",
             ["next-pane"] = $"{digits}+OemCloseBrackets",
             ["previous-pane"] = $"{digits}+OemOpenBrackets",
             ["new-window"] = $"{primary}+Shift+N",

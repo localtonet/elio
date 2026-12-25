@@ -395,6 +395,7 @@ public static class AppServices
     {
         var layout = new SessionLayout();
         foreach (WorkspaceView workspace in WorkspaceView.All) layout.Tabs.AddRange(workspace.ExportTabs());
+        layout.ServersHidden = OpenViews.Windows.LastOrDefault()?.View.HostList.IsVisible == false;
         LayoutStore.Save(layout);
         SaveHistory();
     }

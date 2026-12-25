@@ -698,6 +698,9 @@ public sealed partial class WorkspaceView : UserControl
 
     // The room Windows takes at the right of the title bar for its four buttons: full screen, minimize, maximize and close.
     private const double CaptionButtonsWidth = 190;
+
+    // The room a Mac takes at the left of it for its three, where the server list is not under them.
+    private const double MacButtonsWidth = 78;
     private const double DragStartDistance = 6;
     private const double TearOffDistance = 48;
     private const int MaxReconnectDelaySeconds = 30;
@@ -717,6 +720,10 @@ public sealed partial class WorkspaceView : UserControl
     private readonly List<WorkspaceTab> _tabs = [];
     private readonly TabStripPanel _tabStrip = new() { SmallestTabWidth = AppServices.MobileLayout ? 56 : 44 };
     private readonly Border _tabTrack;
+    private readonly Border _titleBar;
+
+    // Brings the server list back, from the corner it leaves to the tabs.
+    private readonly Button _showServers;
     private readonly Panel _content = new();
     private readonly TextBlock _empty = new() { Text = AppServices.MobileLayout ? L.T("Tap a server in the list to connect.") : L.T("Double-click a server on the left to connect."), Foreground = ElioColors.TextMuted, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private readonly Control _emptyState;
@@ -780,22 +787,29 @@ public sealed partial class WorkspaceView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             Child = _tabStrip,
         };
-        var titleBar = new Border
+        _showServers = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconSidebar), L.T("Show the server list"), 26);
+        _showServers.Tag = "show-servers";
+        _showServers.Focusable = false;
+        _showServers.IsVisible = false;
+        _showServers.Margin = new Thickness(0, 0, 6, 0);
+        _showServers.Click += (_, _) => RunCommand?.Invoke("server-list");
+        DockPanel.SetDock(_showServers, Dock.Left);
+        _titleBar = new Border
         {
             Background = ElioColors.Window,
             Height = AppServices.MobileLayout ? TabHeight + 8 : 38,
-            Padding = new Thickness(AppServices.MobileLayout ? 46 : 6, 0, OperatingSystem.IsWindows() && !AppServices.MobileLayout ? CaptionButtonsWidth : 6, 0),
-            Child = _tabTrack,
+            Padding = TitleBarPadding(serversHidden: false),
+            Child = new DockPanel { Children = { _showServers, _tabTrack } },
         };
 
         _emptyState = BuildWelcome();
         AcceptServersWhenEmpty();
-        titleBar.PointerPressed += (_, e) =>
+        _titleBar.PointerPressed += (_, e) =>
         {
-            if (e.Source != titleBar || TopLevel.GetTopLevel(this) is not Window window) return;
+            if (e.Source != _titleBar || TopLevel.GetTopLevel(this) is not Window window) return;
 
             // Dragging takes the mouse over until the button is let go, so a double click has to be seen here, in its second press.
-            if (e.ClickCount == 2 && e.GetCurrentPoint(titleBar).Properties.IsLeftButtonPressed)
+            if (e.ClickCount == 2 && e.GetCurrentPoint(_titleBar).Properties.IsLeftButtonPressed)
             {
                 if (window.WindowState is WindowState.Normal or WindowState.Maximized)
                     window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -820,9 +834,9 @@ public sealed partial class WorkspaceView : UserControl
         };
 
         var layout = new DockPanel();
-        DockPanel.SetDock(titleBar, Dock.Top);
+        DockPanel.SetDock(_titleBar, Dock.Top);
         DockPanel.SetDock(_broadcastBar, Dock.Top);
-        layout.Children.Add(titleBar);
+        layout.Children.Add(_titleBar);
         layout.Children.Add(_broadcastBar);
         DockPanel.SetDock(_updateBar, Dock.Top);
         layout.Children.Add(_updateBar);
@@ -840,6 +854,30 @@ public sealed partial class WorkspaceView : UserControl
         _agentTimer = new DispatcherTimer { Interval = AgentCheckInterval };
         _agentTimer.Tick += (_, _) => _ = CheckAgentsAsync();
         ShowCurrent();
+    }
+
+    /// <summary>
+    /// Whether the server list is hidden. The tabs begin in the corner of the window then, behind what the system has there
+    /// and a button that brings the list back.
+    /// </summary>
+    internal bool ServersHidden
+    {
+        get => _showServers.IsVisible;
+        set
+        {
+            _showServers.IsVisible = value;
+            _titleBar.Padding = TitleBarPadding(value);
+
+            // It speaks of the servers in the list.
+            _empty.IsVisible = !value;
+        }
+    }
+
+    private static Thickness TitleBarPadding(bool serversHidden)
+    {
+        if (AppServices.MobileLayout) return new Thickness(46, 0, 6, 0);
+
+        return new Thickness(serversHidden && OperatingSystem.IsMacOS() ? MacButtonsWidth : 6, 0, OperatingSystem.IsWindows() ? CaptionButtonsWidth : 6, 0);
     }
 
     /// <summary>
