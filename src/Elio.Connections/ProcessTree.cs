@@ -359,6 +359,7 @@ public static class CodingAgents
     [
         ("claude", "Claude"),
         ("codex", "Codex"),
+        ("agy", "Antigravity"),
         ("gemini", "Gemini"),
         ("copilot", "Copilot"),
         ("aider", "Aider"),

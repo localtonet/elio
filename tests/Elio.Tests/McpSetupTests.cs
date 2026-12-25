@@ -6,7 +6,8 @@ namespace Elio.Tests;
 
 /// <summary>
 /// What Elio gives the user to copy into an AI tool. The forms were tried on the tools themselves (Claude Code 2.1, Codex
-/// 0.178, Gemini CLI 0.74, Grok 1.0); these tests keep them as they were then.
+/// 0.178, Gemini CLI 0.74, Grok 1.0); these tests keep them as they were then. Only those for Antigravity CLI have not been
+/// tried: they are what Google's page on MCP servers said in December 2026, https://antigravity.google/docs/mcp.
 /// </summary>
 public sealed class McpSetupTests : TempDataDirectoryTest
 {
@@ -21,6 +22,7 @@ public sealed class McpSetupTests : TempDataDirectoryTest
     public void ToolsThatTakeAHeader_GetTheSecretInIt()
     {
         Assert.Equal($"claude mcp add --scope user --transport http elio {Address} --header \"Authorization: Bearer {Secret}\"", Elsewhere("Claude Code"));
+        Assert.Equal($"agy mcp add --type http --header \"Authorization: Bearer {Secret}\" elio {Address}", Elsewhere("Antigravity"));
         Assert.Equal($"gemini mcp add --scope user --transport http --header \"Authorization: Bearer {Secret}\" elio {Address}", Elsewhere("Gemini"));
         Assert.Equal($"grok mcp add --transport http elio {Address} --header \"Authorization: Bearer {Secret}\"", Elsewhere("Grok Build"));
         Assert.Equal($"[mcp_servers.elio]\nurl = \"{Address}\"\nhttp_headers = {{ Authorization = \"Bearer {Secret}\" }}\ntool_timeout_sec = 660\n", Elsewhere("Codex"));
@@ -55,6 +57,7 @@ public sealed class McpSetupTests : TempDataDirectoryTest
         // The quotes around the dashes keep PowerShell from dropping them. Gemini takes none at all.
         Assert.Equal($"claude mcp add --scope user elio \"--\" {quoted} --mcp", Tool("Claude Code").Here!(program).Texts[0].Text);
         Assert.Equal($"codex mcp add elio \"--\" {quoted} --mcp", Tool("Codex").Here!(program).Texts[0].Text);
+        Assert.Equal($"agy mcp add elio \"--\" {quoted} --mcp", Tool("Antigravity").Here!(program).Texts[0].Text);
         Assert.Equal($"gemini mcp add --scope user elio {quoted} --mcp", Tool("Gemini").Here!(program).Texts[0].Text);
     }
 

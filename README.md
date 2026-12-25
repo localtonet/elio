@@ -139,7 +139,7 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 - A tab shows what happened while you were elsewhere: a bell, a notification from the running program, a finished task, or its progress as a bar along the tab. On Windows the taskbar button flashes when that happens while you are in another program.
 - **Notifications of the system.** While Elio's window is not in front, the same things reach you as a notification of Windows, macOS or Linux under the name of the tab: a bell, a notification from the running program, a line with a word you asked to be told about, a finished task. In a shell that marks its commands (OSC 133), a command that ran for fifteen seconds or longer counts as a finished task, marks its tab and says when it failed. A tab sends at most one notification every five seconds. On Windows a click on the notification brings Elio forward at that tab, and a notification that came while you were away from the computer is still there when you are back. On macOS it shows under the name of Script Editor, and a click does not lead to Elio. On Linux it takes `notify-send` (the package `libnotify-bin` on Debian and Ubuntu, `libnotify` on Fedora and Arch). **Show a system notification for a bell, a finished task or a watched word while Elio is not in front** in Settings turns them off.
 - **Tell me when the output shows** in Settings takes words or regular expressions, one per line, such as `BUILD FAILED` or `error:`. A line of output that matches marks its tab and asks for attention the same way. A line written `pattern => text` answers instead: when the pattern shows, even on a question still waiting for an answer such as `Continue? [y/N]`, the text is typed and Enter pressed. It answers a line once, and the same rule at most every two seconds, so output that keeps asking cannot turn it into a loop.
-- Tabs name the AI tool running in them: Claude Code, Codex, Gemini, Copilot, Aider or Cursor, found by looking at what the shell is running.
+- Tabs name the AI tool running in them: Claude Code, Codex, Antigravity, Gemini, Copilot, Aider or Cursor, found by looking at what the shell is running.
 - A shell working inside a git repository carries the repository's name on its tab. **Group tabs by repository** puts tabs of the same repository side by side, and **Keep tabs of the same repository together** in Settings keeps them that way.
 
 **The window**
@@ -383,7 +383,7 @@ With `elio --mcp` the tool runs in a process of its own, but the window you have
 
 ![The AI tools column beside a terminal: four commands with the time and the server, three of them with their exit code, duration and what they printed, one failed and shown in red, and the last still running](docs/screenshots/ai-tools-dark.webp)
 
-The quickest way to connect one is **Connect an AI tool** in the palette, or **Save and connect an AI tool…** in Settings. Pick the tool and where it runs, and Elio shows the command or the setting to copy, already filled in, and says which of your servers the tool could work on. It knows Claude Code, Claude (web, desktop and phone), Codex, ChatGPT, Grok Bot, Grok (web and CLI), Cursor, GitHub Copilot and Gemini CLI, and has a general form for others.
+The quickest way to connect one is **Connect an AI tool** in the palette, or **Save and connect an AI tool…** in Settings. Pick the tool and where it runs, and Elio shows the command or the setting to copy, already filled in, and says which of your servers the tool could work on. It knows Claude Code, Claude (web, desktop and phone), Codex, ChatGPT, Grok Bot, Grok (web and CLI), Cursor, GitHub Copilot, Antigravity CLI and Gemini CLI, and has a general form for others.
 
 For example, for a tool on this computer, with `elio` standing for the full path to the program:
 
@@ -391,6 +391,7 @@ For example, for a tool on this computer, with `elio` standing for the full path
 claude mcp add --scope user elio "--" elio --mcp
 codex mcp add elio "--" elio --mcp
 grok mcp add elio "--" elio --mcp
+agy mcp add elio "--" elio --mcp
 gemini mcp add --scope user elio elio --mcp
 ```
 

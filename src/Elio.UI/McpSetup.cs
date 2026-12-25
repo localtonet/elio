@@ -95,6 +95,13 @@ internal static class McpSetup
             program => File("~/.copilot/mcp-config.json", Program(program, "stdio")),
             (address, secret) => File("~/.copilot/mcp-config.json", Server(address, secret, "http"))),
         new(
+            "Antigravity CLI",
+            program => Run($"agy mcp add elio \"--\" {Quoted(program)} --mcp"),
+            (address, secret) => Run($"agy mcp add --type http --header \"Authorization: Bearer {secret}\" elio {address}")),
+
+        // Google has moved most people from this one to Antigravity CLI. Organizations with a Gemini Code Assist license and
+        // those who pay for an API key can still use it, so it stays.
+        new(
             "Gemini CLI",
             program => Run($"gemini mcp add --scope user elio {Quoted(program)} --mcp"),
             (address, secret) => Run($"gemini mcp add --scope user --transport http --header \"Authorization: Bearer {secret}\" elio {address}")),

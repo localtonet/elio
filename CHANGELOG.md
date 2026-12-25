@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - What a program in a terminal copies, such as vim or tmux on a server, goes to this device's clipboard (OSC 52), as long as that terminal is on screen. No program is ever told what is on the clipboard. **Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard** in Settings turns it off.
 - Files opened beside a terminal begin in the folder that terminal is in, and a button above the server's list has them go along when the terminal goes to another one.
 - **Time beside each line on / off** and **Line numbers on / off** in the palette, and two boxes in Settings, show beside each line of a terminal when it was written and which one it is. Lines that came before it was turned on have their time too.
+- **Connect an AI tool** has the commands for Antigravity CLI, to which Google has moved most people who used Gemini CLI, and a tab it runs in is named after it. Gemini CLI stays in the list for the organizations and the paid API keys that can still use it.
 
 ### Changed
 

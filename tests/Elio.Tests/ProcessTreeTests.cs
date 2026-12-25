@@ -186,4 +186,11 @@ public sealed class ProcessTreeTests
             End(working);
         }
     }
+
+    /// <summary>A tab is named after the tool and not after its command, which for Antigravity CLI tells nobody much.</summary>
+    [Theory]
+    [InlineData("agy", "Antigravity")]
+    [InlineData("gemini", "Gemini")]
+    public void AnAiToolUnderAShell_IsCalledByItsName(string command, string name) =>
+        Assert.Equal(name, CodingAgents.Among(["conhost", command]));
 }
