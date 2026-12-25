@@ -499,8 +499,9 @@ public sealed partial class DialogHost : Panel
         return Frame(title, body, cancel);
     });
 
+    /// <param name="newKind">What kind a new one is, until the user says otherwise.</param>
     /// <returns>The host as edited, or null if cancelled.</returns>
-    public Task<HostEntry?> EditHostAsync(HostEntry? existing, IReadOnlyList<(Guid? Id, string Name)> groups, IReadOnlyList<HostEntry> allHosts) => Enqueue<HostEntry?>(null, result =>
+    public Task<HostEntry?> EditHostAsync(HostEntry? existing, IReadOnlyList<(Guid? Id, string Name)> groups, IReadOnlyList<HostEntry> allHosts, HostKind newKind = HostKind.Ssh) => Enqueue<HostEntry?>(null, result =>
     {
         TextBox name = Input(existing?.Name, tag: "name");
         TextBox address = Input(existing?.Address, tag: "address");
@@ -944,6 +945,7 @@ public sealed partial class DialogHost : Panel
             ShowInherited();
         }
 
+        if (existing is null) kind.SelectedIndex = (int)newKind;
         kind.SelectionChanged += (_, _) =>
         {
             // The port follows the kind only while it is still another kind's usual one.
@@ -954,7 +956,7 @@ public sealed partial class DialogHost : Panel
         ShowKind();
 
         return Frame(
-            existing is null ? L.T("Add server") : L.T("Edit server"),
+            existing is not null ? L.T("Edit server") : newKind == HostKind.Local ? L.T("Add a shell of your own") : L.T("Add server"),
             new ScrollViewer
             {
                 MaxHeight = 500,

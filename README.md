@@ -190,7 +190,11 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 
 **tmux, natively.** Run `tmux -CC` (or `tmux -CC attach`) on a server and its windows become Elio tabs and its panes Elio panes, with Elio's own scrolling, selection and splits. Detach, and they are waiting when you attach again from anywhere. This works over SSH and Telnet and in local shells on macOS and Linux; a local shell on Windows goes through the Windows console, which tmux cannot talk through.
 
-**Local shells.** Found automatically and opened from the terminal button above the server list (right-click it for the others). While there is no server or device yet, they are also listed under **This computer** in the sidebar. They are PowerShell, Command Prompt, WSL distributions, Git Bash, Cygwin, MSYS2 and Cmder on Windows; your login shell and the ones in `/etc/shells` elsewhere. A server of type local is a **profile**: your own command, starting folder and environment variables.
+**Local shells.** Found automatically and opened from the terminal button above the server list; the arrow beside it lists them all. While there is no server or device yet, they are also listed under **This computer** in the sidebar. They are PowerShell, Command Prompt, WSL distributions, Git Bash, Cygwin, MSYS2 and Cmder on Windows; your login shell and the ones in `/etc/shells` elsewhere.
+
+**Shells of your own.** For any other shell, such as TCC or MinGW's Bash, or one of the above with options of its own, choose **Add a shell of your own** under that arrow or in the palette. Give it a name, the command with its arguments, and if you like a starting folder and environment variables. It is in the arrow's menu from then on, and among your servers as one of type **Local shell**, where it can be put into a group, edited and copied like the rest.
+
+<img src="docs/screenshots/own-shells-dark.webp" alt="The menu under the arrow beside the terminal button: the shells found on the computer, below them MinGW Bash and TCC, which the user has added, and at the end Add a shell of your own" width="400">
 
 **Docker containers.** **Docker containers** in the palette lists the containers running on this computer and opens a shell in the one you pick.
 

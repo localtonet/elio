@@ -1567,6 +1567,8 @@
   "Server list on / off": "הצגה / הסתרה של רשימת השרתים",
   "Ask the AI tool about this": "לשאול את כלי ה-AI על זה",
   "From the terminal {0}:": "מהטרמינל {0}:",
+  "Other shells": "shells אחרים",
+  "Add a shell of your own": "הוספת shell משלכם",
   "{0} did not let the command be started.": "השרת {0} לא אפשר להפעיל את הפקודה.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "תוכנה העתיקה טקסט כשטרמינל זה לא היה על המסך. הלוח נשאר כפי שהיה.",
   "Copied to the clipboard: {0} characters": "הועתקו ללוח, מספר התווים: {0}",

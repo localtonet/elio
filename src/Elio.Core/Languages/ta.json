@@ -1567,6 +1567,8 @@
   "Server list on / off": "சேவையகப் பட்டியலைக் காட்டு / மறை",
   "Ask the AI tool about this": "இதைப் பற்றி AI கருவியிடம் கேள்",
   "From the terminal {0}:": "{0} டெர்மினலிலிருந்து:",
+  "Other shells": "மற்ற shell கள்",
+  "Add a shell of your own": "உங்கள் சொந்த shell ஐச் சேர்",
   "{0} did not let the command be started.": "{0} சேவையகம் கட்டளையைத் தொடங்க விடவில்லை.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "இந்த டெர்மினல் திரையில் இல்லாதபோது ஒரு நிரல் உரையை நகலெடுத்தது. கிளிப்போர்டு இருந்தபடியே விடப்பட்டது.",
   "Copied to the clipboard: {0} characters": "கிளிப்போர்டுக்கு நகலெடுக்கப்பட்டது: {0} எழுத்துகள்",

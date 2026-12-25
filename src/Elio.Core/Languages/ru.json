@@ -1567,6 +1567,8 @@
   "Server list on / off": "Показать / скрыть список серверов",
   "Ask the AI tool about this": "Спросить об этом ИИ-инструмент",
   "From the terminal {0}:": "Из терминала {0}:",
+  "Other shells": "Другие оболочки",
+  "Add a shell of your own": "Добавить свою оболочку",
   "{0} did not let the command be started.": "Сервер {0} не позволил запустить команду.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Программа скопировала текст, когда этого терминала не было на экране. Буфер обмена остался без изменений.",
   "Copied to the clipboard: {0} characters": "Скопировано в буфер обмена, символов: {0}",

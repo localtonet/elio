@@ -1567,6 +1567,8 @@
   "Server list on / off": "Pokaż / ukryj listę serwerów",
   "Ask the AI tool about this": "Zapytaj o to narzędzie AI",
   "From the terminal {0}:": "Z terminala {0}:",
+  "Other shells": "Inne powłoki",
+  "Add a shell of your own": "Dodaj własną powłokę",
   "{0} did not let the command be started.": "Serwer {0} nie pozwolił uruchomić polecenia.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Program skopiował tekst, gdy tego terminala nie było na ekranie. Zawartość schowka pozostała bez zmian.",
   "Copied to the clipboard: {0} characters": "Skopiowano do schowka, liczba znaków: {0}",

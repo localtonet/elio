@@ -1567,6 +1567,8 @@
   "Server list on / off": "सर्व्हरची यादी दाखवा / लपवा",
   "Ask the AI tool about this": "याबद्दल AI टूलला विचारा",
   "From the terminal {0}:": "टर्मिनल {0} मधून:",
+  "Other shells": "इतर शेल",
+  "Add a shell of your own": "आपला स्वतःचा शेल जोडा",
   "{0} did not let the command be started.": "सर्व्हर {0} ने कमांड सुरू होऊ दिली नाही.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "हे टर्मिनल स्क्रीनवर नसताना एका प्रोग्रामने मजकूर कॉपी केला. क्लिपबोर्ड होता तसाच ठेवला आहे.",
   "Copied to the clipboard: {0} characters": "क्लिपबोर्डवर कॉपी केले: {0} वर्ण",

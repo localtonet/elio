@@ -257,10 +257,18 @@
               <li><strong>A server at a glance</strong>: turn it on, and the line under an SSH terminal shows a Linux server's processor use, memory, disk and load.</li>
               <li><strong>Mosh</strong>: a shell that survives a sleeping laptop and a change of network. Elio speaks the protocol itself; the server needs <code>mosh-server</code>.</li>
               <li><strong>tmux, natively</strong>: run <code>tmux -CC</code> and its windows become Elio tabs and its panes Elio panes.</li>
-              <li><strong>Local shells</strong>, found automatically, including shells that outlive the window: close Elio and they keep running for the next window to pick up.</li>
+              <li><strong>Local shells</strong>, found automatically, and <strong>shells of your own</strong> beside them, each with its command, folder and environment. They can outlive the window: close Elio and they keep running for the next window to pick up.</li>
               <li><strong>Docker containers</strong>, on this computer or on a server, <strong>Kubernetes pods</strong>, <strong>Telnet</strong> and <strong>serial ports</strong>.</li>
               <li>Open a server from the command line, <code>elio ssh deploy@web-1</code>, or from an <code>ssh://</code> link.</li>
             </ul>
+            <figure class="shot narrow">
+              <picture>
+                <source srcset="img/own-shells-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/own-shells-dark.webp" width="800" height="800" loading="lazy" decoding="async"
+                     alt="The menu of the button for local shells: PowerShell, Windows PowerShell, Command Prompt, Git Bash and Ubuntu, then MinGW Bash and TCC, which the user has added, and Add a shell of your own.">
+              </picture>
+              <figcaption>The shells of this computer, and two of your own.</figcaption>
+            </figure>
           </div>
           <div class="feature-media">
             <!-- The box around a narrow picture keeps its place free until it has loaded. -->

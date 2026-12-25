@@ -1567,6 +1567,8 @@
   "Server list on / off": "显示 / 隐藏服务器列表",
   "Ask the AI tool about this": "就此询问 AI 工具",
   "From the terminal {0}:": "来自终端 {0}：",
+  "Other shells": "其他 Shell",
+  "Add a shell of your own": "添加自定义 Shell",
   "{0} did not let the command be started.": "{0} 不允许启动该命令。",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "此终端不在屏幕上时，有程序复制了文本。剪贴板保持原样。",
   "Copied to the clipboard: {0} characters": "已复制到剪贴板：{0} 个字符",

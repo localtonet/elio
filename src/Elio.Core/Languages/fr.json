@@ -1567,6 +1567,8 @@
   "Server list on / off": "Afficher / masquer la liste des serveurs",
   "Ask the AI tool about this": "Interroger l'outil d'IA à ce sujet",
   "From the terminal {0}:": "Depuis le terminal {0} :",
+  "Other shells": "Autres shells",
+  "Add a shell of your own": "Ajouter votre propre shell",
   "{0} did not let the command be started.": "{0} n'a pas permis le démarrage de la commande.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Un programme a copié du texte alors que ce terminal n'était pas à l'écran. Le presse-papiers n'a pas été modifié.",
   "Copied to the clipboard: {0} characters": "Copié dans le presse-papiers : {0} caractères",

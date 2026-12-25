@@ -1567,6 +1567,8 @@
   "Server list on / off": "Onyesha / ficha orodha ya seva",
   "Ask the AI tool about this": "Uliza zana ya AI kuhusu hili",
   "From the terminal {0}:": "Kutoka terminal {0}:",
+  "Other shells": "Shell nyingine",
+  "Add a shell of your own": "Ongeza shell yako mwenyewe",
   "{0} did not let the command be started.": "Seva {0} haikuruhusu amri ianzishwe.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "Programu ilinakili maandishi wakati terminal hii haikuwa kwenye skrini. Ubao wa kunakili uliachwa kama ulivyokuwa.",
   "Copied to the clipboard: {0} characters": "Imenakiliwa kwenye ubao wa kunakili: herufi {0}",

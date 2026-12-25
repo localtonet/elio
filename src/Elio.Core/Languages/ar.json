@@ -1567,6 +1567,8 @@
   "Server list on / off": "إظهار / إخفاء قائمة الخوادم",
   "Ask the AI tool about this": "اسأل أداة الذكاء الاصطناعي عن هذا",
   "From the terminal {0}:": "من الطرفية {0}:",
+  "Other shells": "أنواع شل أخرى",
+  "Add a shell of your own": "إضافة شل خاص بك",
   "{0} did not let the command be started.": "لم يسمح الخادم {0} ببدء الأمر.",
   "A program copied text while this terminal was not on screen. The clipboard was left as it was.": "نسخ أحد البرامج نصًا بينما لم تكن هذه الطرفية ظاهرة على الشاشة. بقيت الحافظة كما كانت.",
   "Copied to the clipboard: {0} characters": "نُسخ إلى الحافظة، عدد الأحرف: {0}",
