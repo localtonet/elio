@@ -71,6 +71,7 @@ internal static class ElioStyle
     public const string IconChevronDown = "M3.5,6 L8,10.5 L12.5,6";
     public const string IconClose = "M4.5,4.5 L11.5,11.5 M11.5,4.5 L4.5,11.5";
     public const string IconPanes = "M2,3.5 H14 V12.5 H2 Z M8,3.5 V12.5 M8,8 H14";
+    public const string IconSidebar = "M2,3.5 H14 V12.5 H2 Z M6,3.5 V12.5";
     public const string IconMenu ="M2.5,4.5 H13.5 M2.5,8 H13.5 M2.5,11.5 H13.5";
     public const string IconPin = "M5.5,2.5 H10.5 L9.8,6.6 L12,9 H4 L6.2,6.6 Z M8,9 V13.5";
     public const string IconUp = "M8,12.5 V3.5 M4.5,7 L8,3.5 L11.5,7";

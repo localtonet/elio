@@ -119,12 +119,33 @@ public partial class MainView : UserControl
 
     private Grid WideLayout()
     {
-        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions($"{SidebarWidth},*") };
+        // The first column is as wide as what is in it, so a list that is hidden leaves its room to the terminals.
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        HostList.Width = SidebarWidth;
         Grid.SetColumn(Workspace, 1);
         layout.Children.Add(HostList);
         layout.Children.Add(Workspace);
         return layout;
     }
+
+    /// <summary>Shows the server list beside the terminals, or hides it to give them its room. On a phone it lies over them.</summary>
+    internal void ShowServers(bool show)
+    {
+        if (_showDrawer is not null)
+        {
+            _showDrawer(show);
+            return;
+        }
+
+        // What had the keyboard in the list cannot be seen any more.
+        bool typedInto = HostList.IsKeyboardFocusWithin;
+        HostList.IsVisible = show;
+        Workspace.ServersHidden = !show;
+        if (!show && typedInto) Workspace.FocusActive();
+    }
+
+    // Opens the server list over the terminal, or closes it. Only a phone has one that lies there.
+    private Action<bool>? _showDrawer;
 
     // Closes the server list if it is open, and says whether it was. Only a phone has one that closes.
     private Func<bool>? _closeDrawer;
@@ -166,6 +187,7 @@ public partial class MainView : UserControl
 
         void Show(bool open) => HostList.IsVisible = scrim.IsVisible = open;
 
+        _showDrawer = Show;
         _closeDrawer = () =>
         {
             if (!HostList.IsVisible) return false;
@@ -319,6 +341,7 @@ public partial class MainView : UserControl
             case "shortcuts": _ = ShowShortcutsAsync(); break;
             case "workspaces": _ = ShowWorkspacesAsync(); break;
             case "ai-panel": Workspace.ToggleAiPanel(); break;
+            case "server-list": ShowServers(!HostList.IsVisible); break;
             case "font-larger": ChangeFontSize(AppServices.Settings.FontSize + 1); break;
             case "font-smaller": ChangeFontSize(AppServices.Settings.FontSize - 1); break;
             case "font-reset": ChangeFontSize(DefaultFontSize); break;
@@ -527,6 +550,7 @@ public partial class MainView : UserControl
         ("next-pane", L.T("Next pane")),
         ("previous-pane", L.T("Previous pane")),
         ("ai-panel", L.T("AI tools beside the terminals")),
+        ("server-list", L.T("Server list on / off")),
         .. Enumerable.Range(1, ShortcutMap.TabShortcuts - 1).Select(tab => (ShortcutMap.TabAction(tab), L.T("Go to tab {0}", tab))),
         (ShortcutMap.TabAction(ShortcutMap.TabShortcuts), L.T("Go to the last tab")),
         ("new-window", L.T("New window")),
@@ -609,6 +633,7 @@ public partial class MainView : UserControl
         items.Add(new(L.T("Take a picture of this terminal"), L.T("Pane"), Workspace.TakePictureOfActive));
         items.Add(new(L.T("Command history"), L.T("Pane"), () => _ = Workspace.ShowHistoryAsync()));
         items.AddRange(WorkspaceView.ModemChoices.Select(choice => new PaletteItem(choice.Title, L.T("Pane"), () => _ = Workspace.TransferWithModemAsync(choice))));
+        items.Add(new(L.T("Server list on / off"), L.T("App"), () => Run("server-list")));
         items.Add(new(L.T("Next pane"), L.T("Pane"), () => Workspace.FocusPane(1)));
         items.Add(new(L.T("Previous pane"), L.T("Pane"), () => Workspace.FocusPane(-1)));
         if (AiTools.CanRun)

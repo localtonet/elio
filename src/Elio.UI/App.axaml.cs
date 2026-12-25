@@ -97,6 +97,7 @@ public partial class App : Application
                 var window = new MainWindow();
                 desktop.MainWindow = window;
                 AnnounceWindow(window);
+                window.View.ShowServers(!AppServices.LoadLayout().ServersHidden);
                 if (OperatingSystem.IsMacOS()) desktop.ShutdownRequested += (_, e) => AskBeforeQuitting(desktop, e);
                 _ = window.View.OpenVaultThenRestoreAsync();
                 UpdateCheck.Start();

@@ -80,11 +80,14 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 - A close button appears in a pane's top corner while the pointer is over it; **Close pane** is `Ctrl+Shift+W`. **Zoom pane in / out** (`Ctrl+Shift+M`) lets one pane fill the tab for a while.
 - **Next pane** and **Previous pane** (`Ctrl+Shift+]` and `Ctrl+Shift+[`) move through the panes of a tab without the mouse. `Ctrl+Shift+1` to `Ctrl+Shift+8` go to a tab by its place in the strip, and `Ctrl+Shift+9` to the last one.
 - **New window** (`Ctrl+Shift+N`) opens another window, and **Full screen on / off** (`F11`) gives the window the whole screen.
+- **More room for the terminals.** The button at the top of the server list, `Ctrl+Shift+J` or **Server list on / off** in the palette hides the list, and the tabs and terminals take its place. The same button, at the left of the tabs then, brings it back. Elio starts with the list hidden if it was when you closed it.
 - Closing a window asks first while it has connections open or a program running in a local shell, since closing ends them. A local shell that only sits at its prompt is not asked about; on macOS, where Elio cannot see what a shell is running, it is. Closing the last window asks as well while port forwards run without a terminal. **Ask before closing a window that has connections open or programs running** in Settings turns the question off. Running transfers and unsaved changes in the editor are asked about either way.
 - Drag a tab along the strip to reorder it, or out of it to give it a window of its own without dropping the connection (also **Move to new window** in the tab's menu). **Show beside the current tab** and **Show below the current tab** fold any tab into another as a split.
 - Right-click a tab to rename it, give it a color, pin it, or close the others. **Reopen closed tab** is `Ctrl+Shift+Z` and **Last used tab** is `Ctrl+Shift+O`.
 - Session restore: tabs, panes and their sizes come back after a restart (**Restore tabs at startup** in Settings).
 - A split opens in the folder the first pane is in, and a status line under every pane shows what is running there and the terminal's size.
+
+![The window with the server list hidden: two terminals side by side have all of its width, and a button at the left of the tabs brings the list back](docs/screenshots/list-hidden-dark.webp)
 
 **Look**
 
@@ -468,6 +471,7 @@ Every shortcut can be changed under **Keyboard shortcuts** (`Ctrl+Shift+K`, or t
 | Take a picture of this terminal | `Ctrl+Shift+S` |
 | Command history | `Ctrl+Shift+H` |
 | AI tools beside the terminals | `Ctrl+Shift+A` |
+| Server list on / off | `Ctrl+Shift+J` |
 | Next pane | `Ctrl+Shift+OemCloseBrackets` (the `]` key) |
 | Previous pane | `Ctrl+Shift+OemOpenBrackets` (the `[` key) |
 | Go to tab 1 … Go to tab 8 | `Ctrl+Shift+D1` … `Ctrl+Shift+D8` (the digits) |
@@ -480,7 +484,7 @@ Every shortcut can be changed under **Keyboard shortcuts** (`Ctrl+Shift+K`, or t
 | Settings | `Ctrl+OemComma` (the `,` key) |
 | Keyboard shortcuts | `Ctrl+Shift+K` |
 
-On macOS, `Cmd` takes the place of `Ctrl` in all of these except **Next tab** and **Previous tab**. Three more differ there: the panes are `Cmd+]` and `Cmd+[` and the tabs `Cmd+1` to `Cmd+9`, without Shift, which a Mac keeps with the digits for pictures of the screen, and full screen is `Ctrl+Cmd+F`. Commands without a default key, such as **Group tabs by repository**, are in the palette.
+On macOS, `Cmd` takes the place of `Ctrl` in all of these except **Next tab** and **Previous tab**. Four more differ there: the panes are `Cmd+]` and `Cmd+[` and the tabs `Cmd+1` to `Cmd+9`, without Shift, which a Mac keeps with the digits for pictures of the screen, full screen is `Ctrl+Cmd+F`, and the server list is `Ctrl+Cmd+S`. Commands without a default key, such as **Group tabs by repository**, are in the palette.
 
 A few keys belong to the terminal itself: the right arrow accepts a suggestion and Alt+Up / Alt+Down choose one, Enter and Shift+Enter move through search matches and Esc closes the search bar, Ctrl+click opens a link, and Ctrl+click in the sidebar selects several servers.
 

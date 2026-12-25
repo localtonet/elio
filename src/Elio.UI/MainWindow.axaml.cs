@@ -53,18 +53,20 @@ public partial class MainWindow : Window
 
     private void MoveToNewWindow(WorkspaceTab tab)
     {
-        var window = new MainWindow { Width = Width, Height = Height };
-        App.AnnounceWindow(window);
+        MainWindow window = OneLikeThis();
         window.View.Workspace.Adopt(View.Workspace.Release(tab));
         window.Show();
     }
 
     /// <summary>Opens another window of the same size, with nothing in it yet.</summary>
-    public void OpenAnother()
+    public void OpenAnother() => OneLikeThis().Show();
+
+    private MainWindow OneLikeThis()
     {
         var window = new MainWindow { Width = Width, Height = Height };
+        window.View.ShowServers(View.HostList.IsVisible);
         App.AnnounceWindow(window);
-        window.Show();
+        return window;
     }
 
     // What the window was before it filled the screen, to go back to.
