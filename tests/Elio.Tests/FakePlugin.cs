@@ -6,10 +6,22 @@ namespace Elio.Tests;
 /// <summary>
 /// The test assembly's entry point. The test runner never calls it; the plugin host's tests start the assembly as a
 /// program with "fake-plugin" and a scenario, and it then plays a plugin, well or badly behaved, over its input and output.
+/// In the scenario "say-how" it plays any program instead, and says how it was started.
 /// </summary>
 internal static class TestProgram
 {
-    public static int Main(string[] args) => args.Length >= 2 && args[0] == "fake-plugin" ? FakePlugin.Run(args[1]) : 0;
+    public static int Main(string[] args)
+    {
+        if (args.Length < 2 || args[0] != "fake-plugin") return 0;
+        if (args[1] != "say-how") return FakePlugin.Run(args[1]);
+
+        // In letters that no terminal and no character set changes on the way.
+        static void Say(string what, string? value) => Console.WriteLine($"{what}:{Convert.ToHexString(Encoding.UTF8.GetBytes(value ?? string.Empty))};");
+        foreach (string argument in args[2..]) Say("argument", argument);
+        Say("folder", Environment.CurrentDirectory);
+        Say("variable", Environment.GetEnvironmentVariable("ELIO_TEST_SAYS"));
+        return 0;
+    }
 }
 
 /// <summary>A plugin that says exactly what a scenario calls for, for <see cref="PluginHostTests"/>.</summary>

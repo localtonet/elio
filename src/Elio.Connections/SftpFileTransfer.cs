@@ -31,7 +31,12 @@ public static class SftpFileTransfer
     /// </summary>
     /// <param name="overwrite">Whether a file already at the destination may be replaced.</param>
     /// <exception cref="OperationCanceledException">The caller's own cancellation: it knows why, and says so itself.</exception>
-    public static async Task<FileTransferResult> UploadAsync(IReadOnlyList<SshEndpoint> path, string localPath, string remotePath, bool overwrite, HostKeyPolicy policy, CancellationToken cancellation)
+    public static Task<FileTransferResult> UploadAsync(IReadOnlyList<SshEndpoint> path, string localPath, string remotePath, bool overwrite, HostKeyPolicy policy, CancellationToken cancellation) =>
+        UploadAsync(() => SftpConnection.ConnectAsync(path, policy, cancellation), localPath, remotePath, overwrite, cancellation);
+
+    /// <inheritdoc cref="UploadAsync(IReadOnlyList{SshEndpoint}, string, string, bool, HostKeyPolicy, CancellationToken)"/>
+    /// <param name="connect">Reaches the server. Called once everything on this computer has been found in order.</param>
+    public static async Task<FileTransferResult> UploadAsync(Func<Task<SftpConnection>> connect, string localPath, string remotePath, bool overwrite, CancellationToken cancellation)
     {
         var clock = Stopwatch.StartNew();
         FileTransferResult Failed(string reason) => new(0, string.Empty, clock.Elapsed, reason);
@@ -42,7 +47,7 @@ public static class SftpFileTransfer
 
         try
         {
-            using SftpConnection connection = await SftpConnection.ConnectAsync(path, policy, cancellation).ConfigureAwait(false);
+            using SftpConnection connection = await connect().ConfigureAwait(false);
 
             string target = Expand(remotePath, connection.HomeDirectory);
             var found = await connection.StatAsync(target, cancellation).ConfigureAwait(false);
@@ -76,7 +81,12 @@ public static class SftpFileTransfer
     /// </summary>
     /// <param name="overwrite">Whether a file already at the destination may be replaced.</param>
     /// <exception cref="OperationCanceledException">The caller's own cancellation: it knows why, and says so itself.</exception>
-    public static async Task<FileTransferResult> DownloadAsync(IReadOnlyList<SshEndpoint> path, string remotePath, string localPath, bool overwrite, HostKeyPolicy policy, CancellationToken cancellation)
+    public static Task<FileTransferResult> DownloadAsync(IReadOnlyList<SshEndpoint> path, string remotePath, string localPath, bool overwrite, HostKeyPolicy policy, CancellationToken cancellation) =>
+        DownloadAsync(() => SftpConnection.ConnectAsync(path, policy, cancellation), remotePath, localPath, overwrite, cancellation);
+
+    /// <inheritdoc cref="DownloadAsync(IReadOnlyList{SshEndpoint}, string, string, bool, HostKeyPolicy, CancellationToken)"/>
+    /// <param name="connect">Reaches the server. Called once the path on this computer has been found in order.</param>
+    public static async Task<FileTransferResult> DownloadAsync(Func<Task<SftpConnection>> connect, string remotePath, string localPath, bool overwrite, CancellationToken cancellation)
     {
         var clock = Stopwatch.StartNew();
         FileTransferResult Failed(string reason) => new(0, string.Empty, clock.Elapsed, reason);
@@ -85,7 +95,7 @@ public static class SftpFileTransfer
 
         try
         {
-            using SftpConnection connection = await SftpConnection.ConnectAsync(path, policy, cancellation).ConfigureAwait(false);
+            using SftpConnection connection = await connect().ConfigureAwait(false);
 
             string source = Expand(remotePath, connection.HomeDirectory);
             if (await connection.StatAsync(source, cancellation).ConfigureAwait(false) is not { } found) return Failed(L.T("{0} not found.", remotePath));
@@ -123,7 +133,7 @@ public static class SftpFileTransfer
     /// do is written there, next to the servers, the vault and the plugins, and it is not to be changed or sent away by a
     /// tool that was only allowed to move files.
     /// </summary>
-    internal static string? CheckLocalPath(string path)
+    public static string? CheckLocalPath(string path)
     {
         if (OperatingSystem.IsWindows() && path.Length >= 2 && path[0] is '\\' or '/' && path[1] is '\\' or '/')
             return L.T("A network path cannot be used: {0}", path);

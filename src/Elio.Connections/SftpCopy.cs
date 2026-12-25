@@ -93,6 +93,13 @@ internal static class SftpCopy
         await Task.Run(() => Publish(client, part, remotePath, DateTime.UtcNow, mode), cancellation).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Writes a local file into a new one that only its owner can read. It has its own name from the start and not a
+    /// temporary one, which is for a folder that was just made for it: nobody else looks for it there.
+    /// </summary>
+    public static Task WriteNewAsync(SftpClient client, SafeFileHandle source, long length, string remotePath, Action<long> add, IReadOnlyList<TransferThrottle>? limits, CancellationToken cancellation) =>
+        WritePartAsync(client, (buffer, offset, token) => ReadExactlyAsync(source, buffer, offset, token), remotePath, start: 0, length, OwnerOnly, add, limits, cancellation);
+
     /// <summary>The first bytes of a file, or all of it if it is shorter.</summary>
     public static async Task<byte[]> ReadBytesAsync(SftpClient client, string remotePath, int limit, CancellationToken cancellation)
     {

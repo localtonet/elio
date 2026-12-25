@@ -211,6 +211,58 @@ public sealed class ShellScriptsTests : IDisposable
     }
 
     [Fact]
+    public void AFolderForPastedFiles_IsNewAndNobodyElses()
+    {
+        if (!HasShell) return;
+
+        // One that is there already, whoever made it, is not used: the next place is.
+        string name = "elio-test-" + Guid.NewGuid().ToString("N")[..8];
+        string temporary = Path.Combine(_folder, "with a space"), home = Path.Combine(_folder, "home");
+        Directory.CreateDirectory(temporary);
+        Directory.CreateDirectory(home);
+        string Made(string where) => Encoding.UTF8.GetString(Run($"umask 000; TMPDIR='{where}' HOME='{home}' " + ShellCommandLine.Plain(ShellScripts.MakePrivateFolder, name)).Said).TrimEnd('\0');
+
+        try
+        {
+            Assert.Equal("/tmp/" + name, Made(temporary + "/"));
+            Assert.Equal(temporary + "/" + name, Made(temporary + "/"));
+            Assert.Equal(home + "/" + name, Made(temporary));
+            foreach (string made in (string[])["/tmp/" + name, Path.Combine(temporary, name), Path.Combine(home, name)])
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(made) & (UnixFileMode)0b111_111_111);
+
+            // With nowhere left it says so, and neither a path that is not whole nor one that leads out of it is tried.
+            Ran nowhere = Run($"cd '{temporary}'; TMPDIR='{home}/../home' HOME=. " + ShellCommandLine.Plain(ShellScripts.MakePrivateFolder, name));
+            Assert.Equal(ShellExit.NoTemporaryFile, nowhere.Exit);
+            Assert.Empty(nowhere.Said);
+        }
+        finally
+        {
+            Directory.Delete("/tmp/" + name);
+        }
+    }
+
+    [Fact]
+    public void AFolderForPastedFiles_IsNotMadeThroughALink()
+    {
+        if (!HasShell) return;
+
+        string name = "elio-test-" + Guid.NewGuid().ToString("N")[..8];
+        string elsewhere = Path.Combine(_folder, "elsewhere"), home = Path.Combine(_folder, "home");
+        Directory.CreateDirectory(home);
+        File.CreateSymbolicLink("/tmp/" + name, elsewhere);
+        try
+        {
+            string made = Encoding.UTF8.GetString(Run($"unset TMPDIR; HOME='{home}' " + ShellCommandLine.Plain(ShellScripts.MakePrivateFolder, name)).Said).TrimEnd('\0');
+            Assert.Equal(home + "/" + name, made);
+            Assert.False(Directory.Exists(elsewhere));
+        }
+        finally
+        {
+            File.Delete("/tmp/" + name);
+        }
+    }
+
+    [Fact]
     public void ListingAndReading_SayWhatIsWrong()
     {
         if (!HasShell) return;

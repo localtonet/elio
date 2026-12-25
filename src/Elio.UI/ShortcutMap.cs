@@ -49,6 +49,7 @@ public sealed class ShortcutMap
             ["copy-output"] = $"{primary}+Shift+Y",
             ["picture"] = $"{primary}+Shift+S",
             ["history"] = $"{primary}+Shift+H",
+            ["ai-panel"] = $"{primary}+Shift+A",
             ["next-pane"] = $"{digits}+OemCloseBrackets",
             ["previous-pane"] = $"{digits}+OemOpenBrackets",
             ["new-window"] = $"{primary}+Shift+N",

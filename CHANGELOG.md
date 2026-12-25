@@ -6,8 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **AI tools beside the terminals** (`Ctrl+Shift+A`, or the star at the bottom of the sidebar) runs Claude Code, Codex or GitHub Copilot, whichever you have on the computer, in a column of Elio's window, with the account you are signed in with there. The tool can work on your servers from the start. Elio asks you before each step and shows exactly what it comes to, and you allow it once, or everything of that kind on that server until the tool ends.
+- **Ask the AI tool about this** in the palette and in a terminal's right-click menu puts what is selected there, or what the last command printed, where you write to that tool. It is sent when you press Enter and not before.
+- Pictures and files that are pasted or dropped into an SSH terminal are sent to the server first, into a new folder there that only you can open, and their path on the server is typed. So a program that runs there, an AI tool among them, can be shown a picture from this device's clipboard. Dropping a file used to type its path on this computer, which a server can do nothing with. In a terminal of the computer itself a pasted picture is saved as a file and its path typed.
+- What a program in a terminal copies, such as vim or tmux on a server, goes to this device's clipboard (OSC 52), as long as that terminal is on screen. No program is ever told what is on the clipboard. **Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard** in Settings turns it off.
+- Files opened beside a terminal begin in the folder that terminal is in, and a button above the server's list has them go along when the terminal goes to another one.
+- **Time beside each line on / off** and **Line numbers on / off** in the palette, and two boxes in Settings, show beside each line of a terminal when it was written and which one it is. Lines that came before it was turned on have their time too.
+
+### Changed
+
+- **Commands run by AI tools** is a list in the column the tools run in now. Beside a tool it is folded away under it.
+- **Mark commands in this shell** also has the shell say which folder it is in (OSC 7).
+
 ### Fixed
 
+- A terminal could keep some hundreds of lines fewer than **Lines of output a terminal keeps to scroll back through** says. It keeps at least that many now.
+- A local shell that went on while Elio was closed is picked up again without the bells, notifications, automatic answers and file transfers of what it had printed until then. All of them came a second time. The keyboard mode a program in it had asked for is no longer lost either.
+- In Arabic, Hebrew, Persian and Urdu the window's own buttons, such as the one that closes it, lay over Elio's name.
 - On a Mac, a shell of the computer itself did not know the size of its terminal until the window changed its size. Programs in it took it to be 80 by 24, and their lines could wrap in the wrong place. It knows the size from the start now.
 - On the touchpad a phone shows under a remote desktop, a button stays down for as long as a finger is on it, whatever another finger does on the pad. A short touch on the pad used to let go of the button, and of the window that was being moved with it. A finger that slides on the button it holds now moves the pointer too, so one finger is enough to drag.
 - A finger that rested on that touchpad for a moment, which is a right click, had to be lifted before it could move the pointer again. It can go on now.

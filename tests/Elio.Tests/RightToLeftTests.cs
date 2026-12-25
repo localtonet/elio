@@ -99,6 +99,20 @@ public sealed class RightToLeftTests(WindowFixture app)
         }
     });
 
+    /// <summary>
+    /// The sidebar is on the right then, with Elio's name in the corner. The window's own buttons are not part of the layout,
+    /// and only leave that corner when the window is turned around too.
+    /// </summary>
+    [Fact]
+    public void TheWindow_TurnsWithItsLayout() => app.Run(window =>
+    {
+        Assert.Equal(window.View.FlowDirection, window.Window.FlowDirection);
+
+        window.View.FlowDirection = FlowDirection.RightToLeft;
+
+        Assert.Equal(FlowDirection.RightToLeft, window.Window.FlowDirection);
+    });
+
     /// <summary>A terminal's lines begin on the left of the screen in every language, and a button there would cover them.</summary>
     [Fact]
     public void TheButtonThatClosesATerminal_IsNotWhereItsLinesBegin() => app.Run(window =>

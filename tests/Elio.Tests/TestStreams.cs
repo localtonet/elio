@@ -58,7 +58,7 @@ internal static class DuplexPipe
 /// <summary>A connection for a terminal that the test plays the other end of: it says what to read and sees what was written.</summary>
 internal sealed class ScriptedTransport : ITerminalTransport
 {
-    private readonly Channel<byte[]> _incoming = Channel.CreateUnbounded<byte[]>();
+    private readonly Channel<(byte[] Data, bool Again)> _incoming = Channel.CreateUnbounded<(byte[] Data, bool Again)>();
     private readonly Channel<byte[]> _written = Channel.CreateUnbounded<byte[]>();
     private byte[] _rest = [];
     private int _offset;
@@ -67,10 +67,15 @@ internal sealed class ScriptedTransport : ITerminalTransport
 
     public bool Disposed { get; private set; }
 
+    public bool Repeats { get; private set; }
+
     /// <summary>Output the terminal will read next.</summary>
-    public void Say(byte[] data) => _incoming.Writer.TryWrite(data);
+    public void Say(byte[] data) => _incoming.Writer.TryWrite((data, false));
 
     public void Say(string text) => Say(System.Text.Encoding.UTF8.GetBytes(text));
+
+    /// <summary>Output from before the terminal was opened, which it will read next.</summary>
+    public void SayAgain(string text) => _incoming.Writer.TryWrite((System.Text.Encoding.UTF8.GetBytes(text), true));
 
     /// <summary>The connection is over: reads give 0 once what was said has been read.</summary>
     public void End() => _incoming.Writer.TryComplete();
@@ -91,7 +96,7 @@ internal sealed class ScriptedTransport : ITerminalTransport
         while (_offset == _rest.Length)
         {
             if (!await _incoming.Reader.WaitToReadAsync(cancellationToken)) return 0;
-            if (_incoming.Reader.TryRead(out byte[]? next)) (_rest, _offset) = (next, 0);
+            if (_incoming.Reader.TryRead(out var next)) (_rest, Repeats, _offset) = (next.Data, next.Again, 0);
         }
 
         int taken = Math.Min(buffer.Length, _rest.Length - _offset);

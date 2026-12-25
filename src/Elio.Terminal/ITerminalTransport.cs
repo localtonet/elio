@@ -16,6 +16,13 @@ public interface ITerminalTransport : IAsyncDisposable
     /// <summary>A short note about the connection, for the status bar.</summary>
     string? Description => null;
 
+    /// <summary>
+    /// Whether what was read last is output from before this terminal was opened, sent once more so that it can be seen
+    /// here. It is shown like any other, but it is not news: what it rang, asked, copied or reported has been dealt with,
+    /// and it was not written now. One read never holds both kinds.
+    /// </summary>
+    bool Repeats => false;
+
     /// <summary>Waits for output and copies it into <paramref name="buffer"/>. Returns 0 once the session is over.</summary>
     ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken);
 

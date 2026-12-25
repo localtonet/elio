@@ -85,7 +85,8 @@ public sealed partial class DialogHost
 
     /// <summary>
     /// The settings that say how the terminal itself looks, beyond its font and its colors: the cursor it shows
-    /// while a program has not asked for one of its own, and how much of its background it paints.
+    /// while a program has not asked for one of its own, how much of its background it paints, and what stands beside
+    /// its lines.
     /// </summary>
     private sealed class TerminalLookFields
     {
@@ -95,6 +96,8 @@ public sealed partial class DialogHost
         private readonly ComboBox _cursor;
         private readonly CheckBox _blink;
         private readonly TextBox _opacity;
+        private readonly CheckBox _times;
+        private readonly CheckBox _numbers;
 
         /// <summary>What goes into Settings.</summary>
         public StackPanel View { get; }
@@ -110,7 +113,10 @@ public sealed partial class DialogHost
             StackPanel opacity = Field(L.T("Opacity of the terminal's background in percent ({0} to {1}; below {1}, what is behind the window shows through)", AppSettings.MinBackgroundOpacity, AppSettings.OpaqueBackground), _opacity);
             opacity.IsVisible = !AppServices.MobileLayout;
 
-            View = new StackPanel { Spacing = 12, Children = { Field(L.T("Cursor shape (a program can still ask for its own)"), _cursor), _blink, opacity } };
+            _times = Check(L.T("Show the time each line was written beside it"), settings.LineTimes, "line-times");
+            _numbers = Check(L.T("Show the number of each line beside it"), settings.LineNumbers, "line-numbers");
+
+            View = new StackPanel { Spacing = 12, Children = { Field(L.T("Cursor shape (a program can still ask for its own)"), _cursor), _blink, opacity, _times, _numbers } };
         }
 
         /// <summary>Writes what was chosen into the settings.</summary>
@@ -119,6 +125,8 @@ public sealed partial class DialogHost
             settings.CursorShape = Cursors[Math.Clamp(_cursor.SelectedIndex, 0, Cursors.Length - 1)];
             settings.CursorBlink = _blink.IsChecked == true;
             settings.BackgroundOpacity = SeeThrough.Typed(_opacity.Text, settings.BackgroundOpacity);
+            settings.LineTimes = _times.IsChecked == true;
+            settings.LineNumbers = _numbers.IsChecked == true;
         }
     }
 }

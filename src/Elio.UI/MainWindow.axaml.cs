@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 
 namespace Elio.UI;
@@ -17,6 +18,9 @@ public partial class MainWindow : Window
         ShowBackdrop();
         FollowSeeThroughSetting();
         Content = View;
+
+        // The window's own buttons change sides with the layout. They would lie over the sidebar's name otherwise.
+        Bind(FlowDirectionProperty, View.GetObservable(FlowDirectionProperty));
         View.Workspace.DetachTab = MoveToNewWindow;
         Activated += (_, _) =>
         {
@@ -28,7 +32,7 @@ public partial class MainWindow : Window
         Opened += (_, _) => FocusManager?.Focus(null);
     }
 
-    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == ActualTransparencyLevelProperty) ShowBackdrop();

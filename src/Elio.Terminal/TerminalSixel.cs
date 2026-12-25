@@ -80,14 +80,16 @@ public sealed partial class TerminalSession
     }
 
     // Runs inside the engine's write when a program asks what this terminal is (CSI c). The answer is the engine's own,
-    // a VT220 with colour, plus 4 for sixel graphics, which is what programs look for before they send sixel images.
+    // a VT220 with colour, plus 4 for sixel graphics, which is what programs look for before they send sixel images, and
+    // 52 where they may copy to the clipboard, which some editors look for before they do it with the sequence of that name.
     [UnmanagedCallersOnly]
     private static unsafe byte OnEngineDeviceAttributes(nint terminal, nint userdata, Ghostty.DeviceAttributes* attributes)
     {
         attributes->ConformanceLevel = 62;
         attributes->Features[0] = 4;
         attributes->Features[1] = 22;
-        attributes->FeatureCount = 2;
+        attributes->Features[2] = 52;
+        attributes->FeatureCount = ((TerminalSession)GCHandle.FromIntPtr(userdata).Target!)._takesClipboard ? 3u : 2u;
         attributes->DeviceType = 1;
         attributes->FirmwareVersion = 0;
         attributes->RomCartridge = 0;

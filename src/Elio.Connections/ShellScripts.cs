@@ -46,6 +46,7 @@ internal static class ShellExit
     public const int WrongSize = 76;
     public const int NotARegularFile = 77;
     public const int NotHandedOver = 78;
+    public const int NotKnown = 79;
 }
 
 /// <summary>
@@ -108,6 +109,78 @@ internal static class ShellScripts
     public const string MakeFolder = Quiet +
         "if [ -e \"$1\" ] || [ -L \"$1\" ]; then exit 68; fi\n" +
         "mkdir -- \"$1\"\n";
+
+    /// <summary>
+    /// Makes a new folder named $1 that only this user can look into, and says where it is: with the other temporary files,
+    /// or in the user's home where none of the folders for those can be written to.
+    /// </summary>
+    /// <remarks>
+    /// Everybody can write to /tmp, so what is there already is never used, whoever made it: mkdir fails on any name that is
+    /// taken, a link included, and makes the folder with its permissions in one step.
+    /// </remarks>
+    public const string MakePrivateFolder = Quiet +
+        "umask 077\n" +
+        "for d in /tmp \"$TMPDIR\" \"$HOME\"; do\n" +
+        "  d=${d%/}\n" +
+        "  case $d in /*) ;; *) continue ;; esac\n" +
+        "  case $d in *//*|*/./*|*/../*|*/.|*/..) continue ;; esac\n" +
+        "  if mkdir -- \"$d/$1\" 2>/dev/null; then printf '%s\\0' \"$d/$1\"; exit 0; fi\n" +
+        "done\n" +
+        "exit 72\n";
+
+    /// <summary>
+    /// Says which folder the terminal is in whose connection this runs on: that of the program in front there, or of the
+    /// shell when the program's cannot be seen, as after sudo. Says nothing when that is the folder $1, by whatever name.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// sshd starts this beside the shell, so the two have a parent in common. What tells the shell from the other commands
+    /// on the connection is that it has a terminal. Where two terminals share one connection there are two such shells,
+    /// and which is meant cannot be known here. All of it is read from /proc, so only Linux can say it.
+    /// </para>
+    /// <para>
+    /// In tmux what is in front is only a window onto shells that run elsewhere, and tmux is asked which one is shown.
+    /// GNU screen has the same between them and nothing to ask, so nothing is said there instead of a wrong folder.
+    /// </para>
+    /// </remarks>
+    public const string FolderOfTerminal = Quiet +
+        "of() {\n" +
+        "  s=; read -r s < \"/proc/$1/stat\" || return 1\n" +
+        "  name=${s#*\"(\"}; name=${name%\")\"*}\n" + // a program may have brackets and spaces in its name
+        "  set -- ${s##*\") \"}\n" +
+        "  parent=$2 session=$4 tty=$5 front=$6\n" +
+        "}\n" +
+        "of $$ || exit 79\n" +
+        "own=$session\n" +
+        "of \"$own\" || exit 79\n" +
+        "for p in \"$own\" \"$parent\"; do\n" + // Dropbear runs commands in its own session, OpenSSH each in a new one
+        "  shell= kids= list=/proc/$p/task/$p/children\n" +
+        "  if [ -r \"$list\" ]; then read -r kids < \"$list\"; else for f in /proc/[0-9]*; do kids=\"$kids ${f#/proc/}\"; done; fi\n" +
+        "  for k in $kids; do\n" +
+        "    of \"$k\" && [ \"$parent\" = \"$p\" ] && [ \"$tty\" != 0 ] && [ \"$session\" != \"$own\" ] || continue\n" +
+        "    [ -z \"$shell\" ] || exit 79\n" +
+        "    shell=$k shown=$front\n" +
+        "  done\n" +
+        "  [ -z \"$shell\" ] || break\n" +
+        "done\n" +
+        "[ -n \"$shell\" ] || exit 79\n" +
+        "for p in \"$shown\" \"$shell\"; do\n" +
+        "  of \"$p\" || continue\n" +
+        "  case $name in\n" +
+        "    screen*) exit 79 ;;\n" +
+        "    tmux*)\n" +
+        "      t=$(readlink \"/proc/$p/fd/0\") || exit 79\n" +
+        "      d=$(tmux -u list-clients -F '#{client_tty} #{pane_current_path}' | while IFS= read -r l; do case $l in \"$t \"*) printf '%s' \"${l#\"$t \"}\"; break ;; esac; done)\n" +
+        "      [ -d \"$d\" ] || exit 79 ;;\n" +
+        "    *)\n" +
+        "      d=$(readlink \"/proc/$p/cwd\" && echo .) || continue\n" + // so that a line break at the end of a name stays
+        "      d=${d%??}\n" +
+        "      [ -d \"$d\" ] || continue ;;\n" +
+        "  esac\n" +
+        "  if [ -z \"$1\" ] || ! [ \"$d\" -ef \"$1\" ]; then printf '%s\\0' \"$d\"; fi\n" +
+        "  exit 0\n" +
+        "done\n" +
+        "exit 79\n";
 
     // set -C makes the shell refuse to write over a file, should one appear after the check.
     public const string MakeFile = Quiet +

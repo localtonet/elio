@@ -58,11 +58,17 @@ public sealed partial class TerminalSession : IAsyncDisposable
     private int _rows;
     private int _disposed;
 
+    // Set while the engine is given output from before this terminal was opened.
+    private bool _repeats;
+
     /// <summary>
     /// The screen has something new. Raised on any thread, and not again until the next
     /// <see cref="ReadFrame"/>, so a flood of output costs one redraw per frame.
     /// </summary>
     public event Action? Changed;
+
+    /// <summary>Output arrived. Raised for every batch of it on the thread it arrives on, whether or not anything is drawn, so what listens has to be quick.</summary>
+    public event Action? Printed;
 
     /// <summary>The connection is over.</summary>
     public event Action? Ended;
@@ -92,6 +98,11 @@ public sealed partial class TerminalSession : IAsyncDisposable
     public string? WorkingDirectory { get; private set; }
 
     private bool _directoryPending;
+
+    private long _enteredAt;
+
+    /// <summary>When Enter was last sent to the running program, by the clock of <see cref="Environment.TickCount64"/>. Zero until it is.</summary>
+    public long EnteredAt => Volatile.Read(ref _enteredAt);
 
     // Set by the engine in the middle of taking output, and raised once it has finished.
     private bool _bellPending;
@@ -145,6 +156,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptWritePty, (delegate* unmanaged<nint, nint, byte*, nuint, void>)&OnEngineReply));
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptBell, (delegate* unmanaged<nint, nint, void>)&OnEngineBell));
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptPwdChanged, (delegate* unmanaged<nint, nint, void>)&OnEngineDirectory));
+        Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptClipboardWrite, (delegate* unmanaged<nint, nint, Ghostty.ClipboardWrite*, void>)&OnEngineClipboard));
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptDesktopNotification, (delegate* unmanaged<nint, nint, Ghostty.DesktopNotification*, void>)&OnEngineNotification));
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptProgressReport, (delegate* unmanaged<nint, nint, Ghostty.ProgressReport*, void>)&OnEngineProgress));
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptSemanticPrompt, (delegate* unmanaged<nint, nint, Ghostty.SemanticPrompt*, void>)&OnEnginePrompt));
@@ -154,10 +166,13 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
         // The engine also limits the history by size, to about 400 rows of a wide terminal unless told
         // otherwise, and whichever limit is reached first wins. The number of lines is the one that is meant.
-        nuint scrollback = (nuint)scrollbackLines;
         nuint unlimited = nuint.MaxValue;
         Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptScrollbackMaxBytes, &unlimited));
-        Check(Ghostty.TerminalSet(_terminal, Ghostty.TerminalOptScrollbackMaxLines, &scrollback));
+        _historyLines = scrollbackLines;
+        KeepHistory(columns);
+
+        // A byte is at most a new row. Half of the history leaves room for what came before and after a full-screen program.
+        _countEvery = (nuint)Math.Max(1, scrollbackLines / 2);
         MarkCursorAsUnasked();
     }
 
@@ -207,6 +222,9 @@ public sealed partial class TerminalSession : IAsyncDisposable
     private static unsafe void OnEngineReply(nint terminal, nint userdata, byte* data, nuint length)
     {
         var session = (TerminalSession)GCHandle.FromIntPtr(userdata).Target!;
+
+        // Whoever asked back then has had an answer, and another one would be typed into whatever is running now.
+        if (session._repeats) return;
         session._outgoing.Writer.TryWrite(new ReadOnlySpan<byte>(data, (int)length).ToArray());
     }
 
@@ -268,6 +286,12 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
     private async ValueTask DeliverAsync(byte[] buffer, int count)
     {
+        if (_transport.Repeats)
+        {
+            Feed(buffer.AsSpan(0, count), again: true);
+            return;
+        }
+
         // First, so that a file's bytes are never searched for the marker that starts a Zmodem transfer.
         if (await DeliverToModemAsync(buffer, count).ConfigureAwait(false)) return;
 
@@ -332,11 +356,15 @@ public sealed partial class TerminalSession : IAsyncDisposable
     }
 
     /// <summary>Puts program output into the terminal.</summary>
-    public unsafe void Feed(ReadOnlySpan<byte> data)
+    public void Feed(ReadOnlySpan<byte> data) => Feed(data, again: false);
+
+    /// <param name="again">It is output from before this terminal was opened: see <see cref="ITerminalTransport.Repeats"/>.</param>
+    private unsafe void Feed(ReadOnlySpan<byte> data, bool again)
     {
         bool bell;
         (string Title, string Body)? note;
         TerminalProgress? progress;
+        string? copied;
         string? directory = null;
         CommandFinished[]? finished = null;
         List<TriggerHit>? matched = null;
@@ -347,9 +375,12 @@ public sealed partial class TerminalSession : IAsyncDisposable
             data = FromServer(data);
             _log?.Write(data);
             _cast?.Write(data);
-            if (Watcher is { IsEmpty: false } watcher) matched = watcher.Feed(data);
+            if (!again && Watcher is { IsEmpty: false } watcher) matched = watcher.Feed(data);
             _contentVersion++;
+            _repeats = again;
             _sixel.Write(data);
+            CountLines();
+            _repeats = false;
 
             if (_finishedPending.Count > 0)
             {
@@ -357,8 +388,9 @@ public sealed partial class TerminalSession : IAsyncDisposable
                 _finishedPending.Clear();
             }
 
-            (bell, note, progress) = (_bellPending, _notePending, _progressPending);
-            (_bellPending, _notePending, _progressPending) = (false, null, null);
+            (bell, note, progress, copied) = (_bellPending, _notePending, _progressPending, _clipboardPending);
+            (_bellPending, _notePending, _progressPending, _clipboardPending) = (false, null, null, null);
+            if (again) (bell, note, copied, finished) = (false, null, null, null);
             if (progress is TerminalProgress latest) Progress = latest;
 
             if (_directoryPending)
@@ -374,8 +406,10 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
 
         SignalChanged();
+        Printed?.Invoke();
         if (bell) Bell?.Invoke();
         if (note is var (title, body)) Notified?.Invoke(title, body);
+        if (copied is not null) ClipboardWritten?.Invoke(copied);
         if (matched is not null)
         {
             foreach (TriggerHit hit in matched) Triggered?.Invoke(hit);
@@ -398,7 +432,13 @@ public sealed partial class TerminalSession : IAsyncDisposable
     {
         if (ZmodemActive) return;
         JumpToBottom();
-        _outgoing.Writer.TryWrite(ToServer(text));
+        SendTyped(ToServer(text));
+    }
+
+    private void SendTyped(byte[] data)
+    {
+        if (data.AsSpan().Contains((byte)'\r')) Volatile.Write(ref _enteredAt, Environment.TickCount64);
+        _outgoing.Writer.TryWrite(data);
     }
 
     /// <summary>Sends bytes that are not text, such as a hex sequence for a serial device.</summary>
@@ -445,7 +485,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
         // Letting go of a key is no reason to move the screen.
         if (action != TerminalKeyAction.Release) JumpToBottom();
-        _outgoing.Writer.TryWrite(ToServer(encoded[..(int)written]));
+        SendTyped(ToServer(encoded[..(int)written]));
         return true;
     }
 
@@ -469,13 +509,22 @@ public sealed partial class TerminalSession : IAsyncDisposable
         // from it, and the first resize of a new session usually keeps the grid it was made with.
         bool gridChanged = columns != _columns || rows != _rows;
         if (!gridChanged && cellWidthPixels == _cellWidthPixels && cellHeightPixels == _cellHeightPixels) return;
+        int before = _columns;
         (_columns, _rows, _cellWidthPixels, _cellHeightPixels) = (columns, rows, cellWidthPixels, cellHeightPixels);
 
         lock (_terminalGate)
         {
             if (_disposed != 0) return;
             _contentVersion++;
+            if (columns < before) KeepHistory(columns);
             Check(Ghostty.TerminalResize(_terminal, (ushort)columns, (ushort)rows, (uint)cellWidthPixels, (uint)cellHeightPixels));
+            KeepHistory(columns);
+            if (gridChanged)
+            {
+                _countAgain = true;
+                if (!AlternateScreen) CountAgain();
+            }
+
             if (gridChanged) _cast?.Resize(columns, rows);
         }
 
@@ -739,7 +788,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
         }
 
         JumpToBottom();
-        _outgoing.Writer.TryWrite(ToServer(encoded.AsSpan(0, (int)written)));
+        SendTyped(ToServer(encoded.AsSpan(0, (int)written)));
     }
 
     /// <summary>Moves through the history. Negative goes back in time.</summary>
@@ -1015,15 +1064,20 @@ public sealed partial class TerminalSession : IAsyncDisposable
     }
 
     /// <summary>Takes a copy of the screen and reports the rows that changed since the last call.</summary>
+    /// <param name="marks">Is filled with one mark for each row of this frame, or left empty where rows are not lines.</param>
     /// <returns>Null once the session is closed.</returns>
-    public unsafe TerminalFrame? ReadFrame(RowVisitor visitor, FrameRead read)
+    public unsafe TerminalFrame? ReadFrame(RowVisitor visitor, FrameRead read, List<LineMark>? marks = null)
     {
         lock (_frameGate)
         {
             if (_disposed != 0) return null;
             if (read != FrameRead.Peek) Volatile.Write(ref _changedPending, 0);
 
-            lock (_terminalGate) Check(Ghostty.RenderStateUpdate(_renderState, _terminal));
+            lock (_terminalGate)
+            {
+                Check(Ghostty.RenderStateUpdate(_renderState, _terminal));
+                if (marks is not null) ReadLineMarks(marks);
+            }
 
             ushort columns = 0;
             ushort rows = 0;
@@ -1166,6 +1220,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
             Ghostty.TrackedGridRefFree(_lastOutputStart);
             Ghostty.TrackedGridRefFree(_lastOutputEnd);
             Ghostty.TrackedGridRefFree(_inputStart);
+            Ghostty.TrackedGridRefFree(_lastAbove);
             Ghostty.ImageIteratorFree(_imageIterator);
             Ghostty.MouseEventFree(_mouseEvent);
             Ghostty.MouseEncoderFree(_mouseEncoder);

@@ -20,7 +20,7 @@ To ask for something that is not here, or to say which of these matters to you, 
 
 ## Being considered
 
-- **An assistant inside Elio.** Elio already lets the AI tool you choose work on your servers ([For AI tools](README.md#for-ai-tools)). Whether it should have one of its own is not decided: it would need an account or a key with some provider, and Elio asks for neither today.
+- **An assistant of Elio's own.** The AI tool you already use can run in a column beside the terminals and work on your servers from there ([For AI tools](README.md#for-ai-tools)). Whether Elio should have one of its own as well is not decided: it would need an account or a key with some provider, and Elio asks for neither today.
 
 ## For the project itself
 

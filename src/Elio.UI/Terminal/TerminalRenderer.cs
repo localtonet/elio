@@ -61,6 +61,7 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     // What each row held when it was last read, to paint the line being typed from, and to put it back when it is not wanted.
     private readonly List<TerminalCell[]> _cells = [];
     private readonly HashSet<int> _paintedRows = [];
+    private readonly List<LineMark> _marks = [];
     private string? _paintedKey;
     private readonly SKPaint _paint = new() { IsAntialias = false, Style = SKPaintStyle.Fill };
     private readonly SKTextBlobBuilder _builder = new();
@@ -107,12 +108,13 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
     /// <param name="input">The command line being typed, to be colored by what its parts are. Null for none.</param>
     /// <param name="typingAtPrompt">Whether a command line is being typed at the shell's prompt (<see cref="TerminalSession.TypingAtPrompt"/>).</param>
     /// <param name="composition">What an input method is composing, drawn at the cursor in place of it. Null for nothing.</param>
-    public TerminalFrame? Draw(SKCanvas canvas, TerminalSession session, float width, float height, bool focused, bool cursorOn, string? ghost, InputHighlight? input = null, bool typingAtPrompt = false, Composition? composition = null)
+    /// <param name="gutter">What is drawn beside the lines, at the left edge, with the text to the right of it. Null for nothing.</param>
+    public TerminalFrame? Draw(SKCanvas canvas, TerminalSession session, float width, float height, bool focused, bool cursorOn, string? ghost, InputHighlight? input = null, bool typingAtPrompt = false, Composition? composition = null, LineGutter? gutter = null)
     {
         long now = Environment.TickCount64;
         NextAnimation = session.AdvanceAnimations(now) is long due ? TimeSpan.FromMilliseconds(Math.Clamp(due - now, MinAnimationDelay, MaxAnimationDelay)) : null;
 
-        TerminalFrame? read = session.ReadFrame(BuildRow, _everRead ? FrameRead.Changes : FrameRead.All);
+        TerminalFrame? read = session.ReadFrame(BuildRow, _everRead ? FrameRead.Changes : FrameRead.All, gutter is null ? null : _marks);
         if (read is not TerminalFrame frame) return null;
         _everRead = true;
 
@@ -127,6 +129,13 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
 
         // Only this, the terminal's own background, gives way. Every cell a program colors is painted after it.
         if (_backgroundAlpha is float alpha and < 1 && !SeeThrough.IsSolid) SeeThrough.Fill(canvas, new SKRect(0, 0, width, height), frame.Background, alpha);
+
+        if (gutter is not null)
+        {
+            gutter.Draw(canvas, _marks, RowsWritten(frame), frame.Foreground);
+            canvas.Translate(gutter.Width, 0);
+            canvas.ClipRect(new SKRect(0, 0, width - gutter.Width, height));
+        }
 
         session.ReadImages(_images);
         DrawImages(canvas, session, overText: false);
@@ -162,6 +171,19 @@ internal sealed class TerminalRenderer(TerminalFonts fonts, bool ligatures, IRea
 
         canvas.Restore();
         return frame;
+    }
+
+    /// <summary>
+    /// How many rows, from the top, have lines on them. The last is the one the cursor is on, or one below it that a program
+    /// wrote on before it moved the cursor back up. The rows after it are empty because nothing has got there yet.
+    /// </summary>
+    private int RowsWritten(TerminalFrame frame)
+    {
+        if (!frame.CursorInView) return frame.Rows;
+
+        int last = Math.Min(frame.Rows, _cells.Count) - 1;
+        while (last > frame.CursorY && !Array.Exists(_cells[last], c => c.Codepoint is not 0 and not ' ')) last--;
+        return Math.Max(last, frame.CursorY) + 1;
     }
 
     /// <summary>

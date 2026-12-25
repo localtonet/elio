@@ -1057,6 +1057,7 @@ public sealed partial class DialogHost : Panel
         systemNotifications.IsVisible = AppServices.ShowNotification is not null;
         CheckBox copy = Check(L.T("Copy on select"), settings.CopyOnSelect, "copy");
         CheckBox paste = Check(L.T("Paste with right click"), settings.RightClickPaste, "paste");
+        CheckBox programsCopy = Check(L.T("Let programs in a terminal, such as vim or tmux on a server, copy to this device's clipboard"), settings.ProgramsMayCopy, "programs-copy");
         CheckBox light = Check(L.T("Light interface (applies after a restart)"), settings.LightInterface, "light");
         CheckBox followSystem = Check(L.T("Switch theme when the system goes light or dark"), settings.FollowSystemTheme, "follow-system");
         var lightTheme = new ComboBox { ItemsSource = themes, SelectedIndex = Math.Max(0, themes.IndexOf(settings.LightTheme)), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "light-theme" };
@@ -1125,6 +1126,7 @@ public sealed partial class DialogHost : Panel
             settings.SystemNotifications = systemNotifications.IsChecked == true;
             settings.CopyOnSelect = copy.IsChecked == true;
             settings.RightClickPaste = paste.IsChecked == true;
+            settings.ProgramsMayCopy = programsCopy.IsChecked == true;
             settings.LightInterface = light.IsChecked == true;
             settings.FollowSystemTheme = followSystem.IsChecked == true;
             settings.LightTheme = themes[Math.Max(0, lightTheme.SelectedIndex)];
@@ -1167,7 +1169,7 @@ public sealed partial class DialogHost : Panel
         };
         cancel.Click += (_, _) => result.TrySetResult(false);
 
-        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, updates, copy, paste, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, earlierStates, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
+        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, confirmClose, keepConnections, systemNotifications, updates, copy, paste, programsCopy, groupTabs, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, hello, lockApp, earlierStates, openLinks, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, Field(L.T("Text to highlight (one per line: #ff5555 error)"), highlights), Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
     });
 
     /// <summary>

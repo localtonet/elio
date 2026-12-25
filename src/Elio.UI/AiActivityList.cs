@@ -9,11 +9,10 @@ using Elio.Core;
 namespace Elio.UI;
 
 /// <summary>
-/// A column beside the terminals that shows what AI tools are doing through Elio: each command as it starts,
-/// and what it printed when it ended. It is the place to watch them work, where the line above the terminals
-/// only says that something happened.
+/// What AI tools are doing through Elio: each command as it starts, and what it printed when it ended. It is the
+/// place to watch them work, where the line above the terminals only says that something happened.
 /// </summary>
-public sealed class AiActivityPanel : UserControl
+internal sealed class AiActivityList : UserControl
 {
     private static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Menlo, monospace");
 
@@ -21,20 +20,23 @@ public sealed class AiActivityPanel : UserControl
     private readonly ScrollViewer _scroll;
     private readonly TextBlock _empty;
     private readonly Dictionary<string, Border> _cards = [];
+    private readonly Button _fold = ElioStyle.IconButton(new Panel(), L.T("Show or hide the commands"), 22);
+    private readonly Button _clear;
+    private readonly TextBlock _title = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, Foreground = ElioColors.TextMuted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private bool _folds;
+    private bool _unfolded;
 
-    /// <summary>Raised when the panel's own close button is pressed.</summary>
-    public event Action? CloseRequested;
+    /// <summary>The list needs more room or less: it was folded or unfolded, its first command came, or it was emptied.</summary>
+    public event Action? Changed;
 
-    public AiActivityPanel()
+    public AiActivityList()
     {
-        Width = 420;
-        Tag = "ai-panel";
+        Tag = "ai-commands";
+        _fold.Tag = "ai-fold";
+        _fold.Margin = new Thickness(0, 0, 4, 0);
+        _fold.Click += (_, _) => Unfolded = !Unfolded;
 
-        Button close = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconClose, ElioColors.TextMuted, 12, 1.8), L.T("Close"), 26);
-        close.Tag = "ai-close";
-        close.Click += (_, _) => CloseRequested?.Invoke();
-
-        var clear = new Button
+        _clear = new Button
         {
             Content = L.T("Clear"),
             Padding = new Thickness(10, 2),
@@ -42,17 +44,17 @@ public sealed class AiActivityPanel : UserControl
             CornerRadius = new CornerRadius(6),
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
             Tag = "ai-clear",
         };
-        clear.Click += (_, _) => AiRuns.Clear();
+        _clear.Click += (_, _) => AiRuns.Clear();
 
-        var title = new TextBlock { Text = L.T("AI tools"), FontWeight = FontWeight.SemiBold, Foreground = ElioColors.Text, VerticalAlignment = VerticalAlignment.Center };
-        var header = new DockPanel { Margin = new Thickness(14, 10, 8, 8) };
-        DockPanel.SetDock(close, Dock.Right);
-        DockPanel.SetDock(clear, Dock.Right);
-        header.Children.Add(close);
-        header.Children.Add(clear);
-        header.Children.Add(title);
+        var header = new DockPanel { Margin = new Thickness(10, 6, 4, 6) };
+        DockPanel.SetDock(_clear, Dock.Right);
+        DockPanel.SetDock(_fold, Dock.Left);
+        header.Children.Add(_clear);
+        header.Children.Add(_fold);
+        header.Children.Add(_title);
 
         _empty = new TextBlock
         {
@@ -67,17 +69,55 @@ public sealed class AiActivityPanel : UserControl
         DockPanel.SetDock(header, Dock.Top);
         layout.Children.Add(header);
         layout.Children.Add(_scroll);
+        Content = layout;
+        Arrange();
+    }
 
-        Content = new Border
+    /// <summary>Whether there is nothing in the list.</summary>
+    public bool IsEmpty => _cards.Count == 0;
+
+    /// <summary>Whether the list can be folded away to its title. It is where something else needs the room.</summary>
+    public bool Folds
+    {
+        get => _folds;
+        set
         {
-            Background = ElioColors.Chrome,
-            BorderBrush = ElioColors.Border,
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(ElioStyle.CardRadius),
-            Margin = new Thickness(0, 0, 2 * ContentPane.PaneMargin, 2 * ContentPane.PaneMargin),
-            ClipToBounds = true,
-            Child = layout,
-        };
+            _folds = value;
+            Arrange();
+        }
+    }
+
+    /// <summary>Whether the commands are shown while the list can be folded.</summary>
+    public bool Unfolded
+    {
+        get => _unfolded;
+        set
+        {
+            if (_unfolded == value) return;
+            _unfolded = value;
+            Arrange();
+            Changed?.Invoke();
+        }
+    }
+
+    private void Arrange()
+    {
+        _fold.IsVisible = _folds;
+        _fold.Content = ElioStyle.Icon(_unfolded ? ElioStyle.IconChevronDown : ElioStyle.IconChevronRight, ElioColors.TextMuted, 12, 1.8);
+        _scroll.IsVisible = !_folds || _unfolded;
+        _title.Margin = new Thickness(_folds ? 0 : 4, 0, 0, 0);
+        ShowTitle();
+    }
+
+    // Folded away, the list still says that something was added to it.
+    private void ShowTitle()
+    {
+        _title.Text = _scroll.IsVisible || IsEmpty ? L.T("Commands run by AI tools") : $"{L.T("Commands run by AI tools")} ({_cards.Count})";
+        if (_empty.IsVisible == IsEmpty) return;
+
+        _empty.IsVisible = IsEmpty;
+        _clear.IsVisible = !IsEmpty;
+        Changed?.Invoke();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -102,13 +142,12 @@ public sealed class AiActivityPanel : UserControl
     {
         _rows.Children.Clear();
         _cards.Clear();
-        _empty.IsVisible = true;
+        ShowTitle();
     }
 
     // Draws a command, or draws it again now that it has ended, and keeps the newest in view.
     private void Show(AiRun run)
     {
-        _empty.IsVisible = false;
         Control content = Describe(run);
         if (_cards.TryGetValue(run.Id, out Border? card))
         {
@@ -127,6 +166,7 @@ public sealed class AiActivityPanel : UserControl
             };
             _cards[run.Id] = card;
             _rows.Children.Add(card);
+            ShowTitle();
         }
 
         Dispatcher.UIThread.Post(_scroll.ScrollToEnd, DispatcherPriority.Background);

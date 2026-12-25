@@ -63,11 +63,9 @@ public sealed class HostedShellTransport : ITerminalTransport
     public bool TakenOver { get; private set; }
 
     /// <summary>
-    /// How many bytes of earlier output the first reads give back. Zero for a new shell. That output holds
-    /// the questions programs asked the terminal back then (where is the cursor, what are you), so whatever
-    /// the terminal answers while it takes in these bytes must be thrown away, not sent to the shell again.
+    /// True while reads give back what the shell had printed before this window attached to it, which the first of them do.
     /// </summary>
-    public int ReplayLength { get; private init; }
+    public bool Repeats { get; private set; }
 
     /// <summary>The size the shell had while the replayed output was written, which is the size it is laid out for.</summary>
     public int ReplayColumns { get; private init; }
@@ -215,7 +213,7 @@ public sealed class HostedShellTransport : ITerminalTransport
             ReadOnlyMemory<byte> replay = payload.Slice((int)reply.BaseStream.Position, length);
             return new HostedShellTransport(link, id, commandLine, processId)
             {
-                ReplayLength = length,
+                Repeats = length > 0,
                 ReplayColumns = oldColumns,
                 ReplayRows = oldRows,
                 _left = replay,
@@ -254,7 +252,11 @@ public sealed class HostedShellTransport : ITerminalTransport
         await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_left.IsEmpty && !await NextOutputAsync(cancellationToken).ConfigureAwait(false)) return 0;
+            if (_left.IsEmpty)
+            {
+                Repeats = false;
+                if (!await NextOutputAsync(cancellationToken).ConfigureAwait(false)) return 0;
+            }
 
             int taken = Math.Min(_left.Length, buffer.Length);
             _left[..taken].CopyTo(buffer);

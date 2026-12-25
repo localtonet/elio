@@ -23,6 +23,7 @@ public sealed class OwnFilesTests : TempDataDirectoryTest
     [Theory]
     [InlineData("downloads/a.txt")]
     [InlineData("logs/web.log")]
+    [InlineData("ai/notes.md")]
     public void Contains_LeavesOutWhatTheUserFindsThereWhenTheDataFolderIsBesideTheProgram(string inside) =>
         Assert.False(OwnFiles.Contains(Path.Combine(DataDirectory, inside)));
 

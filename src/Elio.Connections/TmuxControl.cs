@@ -916,7 +916,7 @@ public sealed class TmuxSession
                 return;
             }
 
-            pane.Push(Snapshot(pane.State, reply.RawLines));
+            pane.Show(Snapshot(pane.State, reply.RawLines));
             pane.Live = true;
         });
     }
@@ -986,7 +986,7 @@ public sealed class TmuxSession
         // How long the first read waits for the terminal to say how big it is before the screen is fetched.
         private static readonly TimeSpan SizeGrace = TimeSpan.FromMilliseconds(250);
 
-        private readonly Channel<byte[]> _chunks = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+        private readonly Channel<(byte[] Data, bool Captured)> _chunks = Channel.CreateUnbounded<(byte[] Data, bool Captured)>(new UnboundedChannelOptions { SingleReader = true });
         private readonly TaskCompletionSource _sized = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private byte[]? _rest;
         private int _offset;
@@ -995,6 +995,9 @@ public sealed class TmuxSession
         public string PaneId { get; } = paneId;
 
         public string Description => PaneId;
+
+        /// <summary>True while the screen is read that the pane had before anyone watched it here.</summary>
+        public bool Repeats { get; private set; }
 
         // The fields below belong to the session's reading thread.
 
@@ -1013,11 +1016,11 @@ public sealed class TmuxSession
         public void Output(byte[] data)
         {
             // Before the screen has been captured, output is already part of what the capture will show.
-            if (Live) _chunks.Writer.TryWrite(data);
+            if (Live) _chunks.Writer.TryWrite((data, false));
             else if (StateSeen) Stale = true;
         }
 
-        public void Push(byte[] data) => _chunks.Writer.TryWrite(data);
+        public void Show(byte[] captured) => _chunks.Writer.TryWrite((captured, true));
 
         public void Complete() => _chunks.Writer.TryComplete();
 
@@ -1028,7 +1031,7 @@ public sealed class TmuxSession
             while (_rest is null || _offset == _rest.Length)
             {
                 if (!await _chunks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) return 0;
-                if (_chunks.Reader.TryRead(out _rest)) _offset = 0;
+                if (_chunks.Reader.TryRead(out var chunk)) (_rest, Repeats, _offset) = (chunk.Data, chunk.Captured, 0);
             }
 
             int taken = Math.Min(buffer.Length, _rest.Length - _offset);

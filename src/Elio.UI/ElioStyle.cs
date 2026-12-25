@@ -78,6 +78,7 @@ internal static class ElioStyle
     public const string IconLines = "M2.5,4 H13.5 M2.5,8 H13.5 M2.5,12 H9";
     public const string IconSubfolders = "M1.5,2.5 H5 L6,3.7 H9.5 V6.5 H1.5 Z M3.5,6.5 V11.5 H6 M6,9 H9 L9.8,10 H14.5 V13.5 H6 Z";
     public const string IconEye = "M1.5,8 C3,5 5.5,3.5 8,3.5 C10.5,3.5 13,5 14.5,8 C13,11 10.5,12.5 8,12.5 C5.5,12.5 3,11 1.5,8 Z M8,6 A2,2 0 1 1 8,10 A2,2 0 1 1 8,6";
+    public const string IconSpark = "M7,3 C7.6,6.6 8.4,7.4 12,8 C8.4,8.6 7.6,9.4 7,13 C6.4,9.4 5.6,8.6 2,8 C5.6,7.4 6.4,6.6 7,3 Z M12.5,2.2 V5 M11.1,3.6 H13.9";
     public const string IconTunnel = "M2.5,5.5 H13.5 M10.8,3 L13.3,5.5 L10.8,8 M13.5,10.5 H2.5 M5.2,8 L2.7,10.5 L5.2,13";
 
     // The colors of macOS, in the order its own apps hand them out.

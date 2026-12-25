@@ -626,6 +626,15 @@ public sealed class AppSettings : IVersionedFile
     /// </summary>
     public int BackgroundOpacity { get; set; } = OpaqueBackground;
 
+    /// <summary>
+    /// Whether the time each line was last written to stands beside it, at the left edge of every terminal. Off unless
+    /// turned on, since it takes room from the text. The times are noted all along, so lines that came earlier have theirs.
+    /// </summary>
+    public bool LineTimes { get; set; }
+
+    /// <summary>Whether the number of each line stands beside it, counted from when the terminal was opened or last cleared.</summary>
+    public bool LineNumbers { get; set; }
+
     public const int OpaqueBackground = 100;
 
     // With less of it, text can no longer be read over a bright window behind the terminal.
@@ -654,6 +663,13 @@ public sealed class AppSettings : IVersionedFile
     public bool KeepConnectionsInBackground { get; set; } = true;
     public bool CopyOnSelect { get; set; }
 
+    /// <summary>
+    /// Whether a program in a terminal can put text on the clipboard, as vim and tmux do on a server when something is
+    /// copied in them. On unless turned off. It is taken only from the terminal on screen, and what is on the
+    /// clipboard is never told to a program.
+    /// </summary>
+    public bool ProgramsMayCopy { get; set; } = true;
+
     /// <summary>Whether tabs working in the same git repository are kept next to each other.</summary>
     public bool GroupTabsByRepository { get; set; }
 
@@ -680,6 +696,12 @@ public sealed class AppSettings : IVersionedFile
 
     /// <summary>Whether the file lists leave out hidden files and folders: names that start with a dot, and files marked hidden on Windows.</summary>
     public bool HideHiddenFiles { get; set; }
+
+    /// <summary>
+    /// Whether the list of a server's files goes where the terminal beside it goes. Off unless turned on, because a
+    /// server whose shell does not say which folder it is in is then asked, by running a command nobody typed.
+    /// </summary>
+    public bool FilesFollowTerminal { get; set; }
 
     /// <summary>
     /// Whether commands typed before are offered again while typing. On unless turned off; it has a name of its own
@@ -743,6 +765,15 @@ public sealed class AppSettings : IVersionedFile
     /// and the boxes on each server, one of which is for tools that connect from elsewhere.
     /// </summary>
     public bool McpHttpEnabled { get; set; }
+
+    /// <summary>The AI tools that were started in the column beside the terminals, by the names Elio has for them, the last one first.</summary>
+    public List<string> AiToolsUsed { get; set; } = [];
+
+    /// <summary>The folder those tools work in. Null is the one Elio keeps for them (<see cref="ElioPaths.AiToolDirectory"/>).</summary>
+    public string? AiToolFolder { get; set; }
+
+    /// <summary>How wide the user has made that column. Null goes by how much room there is.</summary>
+    public double? AiPanelWidth { get; set; }
 
     /// <summary>The port the HTTP MCP server listens on.</summary>
     public int McpHttpPort { get; set; } = 47900;

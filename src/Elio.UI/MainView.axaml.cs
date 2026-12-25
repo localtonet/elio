@@ -318,6 +318,7 @@ public partial class MainView : UserControl
             case "tunnels": _ = ShowTunnelsAsync(); break;
             case "shortcuts": _ = ShowShortcutsAsync(); break;
             case "workspaces": _ = ShowWorkspacesAsync(); break;
+            case "ai-panel": Workspace.ToggleAiPanel(); break;
             case "font-larger": ChangeFontSize(AppServices.Settings.FontSize + 1); break;
             case "font-smaller": ChangeFontSize(AppServices.Settings.FontSize - 1); break;
             case "font-reset": ChangeFontSize(DefaultFontSize); break;
@@ -326,9 +327,11 @@ public partial class MainView : UserControl
         }
     }
 
-    private static void ChangeFontSize(double size)
+    private static void ChangeFontSize(double size) => Change(settings => settings.FontSize = Math.Clamp(size, 8, 32));
+
+    private static void Change(Action<AppSettings> change)
     {
-        AppServices.Settings.FontSize = Math.Clamp(size, 8, 32);
+        change(AppServices.Settings);
         AppServices.SaveSettings();
     }
 
@@ -523,6 +526,7 @@ public partial class MainView : UserControl
         ("history", L.T("Command history")),
         ("next-pane", L.T("Next pane")),
         ("previous-pane", L.T("Previous pane")),
+        ("ai-panel", L.T("AI tools beside the terminals")),
         .. Enumerable.Range(1, ShortcutMap.TabShortcuts - 1).Select(tab => (ShortcutMap.TabAction(tab), L.T("Go to tab {0}", tab))),
         (ShortcutMap.TabAction(ShortcutMap.TabShortcuts), L.T("Go to the last tab")),
         ("new-window", L.T("New window")),
@@ -600,11 +604,19 @@ public partial class MainView : UserControl
         items.Add(new(L.T("Go to the next command"), L.T("Pane"), () => Workspace.GoToPrompt(older: false)));
         items.Add(new(L.T("Copy the last command's output"), L.T("Pane"), () => _ = Workspace.CopyLastOutputAsync()));
         items.Add(new(L.T("Mark commands in this shell (bash, zsh, PowerShell)"), L.T("Pane"), Workspace.MarkCommandsInActive));
+        items.Add(new(L.T("Time beside each line on / off"), L.T("App"), () => Change(settings => settings.LineTimes = !settings.LineTimes)));
+        items.Add(new(L.T("Line numbers on / off"), L.T("App"), () => Change(settings => settings.LineNumbers = !settings.LineNumbers)));
         items.Add(new(L.T("Take a picture of this terminal"), L.T("Pane"), Workspace.TakePictureOfActive));
         items.Add(new(L.T("Command history"), L.T("Pane"), () => _ = Workspace.ShowHistoryAsync()));
         items.AddRange(WorkspaceView.ModemChoices.Select(choice => new PaletteItem(choice.Title, L.T("Pane"), () => _ = Workspace.TransferWithModemAsync(choice))));
         items.Add(new(L.T("Next pane"), L.T("Pane"), () => Workspace.FocusPane(1)));
         items.Add(new(L.T("Previous pane"), L.T("Pane"), () => Workspace.FocusPane(-1)));
+        if (AiTools.CanRun)
+        {
+            items.Add(new(L.T("AI tools beside the terminals"), string.Join(", ", AiTools.All.Select(tool => tool.Name)), Workspace.OpenAiTool));
+            items.Add(new(L.T("Ask the AI tool about this"), L.T("Pane"), Workspace.AskAiTool));
+        }
+
         if (!AppServices.MobileLayout)
         {
             items.Add(new(L.T("New window"), L.T("App"), () => Run("new-window")));

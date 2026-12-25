@@ -25,21 +25,22 @@ public sealed partial class WorkspaceView
     /// <summary>
     /// Lets a shell be taken over by "tmux -CC". Until tmux says so, everything passes through untouched.
     /// </summary>
-    private ITerminalTransport WatchForTmux(ITerminalTransport transport)
+    private ITerminalTransport WatchForTmux(TerminalPane pane, ITerminalTransport transport)
     {
         var gateway = new TmuxGatewayTransport(transport);
 
         // Both arrive on the thread the shell's output is read on.
-        gateway.Attached += session => Dispatcher.UIThread.Post(() => OnTmuxAttached(session));
+        gateway.Attached += session => Dispatcher.UIThread.Post(() => OnTmuxAttached(pane, session));
         gateway.Detached += session => Dispatcher.UIThread.Post(() => OnTmuxDetached(session));
         return gateway;
     }
 
-    private void OnTmuxAttached(TmuxSession session)
+    private void OnTmuxAttached(TerminalPane carrier, TmuxSession session)
     {
         if (session.IsClosed || TmuxSessions.ContainsKey(session)) return;
 
         TmuxSessions[session] = [];
+        TmuxCarriers[session] = carrier;
         foreach (TmuxWindow window in session.Windows) AddTmuxTab(session, window);
 
         session.WindowAdded += window => Dispatcher.UIThread.Post(() => AddTmuxTab(session, window));
@@ -52,6 +53,7 @@ public sealed partial class WorkspaceView
 
     private void OnTmuxDetached(TmuxSession session)
     {
+        TmuxCarriers.Remove(session);
         if (!TmuxSessions.Remove(session, out Dictionary<TmuxWindow, TmuxTab>? tabs)) return;
         foreach (TmuxTab entry in tabs.Values) DropTmuxTab(entry);
     }

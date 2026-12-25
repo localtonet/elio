@@ -76,14 +76,16 @@ internal static class McpMessages
     }
 
     /// <summary>An answer that says something went wrong inside Elio.</summary>
-    public static byte[] Failure(string message)
+    /// <param name="id">The number the message goes by, as it was written there. Null where that is not known.</param>
+    public static byte[] Failure(string message, string? id = null)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
             writer.WriteString("jsonrpc", "2.0");
-            writer.WriteNull("id");
+            writer.WritePropertyName("id");
+            writer.WriteRawValue(id ?? "null");
             writer.WriteStartObject("error");
             writer.WriteNumber("code", -32603);
             writer.WriteString("message", message);

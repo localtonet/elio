@@ -87,19 +87,20 @@ public sealed partial class TerminalSession
 
         while (offset < length)
         {
-            int result = Ghostty.TerminalVtWriteUntil(_terminal, data + offset, length - offset, Ghostty.BoundaryOscEnd, &stop);
-            if ((result != Ghostty.Success && result != Ghostty.NoValue) || stop.Consumed == 0 || stop.Consumed > length - offset)
+            nuint give = Math.Min(length - offset, _countEvery - _uncounted);
+            BeforeOutput(new ReadOnlySpan<byte>(data + offset, (int)give));
+            int result = Ghostty.TerminalVtWriteUntil(_terminal, data + offset, give, Ghostty.BoundaryOscEnd, &stop);
+            if ((result != Ghostty.Success && result != Ghostty.NoValue) || stop.Consumed == 0 || stop.Consumed > give)
             {
                 // Not expected, and no reason to lose output over it.
-                Ghostty.TerminalVtWrite(_terminal, data + offset, length - offset);
-                offset = length;
-            }
-            else
-            {
-                offset += stop.Consumed;
+                Ghostty.TerminalVtWrite(_terminal, data + offset, give);
+                stop.Consumed = give;
             }
 
+            offset += stop.Consumed;
+            _uncounted += stop.Consumed;
             if (_promptEvents.Count > 0) PlacePromptMarks();
+            if (_uncounted >= _countEvery) CountLines();
         }
     }
 

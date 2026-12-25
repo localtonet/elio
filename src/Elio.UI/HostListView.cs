@@ -245,7 +245,7 @@ public sealed class HostListView : UserControl
         RebuildSnippets();
     }
 
-    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "shortcuts" or "palette".</summary>
+    /// <summary>Asks the window for something that is not this list's own to do: "settings", "sync", "keychain", "tunnels", "workspaces", "ai-panel", "shortcuts" or "palette".</summary>
     public event Action<string>? ActionRequested;
 
     /// <summary>
@@ -273,7 +273,7 @@ public sealed class HostListView : UserControl
         return new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Spacing = 2,
             Margin = new Thickness(4, 10, 0, 0),
             Children =
             {
@@ -282,6 +282,7 @@ public sealed class HostListView : UserControl
                 Entry(ElioStyle.IconPanes, L.T("Workspaces"), "workspaces"),
                 Entry(ElioStyle.IconKey, L.T("Keychain"), "keychain"),
                 Entry(ElioStyle.IconTunnel, L.T("Port forwards"), "tunnels"),
+                Entry(ElioStyle.IconSpark, L.T("AI tools beside the terminals"), "ai-panel"),
                 Entry(ElioStyle.IconKeyboard, L.T("Keyboard shortcuts"), "shortcuts"),
                 Entry(ElioStyle.IconSearch, L.T("Command palette"), "palette"),
             },

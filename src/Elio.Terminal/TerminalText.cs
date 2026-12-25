@@ -106,6 +106,26 @@ public static class ShellQuote
         if (Cmd(path) is not string quoted) return null;
         return path.AsSpan().ContainsAny("$`“”„") ? null : quoted;
     }
+
+    /// <summary>
+    /// For a shell inside WSL, which has the drives of this computer under <c>/mnt</c>. Its own files, which Windows shows
+    /// under <c>\\wsl.localhost</c>, get the path they have in there.
+    /// </summary>
+    /// <returns>Null for a path that means nothing there, such as one on another computer.</returns>
+    public static string? Wsl(string path)
+    {
+        string slashed = path.Replace('\\', '/');
+        if (slashed.Length >= 3 && char.IsAsciiLetter(slashed[0]) && slashed[1] == ':' && slashed[2] == '/')
+            return Posix($"/mnt/{char.ToLowerInvariant(slashed[0])}{slashed[2..]}");
+
+        foreach (string share in (string[])["//wsl.localhost/", "//wsl$/"])
+        {
+            // After it comes the name of the distribution, and then the path inside.
+            if (slashed.StartsWith(share, StringComparison.OrdinalIgnoreCase) && slashed.IndexOf('/', share.Length) is int inside and > 0) return Posix(slashed[inside..]);
+        }
+
+        return null;
+    }
 }
 
 /// <summary>Makes sense of the folder a shell reports with OSC 7.</summary>
@@ -127,24 +147,8 @@ public static class ReportedDirectory
     /// </summary>
     public static string? ToLocalPath(string reported)
     {
-        string path = reported.Trim();
-        if (path.StartsWith(FileScheme, StringComparison.OrdinalIgnoreCase))
-        {
-            // file://host/path: the host is whatever the shell calls its computer, and is not needed.
-            int slash = path.IndexOf('/', FileScheme.Length);
-            if (slash < 0) return null;
-
-            try
-            {
-                path = Uri.UnescapeDataString(path[slash..]);
-            }
-            catch (UriFormatException)
-            {
-                return null;
-            }
-        }
-
-        if (path.Length == 0 || path.Contains('\0')) return null;
+        // Whatever the shell calls its computer is not needed here.
+        if (Read(reported) is not (_, string path)) return null;
         if (!OperatingSystem.IsWindows()) return path;
 
         // "/C:/Users/me" as a file address writes it, and "/c/Users/me" as Git Bash and MSYS2 do.
@@ -153,6 +157,49 @@ public static class ReportedDirectory
 
         if (path.Length == 2 && path[1] == ':') path += "/";
         return path.Replace('/', '\\');
+    }
+
+    /// <summary>
+    /// Turns what a shell on a server sent into the path its files have over SFTP, which on Windows is
+    /// <c>/C:/Users/me</c>, and the name the shell gave the computer it runs on, which may be none. Null if that is not
+    /// a whole path. A shell reached from the server, on yet another computer, reports the folders of that one, and the
+    /// name is what tells the two apart.
+    /// </summary>
+    public static (string Computer, string Path)? OnServer(string reported)
+    {
+        if (Read(reported) is not (string computer, string path) || path.Any(char.IsControl)) return null;
+
+        if (path.Length >= 2 && char.IsAsciiLetter(path[0]) && path[1] == ':') path = "/" + path.Replace('\\', '/');
+        if (path[0] != '/') return null;
+
+        // "/C:" alone means the folder a program is in on that disk, and the top of the disk is "/C:/".
+        path = path.TrimEnd('/');
+        if (path.Length is 0 or 3 && path.EndsWith(':')) path += "/";
+        return (computer is "localhost" ? string.Empty : computer, path.Length == 0 ? "/" : path);
+    }
+
+    // The two parts of file://host/path, and a path alone where it is not written that way.
+    private static (string Computer, string Path)? Read(string reported)
+    {
+        string path = reported.Trim();
+        string computer = string.Empty;
+        if (path.StartsWith(FileScheme, StringComparison.OrdinalIgnoreCase))
+        {
+            int slash = path.IndexOf('/', FileScheme.Length);
+            if (slash < 0) return null;
+
+            try
+            {
+                computer = path[FileScheme.Length..slash];
+                path = Uri.UnescapeDataString(path[slash..]);
+            }
+            catch (UriFormatException)
+            {
+                return null;
+            }
+        }
+
+        return path.Length == 0 || path.Contains('\0') ? null : (computer, path);
     }
 
     /// <summary>The name of the git repository a folder belongs to, or null if it is not in one.</summary>
@@ -177,7 +224,8 @@ public static class ReportedDirectory
 
 /// <summary>
 /// What to enter in a shell so that it marks its prompts and commands with OSC 133. That is what moving
-/// from prompt to prompt, knowing when a command finished and copying its output all go by.
+/// from prompt to prompt, knowing when a command finished and copying its output all go by. With each prompt it
+/// also says which folder it is in, with OSC 7, which is what a list of files can follow.
 /// </summary>
 public static class ShellIntegration
 {
@@ -191,11 +239,11 @@ public static class ShellIntegration
     /// shown only when there is a command to run, so an empty line does not count as one.
     /// </summary>
     public const string Bash =
-        """ if [ -z "$ELIO_SHELL_INTEGRATION" ]; then ELIO_SHELL_INTEGRATION=1; __elio_prompt() { local s=$?; printf '\033]133;D;%s\007\033]133;A\007' "$s"; return $s; }; PROMPT_COMMAND="__elio_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; PS0="${PS0}"'\e]133;C\a'; PS1="${PS1}"'\[\e]133;B\a\]'; fi""";
+        """ if [ -z "$ELIO_SHELL_INTEGRATION" ]; then ELIO_SHELL_INTEGRATION=1; __elio_prompt() { local s=$?; printf '\033]7;file://%s%s\007\033]133;D;%s\007\033]133;A\007' "$HOSTNAME" "${PWD//\%/%25}" "$s"; return $s; }; PROMPT_COMMAND="__elio_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"; PS0="${PS0}"'\e]133;C\a'; PS1="${PS1}"'\[\e]133;B\a\]'; fi""";
 
     /// <summary>For zsh, through its hooks for "before a prompt" and "before a command runs".</summary>
     public const string Zsh =
-        """ if [[ -z "$ELIO_SHELL_INTEGRATION" ]]; then ELIO_SHELL_INTEGRATION=1; __elio_precmd() { print -Pn '\e]133;D;%?\a\e]133;A\a' }; __elio_preexec() { print -n '\e]133;C\a' }; autoload -Uz add-zsh-hook; add-zsh-hook precmd __elio_precmd; add-zsh-hook preexec __elio_preexec; PS1="${PS1}"$'%{\e]133;B\a%}'; fi""";
+        """ if [[ -z "$ELIO_SHELL_INTEGRATION" ]]; then ELIO_SHELL_INTEGRATION=1; __elio_precmd() { print -Pn '\e]133;D;%?\a\e]133;A\a'; printf '\033]7;file://%s%s\007' "$HOST" "${PWD//\%/%25}" }; __elio_preexec() { print -n '\e]133;C\a' }; autoload -Uz add-zsh-hook; add-zsh-hook precmd __elio_precmd; add-zsh-hook preexec __elio_preexec; PS1="${PS1}"$'%{\e]133;B\a%}'; fi""";
 
     /// <summary>
     /// For PowerShell 5.1 and later. The prompt function is wrapped to mark the end of the last command
@@ -203,7 +251,7 @@ public static class ShellIntegration
     /// which it is unless the user turned it off; without it prompts are still marked.
     /// </summary>
     public const string PowerShell =
-        """ if (-not $global:ElioShellIntegration) { $global:ElioShellIntegration = $true; $global:ElioPrompt = $function:prompt; function global:prompt { $ok = $?; $code = $global:LASTEXITCODE; $e = [char]27; $b = [char]7; $status = if ($ok) { 0 } elseif ($code) { $code } else { 1 }; $text = & $global:ElioPrompt; $global:LASTEXITCODE = $code; "$e]133;D;$status$b$e]133;A$b$text$e]133;B$b" }; if (Get-Module PSReadLine) { $global:ElioReadLine = $function:PSConsoleHostReadLine; function global:PSConsoleHostReadLine { $line = & $global:ElioReadLine; if ("$line".Trim()) { [Console]::Write("$([char]27)]133;C$([char]7)") }; $line } } }""";
+        """ if (-not $global:ElioShellIntegration) { $global:ElioShellIntegration = $true; $global:ElioPrompt = $function:prompt; function global:prompt { $ok = $?; $code = $global:LASTEXITCODE; $e = [char]27; $b = [char]7; $status = if ($ok) { 0 } elseif ($code) { $code } else { 1 }; $folder = ([Uri]$ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath).AbsoluteUri; $text = & $global:ElioPrompt; $global:LASTEXITCODE = $code; "$e]7;$folder$b$e]133;D;$status$b$e]133;A$b$text$e]133;B$b" }; if (Get-Module PSReadLine) { $global:ElioReadLine = $function:PSConsoleHostReadLine; function global:PSConsoleHostReadLine { $line = & $global:ElioReadLine; if ("$line".Trim()) { [Console]::Write("$([char]27)]133;C$([char]7)") }; $line } } }""";
 
     /// <summary>The line for a shell, going by its name or the path of its program. Null for a shell there is none for.</summary>
     public static string? For(string shell)

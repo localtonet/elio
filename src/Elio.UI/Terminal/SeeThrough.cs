@@ -169,6 +169,17 @@ internal sealed class TerminalBackdrop : Control
         backdrop.InvalidateVisual();
     }
 
+    /// <summary>
+    /// Fills the strip between the edge of a terminal's card and its text with the terminal's own background, so the
+    /// text does not start right at the rounded corner and the strip does not show as a frame.
+    /// </summary>
+    public static void MatchInset(Panel container, TerminalAppearance appearance)
+    {
+        uint color = appearance.Theme.Background;
+        container.Background = new SolidColorBrush(Color.FromRgb((byte)(color >> 16), (byte)(color >> 8), (byte)color));
+        Match(container, color, appearance.BackgroundOpacity);
+    }
+
     public override void Render(DrawingContext context)
     {
         double alpha = SeeThrough.AlphaFor(this, _opacity);

@@ -873,6 +873,9 @@ public sealed class SharedTransport : ITerminalTransport
     /// <inheritdoc />
     public string? Description => _inner.Description;
 
+    /// <inheritdoc />
+    public bool Repeats => _inner.Repeats;
+
     public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
     {
         while (true)
@@ -1098,6 +1101,9 @@ public sealed class SharedSessionTransport : ITerminalTransport
     /// <inheritdoc />
     public string Description => CanType ? L.T("Shared session") : L.T("Shared session") + " · " + L.T("view only");
 
+    /// <summary>True while the screen as the host had it is read, which is what a viewer is sent first.</summary>
+    public bool Repeats { get; private set; }
+
     /// <param name="link">A link as <see cref="SessionShare.FormatLink"/> makes them.</param>
     /// <param name="password">The password the person sharing gave. Spaces, dashes and case do not matter.</param>
     /// <exception cref="FormatException">The link is not one.</exception>
@@ -1187,6 +1193,7 @@ public sealed class SharedSessionTransport : ITerminalTransport
                     {
                         case ShareFrame.Output or ShareFrame.Snapshot:
                             _rest = payload;
+                            Repeats = type == ShareFrame.Snapshot;
                             break;
 
                         case ShareFrame.Resize when payload.Length >= 4:

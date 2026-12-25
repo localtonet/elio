@@ -118,7 +118,7 @@ jobs:
       - name: Run the tests that need a server
         run: >-
           dotnet test tests/Elio.Tests -c Release --no-build --logger "console;verbosity=normal" --filter
-          "FullyQualifiedName~Sshd|FullyQualifiedName~McpServerTests|FullyQualifiedName~ServerStatusTests|FullyQualifiedName~SshConnectionPoolTests|FullyQualifiedName~VncServerTests"
+          "FullyQualifiedName~Sshd|FullyQualifiedName~McpServerTests|FullyQualifiedName~ServerStatusTests|FullyQualifiedName~SshConnectionPoolTests|FullyQualifiedName~VncServerTests|FullyQualifiedName~AiPanelTests|FullyQualifiedName~FollowTerminalTests|FullyQualifiedName~PasteIntoTerminalTests|FullyQualifiedName~SshCommandConnectionIntegrationTests"
         env:
           ELIO_TEST_SSHD: 127.0.0.1:2222:elio:elio-integration-password
           ELIO_TEST_SSHD_FORWARDING: "1"

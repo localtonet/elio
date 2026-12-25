@@ -23,8 +23,8 @@ public static class OwnFiles
     /// <summary>
     /// Whether a complete path is a folder where Elio keeps its own files, or something in it. That is the one it uses now, and
     /// also the usual one and the one beside the program, which it would use at another start: a folder called "data" there
-    /// need only be made for Elio to take its settings from it. What is downloaded and the output that is saved do not count:
-    /// with the data folder beside the program their folders are in it, but they are the user's.
+    /// need only be made for Elio to take its settings from it. What is downloaded, the output that is saved and what an AI
+    /// tool works on do not count: with the data folder beside the program their folders are in it, but they are the user's.
     /// </summary>
     public static bool Contains(string path)
     {
@@ -36,7 +36,7 @@ public static class OwnFiles
         // Nobody keeps anything of their own there, and what such a name stands for cannot be told from it.
         if (OperatingSystem.IsMacOS() && real.StartsWith("/.", StringComparison.Ordinal)) return true;
 
-        string[] users = [RealPath(ElioPaths.DownloadDirectory), RealPath(ElioPaths.LogDirectory)];
+        string[] users = [RealPath(ElioPaths.DownloadDirectory), RealPath(ElioPaths.LogDirectory), RealPath(ElioPaths.AiToolDirectory)];
         foreach (string folder in (string[])[ElioPaths.DataDirectory, ElioPaths.UsualDirectory, ElioPaths.PortableDirectory])
         {
             string own = RealPath(folder);

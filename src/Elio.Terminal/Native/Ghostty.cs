@@ -60,6 +60,7 @@ internal static unsafe partial class Ghostty
     public const int TerminalOptWritePty = 2;
     public const int TerminalOptBell = 3;
     public const int TerminalOptPwdChanged = 26;
+    public const int TerminalOptClipboardWrite = 27;
     public const int TerminalOptDesktopNotification = 30;
     public const int TerminalOptProgressReport = 31;
     public const int TerminalOptScrollbackMaxBytes = 28;
@@ -189,6 +190,7 @@ internal static unsafe partial class Ghostty
     public const int TerminalDataCursorX = 3;
     public const int TerminalDataCursorY = 4;
     public const int TerminalDataCursorAtPrompt = 39;
+    public const int TerminalDataScrollbackRows = 15;
 
     // GhosttyPointTag, GhosttyRowData, GhosttyCellData, GhosttyCellContentTag and GhosttyCellWide
     public const int PointTagActive = 0;
@@ -409,6 +411,42 @@ internal static unsafe partial class Ghostty
         public sbyte Progress;
     }
 
+    // GhosttyClipboardWriteResult
+    public const int ClipboardWriteSuccess = 0;
+    public const int ClipboardWriteDenied = 1;
+    public const int ClipboardWriteUnsupported = 2;
+
+    /// <summary>GhosttyClipboardContent: one form of what a program copies, already out of its base64.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ClipboardContent
+    {
+        public NativeString Mime;
+        public NativeString Data;
+    }
+
+    /// <summary>GhosttyClipboardWrite: a program asks for something to be put on the clipboard. No contents at all asks for it to be emptied.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ClipboardWrite
+    {
+        public int Location;
+        public ClipboardContent* Contents;
+        public nuint ContentsLength;
+        public NativeString Name;
+        public byte Granted;
+        public byte CanRemember;
+        public void* Context;
+        public delegate* unmanaged<ClipboardWrite*, ClipboardWriteReply*, void> Reply;
+    }
+
+    /// <summary>GhosttyClipboardWriteReply, given from inside the callback. No answer is a refusal.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ClipboardWriteReply
+    {
+        public nuint Size;
+        public int Result;
+        public byte Remember;
+    }
+
     // Said when the assembly is loaded, not when this class is first used: on a phone the runtime looks a
     // function up while it prepares the code that calls it, which is before the class has had its turn, and
     // by then it has to know already where the engine is.
@@ -591,12 +629,14 @@ internal static unsafe partial class Ghostty
     [LibraryImport(Library, EntryPoint = "ghostty_terminal_vt_write_until")]
     public static partial int TerminalVtWriteUntil(nint terminal, byte* data, nuint length, uint boundaries, WriteStop* stop);
 
-    // The two below are called for every cell of the history when it is searched, and do no more than read a value.
+    // The ones marked so are called for every cell of the history when it is searched, or for every row that joins it, and
+    // do no more than read a value.
     [LibraryImport(Library, EntryPoint = "ghostty_grid_ref_cell")]
     [SuppressGCTransition]
     public static partial int GridRefCell(GridRef* reference, ulong* cell);
 
     [LibraryImport(Library, EntryPoint = "ghostty_grid_ref_row")]
+    [SuppressGCTransition]
     public static partial int GridRefRow(GridRef* reference, ulong* row);
 
     // The address an OSC 8 hyperlink gives a cell, in UTF-8 and without a NUL at the end. A cell without one gives
@@ -612,6 +652,7 @@ internal static unsafe partial class Ghostty
     public static partial int GridCellGetMulti(ulong cell, nuint count, int* keys, void** values, nuint* written);
 
     [LibraryImport(Library, EntryPoint = "ghostty_row_get")]
+    [SuppressGCTransition]
     public static partial int GridRowGet(ulong row, int data, void* output);
 
     [LibraryImport(Library, EntryPoint = "ghostty_terminal_grid_ref_track")]

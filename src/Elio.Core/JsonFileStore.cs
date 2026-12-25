@@ -193,6 +193,15 @@ public static class ElioPaths
         CustomDirectory is string custom
             ? Path.Combine(custom, "logs")
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Elio", "logs");
+
+    /// <summary>
+    /// Where an AI tool in the window works, unless the user has chosen another folder. One of its own, so that it is not
+    /// let loose on the home folder, and always the same, so that it can take up an earlier conversation.
+    /// </summary>
+    public static string AiToolDirectory =>
+        CustomDirectory is string custom
+            ? Path.Combine(custom, "ai")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Elio", "ai");
 }
 
 public static class Stores

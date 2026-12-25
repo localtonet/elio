@@ -292,17 +292,18 @@ public sealed class FilesView : UserControl
 
     /// <summary>Loads the sides, leaving a server that would have to ask for a password for when the user asks.</summary>
     /// <param name="path">The folder to show on the right, instead of the one the server starts in.</param>
-    public Task StartAsync(bool connect, bool connectOther, string? path = null)
+    /// <param name="wanted">Finds out which folder that is while the server is being connected to. The one the server starts in is shown if there is none, or if it cannot be.</param>
+    public Task StartAsync(bool connect, bool connectOther, string? path = null, Task<string?>? wanted = null)
     {
-        Task Begin(FilePanel panel, bool now, string? at)
+        Task Begin(FilePanel panel, bool now, string? at, Task<string?>? found = null)
         {
-            if (now) return at is null ? panel.StartAsync() : panel.NavigateAsync(at);
+            if (now) return at is null ? panel.StartAsync(found) : panel.NavigateAsync(at);
 
             panel.ShowNotice(L.T("Password required. Refresh to connect."));
             return Task.CompletedTask;
         }
 
-        return Task.WhenAll(Begin(Local, connectOther || !BetweenServers, null), Begin(Remote, connect, path));
+        return Task.WhenAll(Begin(Local, connectOther || !BetweenServers, null), Begin(Remote, connect, path, wanted));
     }
 
     // A panel that never listed a folder has no path, and an empty one would be taken for the top of the disk.

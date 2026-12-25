@@ -83,6 +83,7 @@ public partial class WorkspaceView
         view = new FilesView(server, null, _dialogs);
         var pane = new FilesPane(host, view) { Owner = this, OtherUser = sudo?.User };
         view.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
+        ListenToSides(pane);
         OfferOtherWays(pane);
 
         _ = view.StartAsync(connect: true, connectOther: true, path);

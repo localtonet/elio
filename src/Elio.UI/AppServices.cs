@@ -244,7 +244,9 @@ public static class AppServices
         Settings.ScrollbackLines,
         Settings.CursorShape,
         Settings.CursorBlink,
-        SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout));
+        SeeThrough.Fraction(Settings.BackgroundOpacity, MobileLayout),
+        Settings.LineTimes,
+        Settings.LineNumbers);
 
     /// <summary>Whether the operating system is set to dark. True where that cannot be told, since dark is Elio's own look.</summary>
     public static bool SystemIsDark =>

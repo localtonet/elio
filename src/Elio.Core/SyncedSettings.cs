@@ -47,6 +47,8 @@ public static class SyncedSettings
         Flag(nameof(AppSettings.Ligatures), s => s.Ligatures, (s, v) => s.Ligatures = v),
         new(nameof(AppSettings.CursorShape), ReadCursor, WriteCursor),
         Flag(nameof(AppSettings.CursorBlink), s => s.CursorBlink, (s, v) => s.CursorBlink = v),
+        Flag(nameof(AppSettings.LineTimes), s => s.LineTimes, (s, v) => s.LineTimes = v),
+        Flag(nameof(AppSettings.LineNumbers), s => s.LineNumbers, (s, v) => s.LineNumbers = v),
         Flag(nameof(AppSettings.CopyOnSelect), s => s.CopyOnSelect, (s, v) => s.CopyOnSelect = v),
         Flag(nameof(AppSettings.RightClickPaste), s => s.RightClickPaste, (s, v) => s.RightClickPaste = v),
         Flag(nameof(AppSettings.GroupTabsByRepository), s => s.GroupTabsByRepository, (s, v) => s.GroupTabsByRepository = v),

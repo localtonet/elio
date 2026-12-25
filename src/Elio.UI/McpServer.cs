@@ -33,8 +33,11 @@ namespace Elio.UI;
 /// A tool that connects from elsewhere is held to all of that and to one thing more: the server also has to be open to
 /// such tools, which is a box of its own. It is told of no other servers either, since their names and addresses would
 /// leave this computer with the answer.
+///
+/// A tool that runs in Elio's own window is the one case where there is somebody to ask, so none of these switches count
+/// for it: the user is asked there about every single thing it wants to do. That part is in McpServer.Window.cs.
 /// </remarks>
-public static class McpServer
+public static partial class McpServer
 {
     private const string ProtocolVersion = "2025-06-18";
     private const string ListTool = "list_servers";
@@ -43,11 +46,12 @@ public static class McpServer
     private const string ListDirectoryTool = "list_directory";
     private const string UploadTool = "upload_file";
     private const string DownloadTool = "download_file";
-    private const int MaxOutputCharacters = 64 * 1024;
+    internal const int MaxOutputCharacters = 64 * 1024;
     private static readonly TimeSpan CommandTimeout = TimeSpan.FromMinutes(2);
 
     // A file can be large, and one that is cut short is picked up again by the next try.
     private static readonly TimeSpan TransferTimeout = TimeSpan.FromMinutes(10);
+    private static readonly string TransferTookTooLong = $"The transfer did not finish within {TransferTimeout.TotalMinutes:0} minutes and was stopped. What had arrived is kept, so trying again carries on from there.";
 
     private const int ParseError = -32700;
     private const int MethodNotFound = -32601;
@@ -104,12 +108,14 @@ public static class McpServer
 
     /// <summary>Answers one JSON-RPC message from a tool on this computer.</summary>
     /// <returns>The reply as JSON, or null for a notification, which gets none.</returns>
-    internal static Task<byte[]?> HandleAsync(string line) => HandleAsync(line, elsewhere: false);
+    internal static Task<byte[]?> HandleAsync(string line) => HandleAsync(line, new McpCaller(), CancellationToken.None);
 
     /// <summary>Answers one JSON-RPC message from a tool that connected from elsewhere.</summary>
-    internal static Task<byte[]?> HandleFromElsewhereAsync(string line) => HandleAsync(line, elsewhere: true);
+    internal static Task<byte[]?> HandleFromElsewhereAsync(string line) => HandleAsync(line, new McpCaller(Elsewhere: true), CancellationToken.None);
 
-    private static async Task<byte[]?> HandleAsync(string line, bool elsewhere)
+    /// <param name="caller">Who the message is from, which decides what is let through and whether anyone is asked.</param>
+    /// <param name="cancellation">The tool has taken the message back. Whatever it set off is stopped, and it gets no answer.</param>
+    internal static async Task<byte[]?> HandleAsync(string line, McpCaller caller, CancellationToken cancellation)
     {
         JsonDocument request;
         try
@@ -139,7 +145,7 @@ public static class McpServer
                     string version = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("protocolVersion", out JsonElement asked) && asked.ValueKind == JsonValueKind.String
                         ? asked.GetString()!
                         : ProtocolVersion;
-                    return Reply(id, writer => WriteInitialize(writer, version));
+                    return Reply(id, writer => WriteInitialize(writer, version, caller.Window is null ? null : WindowInstructions));
 
                 case "ping":
                     return Reply(id, writer =>
@@ -149,10 +155,11 @@ public static class McpServer
                     });
 
                 case "tools/list":
-                    return Reply(id, WriteTools);
+                    return Reply(id, caller.Window is null ? WriteTools : WriteWindowTools);
 
                 case "tools/call":
-                    (string text, bool failed)? outcome = await CallAsync(parameters, elsewhere).ConfigureAwait(false);
+                    (string text, bool failed)? outcome = await CallAsync(parameters, caller, cancellation).ConfigureAwait(false);
+                    if (cancellation.IsCancellationRequested) return null;
                     return outcome is var (text, failed)
                         ? Reply(id, writer => WriteToolResult(writer, text, failed))
                         : Reply(id, writer => WriteError(writer, InvalidParams, "There is no such tool."));
@@ -188,7 +195,8 @@ public static class McpServer
         writer.WriteEndObject();
     }
 
-    private static void WriteInitialize(Utf8JsonWriter writer, string version)
+    /// <param name="instructions">What the tool is told about using these tools, beyond what each says about itself.</param>
+    private static void WriteInitialize(Utf8JsonWriter writer, string version, string? instructions)
     {
         writer.WriteStartObject("result");
         writer.WriteString("protocolVersion", version);
@@ -200,6 +208,7 @@ public static class McpServer
         writer.WriteString("name", "elio");
         writer.WriteString("version", typeof(McpServer).Assembly.GetName().Version?.ToString() ?? "0");
         writer.WriteEndObject();
+        if (instructions is not null) writer.WriteString("instructions", instructions);
         writer.WriteEndObject();
     }
 
@@ -358,18 +367,13 @@ public static class McpServer
     }
 
     /// <returns>What the tool said and whether it failed, or null if there is no tool by that name.</returns>
-    private static async Task<(string Text, bool Failed)?> CallAsync(JsonElement parameters, bool elsewhere)
+    private static async Task<(string Text, bool Failed)?> CallAsync(JsonElement parameters, McpCaller caller, CancellationToken cancellation)
     {
         // A name that is not text names no tool. It must not throw: that would end the whole server over one message.
         if (parameters.ValueKind != JsonValueKind.Object || !parameters.TryGetProperty("name", out JsonElement name) || name.ValueKind != JsonValueKind.String) return null;
 
-        JsonElement arguments = parameters.TryGetProperty("arguments", out JsonElement given) && given.ValueKind == JsonValueKind.Object ? given : default;
-        string Argument(string key) =>
-            arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : string.Empty;
-
-        // Only a real true counts. Anything else, such as the text "true", leaves a file that exists alone.
-        bool Flag(string key) =>
-            arguments.ValueKind == JsonValueKind.Object && arguments.TryGetProperty(key, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+        var arguments = new Arguments(parameters.TryGetProperty("arguments", out JsonElement given) ? given : default);
+        bool elsewhere = caller.Elsewhere;
 
         // A phone in a pocket would fall asleep in the middle of it.
         using IDisposable? awake = elsewhere ? AppServices.KeepAwake?.Invoke() : null;
@@ -379,21 +383,39 @@ public static class McpServer
 
         // The computers on the user's Localtonet accounts, as the window last listed them.
         IReadOnlyList<HostEntry> devices = Stores.Localtonet().Load().Devices;
+        if (caller.Window is { } window) return await CallInWindowAsync(window, library, devices, name.GetString()!, arguments, cancellation).ConfigureAwait(false);
+
+        string server = arguments.Text("server");
         return name.GetString() switch
         {
             ListTool => ListServers(library, devices, elsewhere),
-            RunTool => await RunCommandAsync(library, devices, elsewhere, Argument("server"), Argument("command")).ConfigureAwait(false),
-            ReadTool => Argument("path") is { Length: > 0 } file
-                ? await RunCommandAsync(library, devices, elsewhere, Argument("server"), ReadFileCommand(file)).ConfigureAwait(false)
+            RunTool => await RunCommandAsync(library, devices, elsewhere, server, arguments.Text("command")).ConfigureAwait(false),
+            ReadTool => arguments.Text("path") is { Length: > 0 } file
+                ? await RunCommandAsync(library, devices, elsewhere, server, ReadFileCommand(file)).ConfigureAwait(false)
                 : ("A path is needed.", true),
-            ListDirectoryTool => await RunCommandAsync(library, devices, elsewhere, Argument("server"), ListDirectoryCommand(Argument("path"))).ConfigureAwait(false),
-            UploadTool => await MoveFileAsync(library, devices, elsewhere, upload: true, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
-            DownloadTool => await MoveFileAsync(library, devices, elsewhere, upload: false, Argument("server"), Argument("local_path"), Argument("remote_path"), Flag("overwrite")).ConfigureAwait(false),
+            ListDirectoryTool => await RunCommandAsync(library, devices, elsewhere, server, ListDirectoryCommand(arguments.Text("path"))).ConfigureAwait(false),
+            UploadTool => await MoveFileAsync(library, devices, elsewhere, upload: true, server, arguments.Text("local_path"), arguments.Text("remote_path"), arguments.Flag("overwrite")).ConfigureAwait(false),
+            DownloadTool => await MoveFileAsync(library, devices, elsewhere, upload: false, server, arguments.Text("local_path"), arguments.Text("remote_path"), arguments.Flag("overwrite")).ConfigureAwait(false),
             _ => null,
         };
     }
 
-    private static (string Text, bool Failed) ListServers(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere)
+    /// <summary>What a call was given. An argument that is missing or of another kind than it should be reads as one that was not given.</summary>
+    private readonly struct Arguments(JsonElement given)
+    {
+        public string Text(string key) => Find(key, JsonValueKind.String) is { } value ? value.GetString()! : string.Empty;
+
+        // Only a real true counts. Anything else, such as the text "true", leaves a file that exists alone.
+        public bool Flag(string key) => Find(key, JsonValueKind.True) is not null;
+
+        public int? Number(string key) => Find(key, JsonValueKind.Number) is { } value && value.TryGetInt32(out int number) ? number : null;
+
+        private JsonElement? Find(string key, JsonValueKind kind) =>
+            given.ValueKind == JsonValueKind.Object && given.TryGetProperty(key, out JsonElement value) && value.ValueKind == kind ? value : null;
+    }
+
+    /// <param name="open">The terminals that are open, for a tool that runs beside them.</param>
+    private static (string Text, bool Failed) ListServers(HostLibrary library, IReadOnlyList<HostEntry> devices, bool elsewhere, IReadOnlyList<McpTerminal>? open = null)
     {
         List<HostEntry> shown = library.Hosts.Concat(devices).Where(h => !elsewhere || IsOpenToElsewhere(h)).OrderBy(h => h.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -430,6 +452,12 @@ public static class McpServer
                     writer.WriteStartArray("tags");
                     foreach (string tag in host.Tags) writer.WriteStringValue(tag);
                     writer.WriteEndArray();
+                }
+
+                if (open?.Any(t => t.Host.Id == host.Id) == true)
+                {
+                    writer.WriteBoolean("terminal_open", true);
+                    if (open.Any(t => t.InFront && t.Host.Id == host.Id)) writer.WriteBoolean("in_front_of_the_user", true);
                 }
 
                 writer.WriteEndObject();
@@ -479,12 +507,15 @@ public static class McpServer
 
         Record(target, command, result.Failure is null ? $"exit {result.ExitCode}" : "failed");
         Activity.Ended(run, result);
-        if (result.Failure is not null) return (result.Failure, true);
+        return result.Failure is not null ? (result.Failure, true) : (Describe($"exit code: {result.ExitCode}", result), result.ExitCode != 0);
+    }
 
-        var text = new StringBuilder($"exit code: {result.ExitCode}\n");
+    private static string Describe(string outcome, CommandResult result)
+    {
+        var text = new StringBuilder(outcome).Append('\n');
         if (result.Output.Length > 0) text.Append("\nstdout:\n").Append(Shorten(result.Output));
         if (result.Error.Length > 0) text.Append("\nstderr:\n").Append(Shorten(result.Error));
-        return (text.ToString(), result.ExitCode != 0);
+        return text.ToString();
     }
 
     /// <summary>
@@ -504,14 +535,21 @@ public static class McpServer
         // Nothing is moved that cannot be written down afterwards.
         if (!CanRecord()) return ($"The file was not moved, because it could not be recorded in {LogPath}.", true);
 
-        // Written where a command would be, so the window and the log show it the way they show everything else.
-        string target = route.Target.Name;
+        return await RecordMoveAsync(route.Target.Name, upload, localPath, remotePath, async () =>
+        {
+            using var timeout = new CancellationTokenSource(TransferTimeout);
+            return await TransferAsync(route, upload, localPath, remotePath, overwrite, timeout.Token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+    }
+
+    // Written where a command would be, so the window and the log show it the way they show everything else.
+    private static async Task<(string Text, bool Failed)> RecordMoveAsync(string target, bool upload, string localPath, string remotePath, Func<Task<FileTransferResult>> move)
+    {
         string what = upload ? $"upload {localPath} -> {remotePath}" : $"download {remotePath} -> {localPath}";
         string run = Guid.NewGuid().ToString("N");
         Activity.Started(run, target, what);
 
-        using var timeout = new CancellationTokenSource(TransferTimeout);
-        FileTransferResult result = await TransferAsync(route, upload, localPath, remotePath, overwrite, timeout.Token).ConfigureAwait(false);
+        FileTransferResult result = await move().ConfigureAwait(false);
 
         string summary = upload ? $"Sent {localPath} to {result.Path} ({result.Bytes} bytes)." : $"Saved {remotePath} as {result.Path} ({result.Bytes} bytes).";
         Record(target, what, result.Succeeded ? "exit 0" : "failed");
@@ -688,7 +726,7 @@ public static class McpServer
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
-            return new FileTransferResult(0, string.Empty, Stopwatch.GetElapsedTime(started), $"The transfer did not finish within {TransferTimeout.TotalMinutes:0} minutes and was stopped. What had arrived is kept, so trying again carries on from there.");
+            return new FileTransferResult(0, string.Empty, Stopwatch.GetElapsedTime(started), TransferTookTooLong);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -815,8 +853,11 @@ public static class McpServer
         }
     }
 
+    // What was cut where it was read ends in a note of how much is missing, and that note is to stay.
+    private const int RoomForNote = 100;
+
     private static string Shorten(string output) =>
-        output.Length <= MaxOutputCharacters ? output : output[..MaxOutputCharacters] + $"\n[{output.Length - MaxOutputCharacters} more characters not shown]";
+        output.Length <= MaxOutputCharacters + RoomForNote ? output : output[..MaxOutputCharacters] + $"\n[{output.Length - MaxOutputCharacters} more characters not shown]";
 
     /// <summary>Adds the server and the jump hosts before it. Returns what is missing, or null if the path is complete.</summary>
     private static string? AddToPath(HostEntry host, HostLibrary library, Vault vault, List<ResolvedHost> path, HashSet<Guid> visiting)

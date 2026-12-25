@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Elio.Core;
@@ -71,15 +70,6 @@ public sealed class PluginHostTests : IDisposable
         }
     }
 
-    // The program that runs this assembly: the dotnet host the tests themselves were started with.
-    private static string DotnetHost()
-    {
-        if (Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host && File.Exists(host)) return host;
-
-        string root = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
-        return Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
-    }
-
     private string AddPlugin(string folderName, string scenario, string? name = null)
     {
         string folder = Path.Combine(_folder, folderName);
@@ -89,7 +79,7 @@ public sealed class PluginHostTests : IDisposable
             ["name"] = name ?? folderName,
             ["description"] = "A plugin played by the test assembly.",
             ["version"] = "1.0",
-            ["command"] = DotnetHost(),
+            ["command"] = ProgramStandIn.DotnetHost(),
             ["args"] = new[] { typeof(FakePlugin).Assembly.Location, "fake-plugin", scenario },
         });
         File.WriteAllText(Path.Combine(folder, "plugin.json"), manifest);

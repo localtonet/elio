@@ -36,6 +36,9 @@ public sealed class FilePanel : UserControl
     // Below this the path box has too little room between the buttons, as on a phone held upright, and goes on a line of its own.
     private const double ToolsWidth = 340;
 
+    // The button that follows the terminal takes room only where there is a terminal to follow.
+    private const double FollowButtonWidth = 30;
+
     private static readonly StreamGeometry FolderIcon = StreamGeometry.Parse("M1 3h5l1.5 2H15v9H1z");
     private static readonly StreamGeometry FileIcon = StreamGeometry.Parse("M3 1h7l3 3v11H3z");
 
@@ -53,6 +56,7 @@ public sealed class FilePanel : UserControl
     private readonly Button _hiddenButton;
     private readonly TypeAhead _typeAhead = new();
     private readonly Button _foldersButton;
+    private readonly Button _followButton;
     private readonly Button _compareButton;
     private FilePanel? _counterpart;
 
@@ -68,6 +72,9 @@ public sealed class FilePanel : UserControl
     private readonly Control _toolsRight;
     private bool _toolsNarrow;
 
+    // Where the terminal went, for a list that cannot be shown yet.
+    private string? _along;
+
     // Everything in the folder, and the part of it the list shows: what is left once hidden files and the search are through.
     private List<FileRow> _rows = [];
     private List<FileRow> _shown = [];
@@ -82,6 +89,7 @@ public sealed class FilePanel : UserControl
 
     // The listing that is still being waited for, if any. A job that ends meanwhile must not start a listing of its own over it.
     private CancellationTokenSource? _listingInFlight;
+    private string _headedFor = string.Empty;
     private Comparison<FileRow> _sort = (a, b) => StringComparer.CurrentCultureIgnoreCase.Compare(a.Name, b.Name);
     private string _sortKey = "name";
     private bool _sortDescending;
@@ -109,6 +117,7 @@ public sealed class FilePanel : UserControl
         _transferLabel = transferLabel;
 
         _hideHidden = AppServices.Settings.HideHiddenFiles;
+        Follows = AppServices.Settings.FilesFollowTerminal;
         _deep = new SubfolderSearch(source, OnSubfolderResults);
 
         // So that the keys of the panel have somewhere to stay when there is no row to hold the keyboard.
@@ -140,6 +149,10 @@ public sealed class FilePanel : UserControl
         refresh.Click += (_, _) => _ = RefreshAsync();
         _foldersButton = ToolButton(ElioStyle.IconPin, L.T("Folders you go to often"), "panel-folders");
         _foldersButton.Click += (_, _) => ShowFrequentFolders();
+        _followButton = ToolButton(ElioStyle.IconTerminal, L.T("Follow the terminal's folder: on / off"), "panel-follow");
+        _followButton.Click += (_, _) => ToggleFollows();
+        _followButton.IsVisible = false;
+        MarkFollowButton();
         Button newFolder = ToolButton(ElioStyle.IconFolderPlus, L.T("New folder"), "panel-new-folder");
         newFolder.Click += (_, _) => _ = NewFolderAsync();
         Button find = ToolButton(ElioStyle.IconSearch, L.T("Search this folder ({0})", PrimaryKey + "+F"), "panel-find");
@@ -160,7 +173,7 @@ public sealed class FilePanel : UserControl
         _find.Moved += MoveSelection;
 
         // The buttons either side of the path, or under it when the panel is too narrow for all three in a row.
-        _toolsLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(0, 0, 6, 0), Children = { up, refresh, _foldersButton } };
+        _toolsLeft = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(0, 0, 6, 0), Children = { up, refresh, _foldersButton, _followButton } };
         _toolsRight = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(4, 0, 0, 0), Children = { _compareButton, _hiddenButton, find, newFolder } };
         var tools = new Grid { Margin = new Thickness(8, 8, 8, 4), ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
         tools.Children.Add(_toolsLeft);
@@ -357,6 +370,23 @@ public sealed class FilePanel : UserControl
     /// <summary>The user turned hidden files on or off, which the other side is to follow.</summary>
     public event Action<bool>? HideHiddenChanged;
 
+    /// <summary>Whether a terminal on this panel's server is beside it, whose folder the list can follow.</summary>
+    public bool CanFollow
+    {
+        get => _followButton.IsVisible;
+        set
+        {
+            _followButton.IsVisible = value;
+            if (Bounds.Width > 0) FitColumns(Bounds.Width);
+        }
+    }
+
+    /// <summary>Whether the list goes where that terminal goes.</summary>
+    public bool Follows { get; private set; }
+
+    /// <summary>The user turned that on or off.</summary>
+    public event Action? FollowsChanged;
+
     private static string PrimaryKey => OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
 
     /// <summary>What the status line says.</summary>
@@ -433,7 +463,8 @@ public sealed class FilePanel : UserControl
 
     private void FitColumns(double width)
     {
-        if ((width < ToolsWidth) != _toolsNarrow) ArrangeTools(width < ToolsWidth);
+        bool narrow = width < ToolsWidth + (CanFollow ? FollowButtonWidth : 0);
+        if (narrow != _toolsNarrow) ArrangeTools(narrow);
 
         string columns = width >= FullWidth ? FullColumns : width >= CompactWidth ? CompactColumns : width >= MediumWidth ? MediumColumns : NarrowColumns;
         if (columns == _columns) return;
@@ -682,19 +713,42 @@ public sealed class FilePanel : UserControl
         _status.Text = text;
     }
 
-    /// <summary>Starts in the folder the source suggests.</summary>
-    public async Task StartAsync()
+    /// <summary>Starts in the folder that is wanted, if it can be shown, or else in the one the source suggests.</summary>
+    /// <param name="wanted">Finds out where to start while the server is being connected to. Null means nowhere in particular.</param>
+    public async Task StartAsync(Task<string?>? wanted = null)
     {
         _status.Text = L.T("Connecting...");
+        string start;
         try
         {
-            await NavigateAsync(await Source.GetStartPathAsync(CancellationToken.None));
+            start = await Source.GetStartPathAsync(CancellationToken.None);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             ShowError(ErrorText.Of(ex));
             Failed?.Invoke(ex);
+            return;
         }
+
+        string? first = wanted is null ? null : await wanted;
+        if (Follows) first ??= _along;
+        if (first is null || await NavigateAsync(first))
+        {
+            if (first is null) await NavigateAsync(start);
+            return;
+        }
+
+        // Where the terminal is may be closed to the user who logs in, as /root is after sudo in it. What is shown then
+        // is not what was asked for, so the reason stays.
+        string why = StatusText;
+        if (await NavigateAsync(start)) ShowError(why);
+    }
+
+    /// <summary>Goes where the terminal has gone. A list that is still being connected to begins there.</summary>
+    public void GoAlong(string path)
+    {
+        _along = path;
+        if (CurrentPath.Length > 0 && path != (_listingInFlight is null ? CurrentPath : _headedFor)) _ = NavigateAsync(path);
     }
 
     /// <summary>Puts a message on the status line.</summary>
@@ -713,19 +767,20 @@ public sealed class FilePanel : UserControl
         if (Source.Parent(CurrentPath) is string parent) _ = NavigateAsync(parent);
     }
 
-    /// <summary>Shows a folder. A newer request replaces one still loading.</summary>
-    public async Task NavigateAsync(string path, bool keepSelection = false, bool searchSubfolders = true)
+    /// <summary>Shows a folder. A newer request replaces one still loading. False if it could not be shown, and the status line says why.</summary>
+    public async Task<bool> NavigateAsync(string path, bool keepSelection = false, bool searchSubfolders = true)
     {
         _listing?.Cancel();
         var listing = new CancellationTokenSource();
         _listing = listing;
         _listingInFlight = listing;
+        _headedFor = path;
         HashSet<string> selected = keepSelection ? SelectedRows.Select(r => r.Path).ToHashSet() : [];
 
         try
         {
             List<FileRow> rows = await Source.ListAsync(path, listing.Token);
-            if (listing.IsCancellationRequested) return;
+            if (listing.IsCancellationRequested) return true;
 
             // A search belongs to the folder it was begun in. The same folder listed again keeps it.
             bool sameFolder = path == CurrentPath;
@@ -750,16 +805,19 @@ public sealed class FilePanel : UserControl
             }
 
             await RebuildAsync();
+            return true;
         }
         catch (OperationCanceledException) when (listing.IsCancellationRequested)
         {
             // Replaced by a newer request.
+            return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _path.Text = CurrentPath;
             ShowError($"{path}: {ErrorText.Of(ex)}");
             Failed?.Invoke(ex);
+            return false;
         }
         finally
         {
@@ -1219,6 +1277,17 @@ public sealed class FilePanel : UserControl
         AppServices.SaveSettings();
         HideHiddenChanged?.Invoke(_hideHidden);
     }
+
+    private void ToggleFollows()
+    {
+        Follows = !Follows;
+        MarkFollowButton();
+        AppServices.Settings.FilesFollowTerminal = Follows;
+        AppServices.SaveSettings();
+        FollowsChanged?.Invoke();
+    }
+
+    private void MarkFollowButton() => _followButton.Background = Follows ? ElioColors.Selection : ElioColors.Transparent;
 
     private void MarkHiddenButton() => _hiddenButton.Background = _hideHidden ? ElioColors.Selection : ElioColors.Transparent;
 

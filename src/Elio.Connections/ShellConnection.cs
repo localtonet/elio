@@ -214,6 +214,9 @@ public sealed class ShellConnection : IDisposable
     private const long MostUntoldBytes = 1024L * 1024 * 1024;
     private const long MostAnswerBytes = 64 * 1024;
     private const int MostShownLength = 300;
+
+    // The longest path Linux takes.
+    private const int MostPathLength = 4096;
     private static readonly TimeSpan ProbePatience = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan UnfedPatience = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan RemovalPatience = TimeSpan.FromSeconds(15);
@@ -226,6 +229,9 @@ public sealed class ShellConnection : IDisposable
     private static readonly SearchValues<char> Letters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
 
     private readonly SshChain _chain;
+
+    // Not so for the files of a terminal, which come over its connection. That is the terminal's to close.
+    private readonly bool _ownsChain;
     private readonly ShellSudo? _sudo;
     private readonly SemaphoreSlim _channels = new(MostAtOnce);
     private readonly SemaphoreSlim _uploads = new(MostUploadsAtOnce);
@@ -239,11 +245,18 @@ public sealed class ShellConnection : IDisposable
     private int _commands;
     private int _disposed;
 
-    private ShellConnection(SshChain chain, ShellSudo? sudo)
+    private ShellConnection(SshChain chain, ShellSudo? sudo, bool ownsChain = true)
     {
         _chain = chain;
         _sudo = sudo;
+        _ownsChain = ownsChain;
     }
+
+    /// <summary>
+    /// Files over a connection that is open already, as the user who logged in on it. Closing this ends what it still runs,
+    /// and leaves the connection to whoever opened it.
+    /// </summary>
+    internal static ShellConnection Over(SshChain chain) => new(chain, null, ownsChain: false);
 
     /// <summary>Only the tests set this, to use a form of <c>ls</c> other than the best one the server has.</summary>
     internal LsForm? OnlyForm { get; init; }
@@ -418,6 +431,46 @@ public sealed class ShellConnection : IDisposable
     /// <summary>Makes a folder. Fails if the name is taken.</summary>
     public Task CreateDirectoryAsync(string path, CancellationToken cancellation) =>
         DoAsync(ShellScripts.MakeFolder, [ShellPath.CheckedBelowRoot(path)], cancellation);
+
+    /// <summary>
+    /// Makes a new folder with the server's other temporary files that only the user worked as can look into, and gives its
+    /// path. The server clears such a folder away in its own time, as it does with whatever else is there.
+    /// </summary>
+    /// <param name="name">What to call it: letters, digits and dashes.</param>
+    public async Task<string> CreatePrivateFolderAsync(string name, CancellationToken cancellation)
+    {
+        await OpenAsync(cancellation).ConfigureAwait(false);
+        Ran ran = await RunAsync(ShellScripts.MakePrivateFolder, [name], MostAnswerBytes, cancellation).ConfigureAwait(false);
+        Check(ran);
+
+        // Where it is, is the server's word. It is taken for the folder that was asked for only if it is a whole path to one of that name.
+        int end = ran.Output.AsSpan().IndexOf((byte)0);
+        string path = (end > 0 ? LsParser.Text(ran.Output.AsSpan(0, end)) : null) ?? string.Empty;
+        if (path.Length is 0 or > MostPathLength || path.Any(char.IsControl) || RemotePath.NameOf(path) != name) throw new IOException(L.T("The server did not say where it kept the file."));
+        return ShellPath.CheckedBelowRoot(path);
+    }
+
+    /// <summary>
+    /// The folder that the terminal is in whose connection this works over, as its server sees it. Null where the server
+    /// cannot tell: it is no Linux, several terminals share the connection, or what runs there does not let it be seen.
+    /// </summary>
+    /// <param name="known">
+    /// Where the terminal is thought to be. It is given back if that is so, by the name it has here: a folder reached
+    /// through a link has another one for the server.
+    /// </param>
+    public async Task<string?> FolderOfTerminalAsync(string? known, CancellationToken cancellation)
+    {
+        await OpenAsync(cancellation).ConfigureAwait(false);
+        Ran ran = await RunAsync(ShellScripts.FolderOfTerminal, [known is null ? string.Empty : ShellPath.Checked(known)], MostAnswerBytes, cancellation).ConfigureAwait(false);
+        if (ran is { Started: true, ExitCode: ShellExit.NotKnown }) return null;
+        Check(ran);
+        if (ran.Output.Length == 0) return known;
+
+        // A folder whose name cannot be shown here is one that cannot be gone to either.
+        int end = ran.Output.AsSpan().IndexOf((byte)0);
+        string? path = end > 0 ? LsParser.Text(ran.Output.AsSpan(0, end)) : null;
+        return path is { Length: <= MostPathLength } && path[0] == '/' && !path.Any(char.IsControl) ? path : null;
+    }
 
     /// <summary>Makes an empty file. Fails if the name is taken.</summary>
     public Task CreateFileAsync(string path, CancellationToken cancellation) =>
@@ -962,7 +1015,7 @@ public sealed class ShellConnection : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
         // In this order nothing waits: with the connection gone, a command that is ended has nobody to tell about it.
-        _chain.Dispose();
+        if (_ownsChain) _chain.Dispose();
         _closed.Cancel();
     }
 

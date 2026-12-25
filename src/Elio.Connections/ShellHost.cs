@@ -1,10 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
-using System.IO.Pipes;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using Elio.Core;
@@ -117,10 +114,8 @@ internal sealed class ShellFrameReader(Stream stream)
 }
 
 /// <summary>Where the shell keeper is reached: a named pipe on Windows, a socket file in the data folder elsewhere.</summary>
-internal static partial class ShellHostEndpoint
+internal static class ShellHostEndpoint
 {
-    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-
     // The longest path a socket may have is about a hundred bytes, and it differs per system.
     private const int LongestSocketPath = 100;
 
@@ -136,178 +131,36 @@ internal static partial class ShellHostEndpoint
 
     /// <exception cref="IOException">The data folder is too deep for a socket and there is no safe place to put one instead.</exception>
     /// <exception cref="UnauthorizedAccessException">The same.</exception>
-    [UnsupportedOSPlatform("windows")]
-    public static string SocketPath()
+    private static string SocketPath()
     {
         string path = Path.Combine(Path.GetFullPath(ElioPaths.DataDirectory), "shell-host.sock");
         if (Encoding.UTF8.GetByteCount(path) <= LongestSocketPath) return path;
 
         // Too deep for a socket. The name still comes from the data folder, so the two sides agree on it.
-        return Path.Combine(PrivateDirectory(), PipeName() + ".sock");
+        return OwnerPipe.AddressFor(PipeName());
     }
 
-    // The name of the socket can be worked out by anyone, and /tmp is open to every user of the computer. One of
-    // them could put a socket of their own there first and be sent everything typed into a shell. So the socket
-    // goes into a folder nobody else can enter or change.
-    [UnsupportedOSPlatform("windows")]
-    private static string PrivateDirectory()
-    {
-        // The system makes this one for each user, and for that user alone.
-        if (Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtime && Directory.Exists(runtime)) return runtime;
-
-        string directory = "/tmp/elio-" + geteuid().ToString(CultureInfo.InvariantCulture);
-        Directory.CreateDirectory(directory, OwnerOnly);
-
-        // Something of that name may have been there already, made by someone else. A link could lead anywhere.
-        // Setting the permissions only works on a folder that is this user's own, which settles whose it is,
-        // and it is looked at again afterwards in case it was swapped in between.
-        var found = new DirectoryInfo(directory);
-        if (found.LinkTarget is not null) throw new IOException($"'{directory}' is a link.");
-        File.SetUnixFileMode(directory, OwnerOnly);
-        found.Refresh();
-        if (found.LinkTarget is not null || !found.Exists || found.UnixFileMode != OwnerOnly) throw new IOException($"'{directory}' is not private.");
-
-        return directory;
-    }
-
-    [LibraryImport("libc")]
-    private static partial uint geteuid();
+    private static string Address() => OperatingSystem.IsWindows() ? PipeName() : SocketPath();
 
     /// <returns>Null if nothing answers there.</returns>
     public static async Task<Stream?> ConnectAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            var pipe = new NamedPipeClientStream(".", PipeName(), PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            try
-            {
-                await pipe.ConnectAsync((int)timeout.TotalMilliseconds, cancellationToken).ConfigureAwait(false);
-                return pipe;
-            }
-            catch (Exception ex) when (ex is TimeoutException or IOException or UnauthorizedAccessException)
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-                return null;
-            }
-            catch
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-                throw;
-            }
-        }
-
-        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(timeout);
+        string address;
         try
         {
-            await socket.ConnectAsync(new UnixDomainSocketEndPoint(SocketPath()), limit.Token).ConfigureAwait(false);
-            return new NetworkStream(socket, ownsSocket: true);
+            address = Address();
         }
-        catch (Exception ex) when (ex is SocketException or IOException or UnauthorizedAccessException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // No safe place for the socket counts as no keeper: better none than one that might be someone else's.
-            socket.Dispose();
             return null;
         }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-    }
-}
 
-/// <summary>The keeper's side of the endpoint. Only the user it runs as can connect.</summary>
-internal sealed partial class ShellHostListener : IDisposable
-{
-    private const int PipeBuffer = 64 * 1024;
-
-    private readonly string? _pipeName;
-    private readonly Socket? _socket;
-    private readonly string? _socketPath;
-    private NamedPipeServerStream? _waiting;
-
-    public ShellHostListener()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            _pipeName = ShellHostEndpoint.PipeName();
-            _waiting = CreatePipe();
-            return;
-        }
-
-        // The lock is ours by now, so a file found here was left by a keeper that is gone.
-        _socketPath = ShellHostEndpoint.SocketPath();
-        File.Delete(_socketPath);
-        _socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-
-        // The file must never exist with wider permissions, not even for a moment, so they are narrowed
-        // before it is made rather than after.
-        uint before = umask(0x7F);
-        try
-        {
-            _socket.Bind(new UnixDomainSocketEndPoint(_socketPath));
-        }
-        finally
-        {
-            umask(before);
-        }
-
-        File.SetUnixFileMode(_socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        _socket.Listen(16);
+        return await OwnerPipe.ConnectAsync(address, timeout, cancellationToken).ConfigureAwait(false);
     }
 
-    private NamedPipeServerStream CreatePipe() =>
-        new(_pipeName!, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, PipeBuffer, PipeBuffer);
-
-    public async Task<Stream> AcceptAsync(CancellationToken cancellationToken)
-    {
-        if (_socket is not null) return new NetworkStream(await _socket.AcceptAsync(cancellationToken).ConfigureAwait(false), ownsSocket: true);
-
-        NamedPipeServerStream pipe = _waiting ?? CreatePipe();
-        _waiting = null;
-        try
-        {
-            await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            await pipe.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-
-        // The next one is made before this one is served, so a window that connects right now finds a pipe.
-        try
-        {
-            _waiting = CreatePipe();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Tried again on the next round.
-        }
-
-        return pipe;
-    }
-
-    public void Dispose()
-    {
-        _waiting?.Dispose();
-        _socket?.Dispose();
-        if (_socketPath is null) return;
-
-        try
-        {
-            File.Delete(_socketPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The next keeper removes it.
-        }
-    }
-
-    [LibraryImport("libc")]
-    private static partial uint umask(uint mask);
+    /// <summary>The keeper's side of the endpoint. The lock has to be held by then, which is what makes the socket file this keeper's to replace.</summary>
+    public static OwnerPipeListener Listen() => new(Address());
 }
 
 /// <summary>
@@ -362,7 +215,7 @@ public sealed class ShellHost
     private async Task<int> RunAsync()
     {
         FileStream held;
-        ShellHostListener listener;
+        OwnerPipeListener listener;
         try
         {
             Directory.CreateDirectory(ElioPaths.DataDirectory);
@@ -377,7 +230,7 @@ public sealed class ShellHost
         {
             try
             {
-                listener = new ShellHostListener();
+                listener = ShellHostEndpoint.Listen();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SocketException)
             {
@@ -424,7 +277,7 @@ public sealed class ShellHost
         }
     }
 
-    private async Task AcceptAsync(ShellHostListener listener, CancellationToken cancellationToken)
+    private async Task AcceptAsync(OwnerPipeListener listener, CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {

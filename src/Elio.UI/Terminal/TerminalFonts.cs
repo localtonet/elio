@@ -162,6 +162,9 @@ internal sealed class TerminalFonts
         return font;
     }
 
+    /// <summary>The regular font at a part of its size, for what stands beside the text. Whoever asks for it disposes it.</summary>
+    public SKFont Smaller(float part) => Configure(new SKFont(_styles[0].Typeface, _size * part));
+
     public SKFont Style(bool bold, bool italic) => _styles[(bold ? 1 : 0) + (italic ? 2 : 0)];
 
     public (SKFont Font, ushort Glyph) Resolve(uint codepoint, bool bold, bool italic)

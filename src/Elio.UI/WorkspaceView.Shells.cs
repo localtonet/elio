@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Elio.Connections;
 using Elio.Core;
 using Elio.Terminal;
@@ -31,7 +30,7 @@ public sealed partial class WorkspaceView
                         {
                             HostedShellTransport found = await HostedShellTransport.AttachAsync(saved, columns, rows, cancellation);
                             pane.Hosted = found;
-                            return new ReplayedShell(found);
+                            return found;
                         }
                         catch (ShellGoneException)
                         {
@@ -96,66 +95,5 @@ public sealed partial class WorkspaceView
                 // Nothing is running in the background, so nothing was forgotten.
             }
         });
-    }
-
-    /// <summary>
-    /// Gives a terminal the screen a kept shell had, with the questions taken out. Programs ask the terminal things, such
-    /// as where the cursor is, and the answers are typed back: replaying an old question would type an answer into
-    /// whatever the shell is running now.
-    /// </summary>
-    private sealed partial class ReplayedShell(HostedShellTransport inner) : ITerminalTransport
-    {
-        private byte[]? _replay;
-        private int _served;
-        private bool _replayed;
-
-        public bool ConnectionLost => inner.ConnectionLost;
-
-        public string? Description => inner.Description;
-
-        // Cursor position, device attributes, mode and colour queries, window size reports, terminal name and settings.
-        [GeneratedRegex(@"\x1b\[[?>=]?[0-9;]*[cn]|\x1b\[\?[0-9;]*\$p|\x1b\[[?>]?[0-9;]*u|\x1b\[1[4-9]t|\x1b\[>[0-9;]*q|\x1bZ|\x1b\][0-9;]*;\?(\x07|\x1b\\)|\x1bP[$+]q[^\x1b]*\x1b\\")]
-        private static partial Regex Questions();
-
-        public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
-        {
-            if (!_replayed)
-            {
-                byte[] raw = new byte[inner.ReplayLength];
-                int filled = 0;
-                while (filled < raw.Length)
-                {
-                    int read = await inner.ReadAsync(raw.AsMemory(filled), cancellationToken).ConfigureAwait(false);
-                    if (read == 0) break;
-                    filled += read;
-                }
-
-                // Latin-1 keeps every byte as one character, so the text can be searched and turned back unchanged.
-                string text = System.Text.Encoding.Latin1.GetString(raw, 0, filled);
-                _replay = System.Text.Encoding.Latin1.GetBytes(Questions().Replace(text, string.Empty));
-                _replayed = true;
-            }
-
-            if (_replay is not null)
-            {
-                int count = Math.Min(buffer.Length, _replay.Length - _served);
-                if (count > 0)
-                {
-                    _replay.AsMemory(_served, count).CopyTo(buffer);
-                    _served += count;
-                    return count;
-                }
-
-                _replay = null;
-            }
-
-            return await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-        }
-
-        public ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken) => inner.WriteAsync(data, cancellationToken);
-
-        public ValueTask ResizeAsync(int columns, int rows, CancellationToken cancellationToken) => inner.ResizeAsync(columns, rows, cancellationToken);
-
-        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

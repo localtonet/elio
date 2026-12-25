@@ -14,9 +14,14 @@ internal static partial class Program
     public static void Main(string[] args)
     {
         // No window in this mode: an AI tool started Elio to talk to it over its input and output.
-        if (args.Contains("--mcp"))
+        if (args.Contains(McpServer.Argument))
         {
-            Environment.ExitCode = McpServer.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput()).GetAwaiter().GetResult();
+            (Stream input, Stream output) = (Console.OpenStandardInput(), Console.OpenStandardOutput());
+
+            // A tool that runs in Elio's own window is answered there. This copy decides nothing and only passes on what is said.
+            int window = Array.IndexOf(args, McpServer.WindowArgument);
+            Task<int> run = window < 0 ? McpServer.RunAsync(input, output) : McpServer.PassOnAsync(args.ElementAtOrDefault(window + 1) ?? string.Empty, input, output);
+            Environment.ExitCode = run.GetAwaiter().GetResult();
             return;
         }
 

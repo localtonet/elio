@@ -246,7 +246,9 @@ public static class AiRuns
         Cleared?.Invoke();
     }
 
-    private static void Read(bool announce)
+    /// <summary>Takes in what was added to the file since the last time.</summary>
+    /// <param name="announce">Whether to say what it was.</param>
+    internal static void Read(bool announce)
     {
         var news = new List<(AiRun Run, bool Ended)>();
         lock (Gate)
