@@ -6,8 +6,7 @@ namespace Elio.Tests;
 
 /// <summary>
 /// What Elio gives the user to copy into an AI tool. The forms were tried on the tools themselves (Claude Code 2.1, Codex
-/// 0.178, Gemini CLI 0.74, Grok 1.0); these tests keep them as they were then. Only those for Antigravity CLI have not been
-/// tried: they are what Google's page on MCP servers said in December 2026, https://antigravity.google/docs/mcp.
+/// 0.178, Antigravity CLI 1.6, Gemini CLI 0.74, Grok 1.0); these tests keep them as they were then.
 /// </summary>
 public sealed class McpSetupTests : TempDataDirectoryTest
 {
