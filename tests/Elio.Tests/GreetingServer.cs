@@ -56,13 +56,30 @@ internal sealed class GreetingServer : IDisposable
     }
 
     /// <summary>Sends a line to everyone who is connected, in the character set the entry names if it names one.</summary>
-    public void Say(string line)
+    /// <param name="end">What comes after it. With nothing the cursor stays there, as at a prompt.</param>
+    public void Say(string line, string end = "\r\n")
     {
-        byte[] bytes = (Charsets.Find(Entry.Charset) ?? System.Text.Encoding.UTF8).GetBytes(line + "\r\n");
+        byte[] bytes = (Charsets.Find(Entry.Charset) ?? System.Text.Encoding.UTF8).GetBytes(line + end);
         lock (_connections)
         {
             foreach (TcpClient connection in _connections) connection.GetStream().Write(bytes);
         }
+    }
+
+    /// <summary>What has arrived since this was asked the last time.</summary>
+    public string Heard()
+    {
+        var heard = new System.Text.StringBuilder();
+        lock (_connections)
+        {
+            foreach (TcpClient connection in _connections)
+            {
+                byte[] bytes = new byte[connection.Available];
+                if (bytes.Length > 0) heard.Append(System.Text.Encoding.UTF8.GetString(bytes, 0, connection.GetStream().Read(bytes)));
+            }
+        }
+
+        return heard.ToString();
     }
 
     /// <summary>Ends every connection the way a broken network does, without the goodbye a server says.</summary>

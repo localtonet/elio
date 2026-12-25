@@ -1251,7 +1251,17 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     /// <summary>Empties the current pane's screen and history.</summary>
-    public void ClearActive() => _current?.ActiveTerminal?.View.Session?.Clear();
+    public void ClearActive()
+    {
+        if (_current?.ActiveTerminal is TerminalPane pane) Clear(pane);
+    }
+
+    private static void Clear(TerminalPane pane)
+    {
+        // A device on a serial port may take any byte for a part of the command, so it is sent none that was not typed.
+        if (pane.Host.Kind == HostKind.Serial) pane.View.Session?.Clear(null);
+        else pane.View.Clear();
+    }
 
     /// <summary>Closes every tab but this one.</summary>
     public async Task CloseOtherTabsAsync(WorkspaceTab keep)
@@ -2256,6 +2266,7 @@ public sealed partial class WorkspaceView : UserControl
         };
         if (AppServices.MobileLayout) menu.Insert(0, MenuItemFor(L.T("Select text"), pane.View.SelectWithNextTouch));
         menu.Add(MenuItemFor(L.T("Find in output"), pane.ShowFind));
+        menu.Add(MenuItemFor(L.T("Clear screen and history"), () => Clear(pane)));
         if (AiTools.CanRun) menu.Add(MenuItemFor(L.T("Ask the AI tool about this"), () => pane.Owner.AskAiToolAbout(pane)));
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Open files beside"), () => _ = pane.Owner.OpenFilesBesideAsync()));
         if (host.Kind == HostKind.Serial) menu.Add(MenuItemFor(L.T("Send hex"), () => _ = pane.Owner.SendHexAsync(pane)));

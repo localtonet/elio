@@ -23,6 +23,12 @@ public interface ITerminalTransport : IAsyncDisposable
     /// </summary>
     bool Repeats => false;
 
+    /// <summary>
+    /// Whether something between the program and this terminal keeps a screen of its own and writes to places on it, as the
+    /// console does that Windows gives to a program. What is on this screen then has to stay in the rows it is in.
+    /// </summary>
+    bool KeepsScreen => false;
+
     /// <summary>Waits for output and copies it into <paramref name="buffer"/>. Returns 0 once the session is over.</summary>
     ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken);
 

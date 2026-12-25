@@ -1310,6 +1310,17 @@ public sealed class TerminalView : Control
         return true;
     }
 
+    /// <summary>Empties the screen and the history. What is being typed at the prompt stays.</summary>
+    public void Clear()
+    {
+        if (_session is not TerminalSession session) return;
+
+        // cmd.exe has no key for it: it takes Ctrl+L for a character of the command, and shows it. It has a command instead,
+        // which is typed in place of the line, and the line again after it. Where that is not known for sure, it is left alone.
+        if (session.AlternateScreen || CmdPrompt.LineAfter(session.LineBeforeCursor() ?? string.Empty) is not string line) session.Clear();
+        else session.Clear(line == _typed.Text ? new string('\x7f', line.Length) + "cls\r" + line : null);
+    }
+
     /// <summary>
     /// Pastes what is on the clipboard: text, files or a picture. The keyboard shortcut and the menu both end up here,
     /// exactly once.

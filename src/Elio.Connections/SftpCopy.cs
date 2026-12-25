@@ -295,7 +295,7 @@ internal static class SftpCopy
     /// Which one is not known, and the web server that a file is for could be shut out by it. So none are asked for there
     /// while a file is on its way.
     /// </summary>
-    private static bool RunsWindows(SftpClient client) => client.ConnectionInfo.ServerVersion?.Contains("for_Windows", StringComparison.OrdinalIgnoreCase) == true;
+    private static bool RunsWindows(SftpClient client) => SshTransport.RunsWindows(client);
 
     private static async Task<SftpFileAttributes?> AttributesOfAsync(SftpClient client, string path, CancellationToken cancellation)
     {

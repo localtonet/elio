@@ -1015,15 +1015,48 @@ public sealed partial class TerminalSession : IAsyncDisposable
         return cells;
     }
 
-    /// <summary>Empties the screen and the history, then asks the shell to draw its prompt again.</summary>
+    /// <summary>
+    /// Empties the screen and the history. A shell at its prompt is then asked to draw it again, with what Ctrl+L sends.
+    /// </summary>
+    /// <remarks>
+    /// A program that is running is sent nothing. It would leave the key unread, and the shell would come upon it when the
+    /// program has ended and clear the screen once more, with the last things the program said.
+    /// </remarks>
     public void Clear()
+    {
+        // Few shells say where their prompt is. For the others, a program that prints lines is told by the empty row it goes
+        // on in. Most full-screen programs take the key as a wish to see everything drawn anew, and tmux hands it on to the
+        // shell inside.
+        bool heeded = AlternateScreen || (PromptMarksSeen ? CursorAtPrompt : !string.IsNullOrWhiteSpace(LineBeforeCursor()));
+        Clear(heeded ? "\f" : null);
+    }
+
+    /// <summary>Empties the screen and the history, with something else to make the shell draw its prompt.</summary>
+    /// <param name="redraw">
+    /// What is sent for that. With null nothing is, and the row the cursor is on is kept: it has the prompt on it, or something
+    /// a program is not done with.
+    /// </param>
+    public void Clear(string? redraw)
     {
         if (ZmodemActive) return;
 
-        // Home, erase the screen, erase the history. The form feed is what Ctrl+L sends.
-        Feed("\u001b[H\u001b[2J\u001b[3J"u8);
-        _outgoing.Writer.TryWrite([0x0C]);
+        // A full-screen program keeps no history here, and would not know that it has to draw what it did not change itself.
+        if (!AlternateScreen)
+        {
+            // Home, erase the screen, erase the history.
+            if (redraw is not null) Feed("\u001b[H\u001b[2J\u001b[3J"u8);
+            else if (CursorCell() is (int column, int row)) Feed(Encoding.ASCII.GetBytes(OnlyRow(column, row)));
+        }
+
+        if (redraw is not null) SendText(redraw);
     }
+
+    // Moves the cursor's row to the top, with those below it, and erases the history, which is where the rows above it went.
+    // Where the row cannot be moved, those above it are erased up to the last cell of the one before.
+    private string OnlyRow(int column, int row) =>
+        row == 0 ? "\u001b[3J"
+        : _transport.KeepsScreen ? $"\u001b[{row};{_columns}H\u001b[1J\u001b[{row + 1};{column + 1}H\u001b[3J"
+        : $"\u001b[{row}S\u001b[{row}A\u001b[3J";
 
     /// <summary>Where the screen is in the history, for drawing a scrollbar. Meant to be read once per frame.</summary>
     public unsafe ScrollPosition ScrollPosition

@@ -130,6 +130,19 @@ public sealed class TerminalLineTests : IAsyncDisposable
     }
 
     [EngineFact]
+    public void WhereOnlyTheRowsAboveThePromptAreCleared_TheyAreOfNow()
+    {
+        Open(20, 4);
+        for (int i = 1; i <= 10; i++) Say($"line {i}\r\n");
+        Say("$ ");
+        Wait(1);
+
+        Say("\u001b[3;20H\u001b[1J\u001b[4;3H\u001b[3J");
+        Assert.Equal(["", "", "", "$"], Look().Select(r => r.Text));
+        Assert.Equal("1@1|2@1|3@1|4@1", Beside(4));
+    }
+
+    [EngineFact]
     public void AFullScreenProgram_HasNoLines_AndLeavesTheOthersAsTheyWere()
     {
         Open(20, 4);
