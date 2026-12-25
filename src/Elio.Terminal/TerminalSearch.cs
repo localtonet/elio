@@ -512,6 +512,24 @@ public sealed partial class TerminalSession
         }
     }
 
+    /// <summary>The same for the whole line the cursor is in, which begins further up where the terminal has wrapped it.</summary>
+    public unsafe string? LineBeforeCursor()
+    {
+        lock (_terminalGate)
+        {
+            if (TextBeforeCursor() is not string text) return null;
+
+            Ghostty.GridRef above = default;
+            for (long row = Value(Ghostty.TerminalDataCursorY) - 1; row >= 0 && RowAt(Ghostty.PointTagActive, row, &above) && Wraps(&above); row--)
+            {
+                SearchText before = ReadText(Ghostty.PointTagActive, row, row, wholeLines: false, trim: false);
+                if (before.Lines > 0) text = before.Line(0).ToString() + text;
+            }
+
+            return text;
+        }
+    }
+
     /// <summary>
     /// Whether the cursor's row goes on after the cursor. At a prompt that is the shell offering a completion of its own,
     /// as PowerShell and fish do, drawn where a suggestion from here would go.

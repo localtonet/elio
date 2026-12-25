@@ -223,6 +223,27 @@ public static class ReportedDirectory
 }
 
 /// <summary>
+/// Knows the prompt of cmd.exe when it sees it, which is all there is to know it by when it runs on a server or was started
+/// from another shell: the folder it is in and a ">".
+/// </summary>
+public static class CmdPrompt
+{
+    /// <summary>What has been typed after the prompt, or null if the line does not begin with one.</summary>
+    /// <param name="text">The line up to the cursor.</param>
+    public static string? LineAfter(string text)
+    {
+        int end = text.IndexOf('>');
+        int disk = end < 0 ? -1 : text.LastIndexOf(":\\", end, StringComparison.Ordinal) - 1;
+        if (disk < 0 || !char.IsAsciiLetter(text[disk])) return null;
+
+        // There may be something in front, such as the name of a server. PowerShell has "PS" there, and a space at the end.
+        string before = text[..disk], line = text[(end + 1)..];
+        bool cmd = (before.Length == 0 || before[^1] is ' ' or ')') && !before.EndsWith("PS ", StringComparison.Ordinal) && !line.StartsWith(' ');
+        return cmd ? line : null;
+    }
+}
+
+/// <summary>
 /// What to enter in a shell so that it marks its prompts and commands with OSC 133. That is what moving
 /// from prompt to prompt, knowing when a command finished and copying its output all go by. With each prompt it
 /// also says which folder it is in, with OSC 7, which is what a list of files can follow.

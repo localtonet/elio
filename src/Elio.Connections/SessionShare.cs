@@ -876,6 +876,9 @@ public sealed class SharedTransport : ITerminalTransport
     /// <inheritdoc />
     public bool Repeats => _inner.Repeats;
 
+    /// <inheritdoc />
+    public bool KeepsScreen => _inner.KeepsScreen;
+
     public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
     {
         while (true)
@@ -1103,6 +1106,9 @@ public sealed class SharedSessionTransport : ITerminalTransport
 
     /// <summary>True while the screen as the host had it is read, which is what a viewer is sent first.</summary>
     public bool Repeats { get; private set; }
+
+    /// <summary>The screen of the terminal being watched, whatever that is connected to.</summary>
+    public bool KeepsScreen => true;
 
     /// <param name="link">A link as <see cref="SessionShare.FormatLink"/> makes them.</param>
     /// <param name="password">The password the person sharing gave. Spaces, dashes and case do not matter.</param>

@@ -56,6 +56,9 @@ public sealed class LocalShellTransport : ITerminalTransport
     /// <inheritdoc />
     public string Description { get; }
 
+    /// <inheritdoc />
+    public bool KeepsScreen => OperatingSystem.IsWindows();
+
     /// <summary>The operating system's number for the shell, for finding what it is running.</summary>
     public int ProcessId => _pty.ProcessId;
 

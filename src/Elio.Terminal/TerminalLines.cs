@@ -83,7 +83,7 @@ public sealed partial class TerminalSession
         // Some programs, and most devices on a serial port, send the line break first and the text after it. What they
         // wrote before is not of now because of that.
         if (_uncounted == 0) (_leftLine, _erased) = (data.TrimStart((byte)'\r').StartsWith((byte)'\n'), false);
-        _erased = _erased || (data.Contains((byte)'\e') && (data.IndexOf("\e[2J"u8) >= 0 || data.IndexOf("\e[H\e[J"u8) >= 0 || data.IndexOf("\ec"u8) >= 0));
+        _erased = _erased || (data.Contains((byte)'\e') && (data.IndexOf("\e[2J"u8) >= 0 || data.IndexOf("\e[1J"u8) >= 0 || data.IndexOf("\e[H\e[J"u8) >= 0 || data.IndexOf("\ec"u8) >= 0));
     }
 
     /// <summary>Takes note of the rows that output added. Called with the terminal held, after every write.</summary>

@@ -90,6 +90,20 @@ public sealed class TerminalReadingTests : IAsyncLifetime
     }
 
     [EngineFact]
+    public async Task TheLineBeforeTheCursor_BeginsWhereItWasWrapped()
+    {
+        await SayAsync("$ first\r\n$ a command longer than the twenty columns there are, much");
+        Assert.Equal("$ a command longer than the twenty columns there are, much", _terminal.LineBeforeCursor());
+        Assert.Equal("ns there are, much", _terminal.TextBeforeCursor());
+
+        // What is after the cursor is not of it.
+        await SayAsync("\u001b[4D");
+        Assert.Equal("$ a command longer than the twenty columns there are, ", _terminal.LineBeforeCursor());
+        await SayAsync("\r\n");
+        Assert.Empty(_terminal.LineBeforeCursor()!);
+    }
+
+    [EngineFact]
     public async Task WhetherPastedTextIsToldApart_FollowsTheProgram()
     {
         Assert.False(_terminal.TellsPasteApart);

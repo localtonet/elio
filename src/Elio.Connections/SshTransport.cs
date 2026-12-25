@@ -434,6 +434,12 @@ public sealed class SshTransport : ITerminalTransport
     /// <inheritdoc />
     public bool ConnectionLost => _lost || !_chain.Last.IsConnected;
 
+    /// <summary>OpenSSH for Windows gives its shells the same console as a local one has, and what that writes is what arrives here.</summary>
+    public bool KeepsScreen => RunsWindows(_chain.Last);
+
+    /// <summary>Whether the server says that it is OpenSSH for Windows.</summary>
+    internal static bool RunsWindows(BaseClient client) => client.ConnectionInfo.ServerVersion?.Contains("for_Windows", StringComparison.OrdinalIgnoreCase) == true;
+
     private void OnConnectionError(object? sender, ExceptionEventArgs e)
     {
         _lost = true;

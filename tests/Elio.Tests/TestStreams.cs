@@ -69,6 +69,8 @@ internal sealed class ScriptedTransport : ITerminalTransport
 
     public bool Repeats { get; private set; }
 
+    public bool KeepsScreen { get; init; }
+
     /// <summary>Output the terminal will read next.</summary>
     public void Say(byte[] data) => _incoming.Writer.TryWrite((data, false));
 
