@@ -119,6 +119,89 @@ public sealed class VaultPasswordTests : TempDataDirectoryTest, IDisposable
     }
 
     [Fact]
+    public void Password_ThatOpensElsewhere_OpensTheVaultOnAnotherComputer_WhichKeepsItToo()
+    {
+        Guid id = Guid.NewGuid(), added = Guid.NewGuid();
+        var home = new Vault();
+        home.Set(id, "server-password");
+        home.SetPassword(Password, elsewhere: true);
+        Assert.True(home.OpensElsewhere);
+
+        using (new TestVaultKeys(new TestKeyProtector(2)))
+        {
+            var there = new Vault();
+            Assert.True(there.PasswordEnabled);
+            Assert.True(there.IsLocked);
+            Assert.False(there.UnlockWithPassword("correct horse batterx"));
+            Assert.True(there.UnlockWithPassword(Password));
+            Assert.Equal("server-password", there.Get(id));
+            there.Set(added, "added there");
+        }
+
+        var back = new Vault();
+        Assert.True(back.UnlockWithPassword(Password));
+        Assert.Equal(("server-password", "added there"), (back.Get(id), back.Get(added)));
+        Assert.Empty(SetAside);
+    }
+
+    [Fact]
+    public void Password_WithoutThat_OpensNothingOnAnotherComputer()
+    {
+        var home = new Vault();
+        home.SetPassword(Password);
+        Assert.False(home.OpensElsewhere);
+        Assert.False(VaultPassword.IsPasswordBlob(File.ReadAllBytes(KeyFile)));
+
+        using (new TestVaultKeys(new TestKeyProtector(2))) Assert.False(new Vault().PasswordEnabled);
+    }
+
+    [Fact]
+    public void Password_WhereItOpens_StaysAsItIsUntilToldOtherwise()
+    {
+        var vault = new Vault();
+        vault.SetPassword(Password, elsewhere: true);
+        vault.SetPassword("another password");
+        Assert.True(vault.OpensElsewhere);
+        Assert.True(vault.IsPassword("another password"));
+
+        vault.SetPassword(Password, elsewhere: false);
+        Assert.False(vault.OpensElsewhere);
+        Assert.True(new Vault().UnlockWithPassword(Password));
+    }
+
+    [Fact]
+    public void Password_ThatOpensElsewhere_TakenAway_LeavesTheVaultToThisComputer()
+    {
+        Guid id = Guid.NewGuid();
+        var vault = new Vault();
+        vault.Set(id, "server-password");
+        vault.SetPassword(Password, elsewhere: true);
+        vault.RemovePassword();
+
+        Assert.False(vault.OpensElsewhere);
+        Assert.Equal("server-password", new Vault().Get(id));
+        Assert.False(File.Exists(KeyFile + ".bak"));
+        using (new TestVaultKeys(new TestKeyProtector(2))) Assert.Null(new Vault().Get(id));
+    }
+
+    [Fact]
+    public void Password_OfAKeychainsVault_OpensItEverywhere()
+    {
+        UseKeychain();
+        var vault = new Vault();
+        Assert.False(vault.OpensElsewhere);
+        vault.SetPassword(Password);
+        Assert.True(vault.OpensElsewhere);
+
+        // The same folder on a computer that keeps keys in files.
+        SystemKeyStore.Override = null;
+        VaultKeys.Platform = new TestKeyProtector(2);
+        var there = new Vault();
+        Assert.True(there.PasswordEnabled);
+        Assert.True(there.UnlockWithPassword(Password));
+    }
+
+    [Fact]
     public void Password_SetInARunningApp_LeavesTheVaultOpenForThatRun()
     {
         Guid id = Guid.NewGuid();
