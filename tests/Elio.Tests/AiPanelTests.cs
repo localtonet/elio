@@ -99,13 +99,17 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         return tools.Starts[^1];
     }
 
-    /// <summary>Has the tool show something and waits until it is on its screen.</summary>
+    /// <summary>Has the tool show something and waits until it is on its screen, and the window has heard what else was in it.</summary>
     private static void Show(WindowDriver window, Started tool, string text)
     {
+        // The end comes on its own: a terminal tells of a call or a copy only once what came with it is on the screen, and
+        // reads on after that.
         string end = "shown-" + Guid.NewGuid().ToString("N")[..6];
-        tool.Terminal.Say(text + "\r\n" + end);
+        tool.Terminal.Say(text);
+        tool.Terminal.Say("\r\n" + end);
         TerminalSession session = window.View.Workspace.Ai!.Tool!.Terminal.Session!;
         window.Until(() => session.LastLines(50, 10_000).Contains(end, StringComparison.Ordinal), "what the tool shows");
+        window.Settle();
     }
 
     // It has places in it where a line may end, which nobody sees.
@@ -612,7 +616,6 @@ public sealed class AiPanelTests : TempDataDirectoryTest
 
         window.Click(window.Find<Button>("ai-close"));
         Show(window, started, Copy("unseen"));
-        window.Settle();
         Assert.Equal("the tool's", OnIt());
     });
 
