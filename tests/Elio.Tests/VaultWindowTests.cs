@@ -119,7 +119,7 @@ public sealed class VaultWindowTests : IDisposable
     /// <summary>
     /// The tabs of last time come back once the vault is open. Closed before that, Elio saved that it had none.
     /// </summary>
-    [Fact]
+    [EngineFact]
     public void ClosedAtTheQuestionForThePassword_ElioKeepsTheTabsOfLastTime() => _app.Run(window =>
     {
         List<TabLayout> Tabs() => WindowDriver.Saved<SessionLayout>("LayoutStore").Tabs;
