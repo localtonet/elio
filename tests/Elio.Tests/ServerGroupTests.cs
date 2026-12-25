@@ -20,14 +20,14 @@ public sealed class ServerGroupTests(WindowFixture app)
     private static HostEntry Server(string name, HostGroup? group = null) =>
         new() { Name = name, Kind = HostKind.Ssh, Address = "server-list.example.invalid", User = "nobody", GroupId = group?.Id };
 
-    // Runs a test with these in the list, and takes them away again, with whatever the test added.
+    // Runs a test with only these in the list, and puts back what was there. The app keeps the servers it finds when a
+    // test first asks for them, so those of another test can be among them.
     private void With(HostGroup[] groups, HostEntry[] servers, Action<WindowDriver> test) => app.Run(window =>
     {
         HostLibrary library = AppServices.Library;
-        HashSet<Guid> before = [.. library.Hosts.Select(h => h.Id), .. library.Groups.Select(g => g.Id)];
-        library.Groups.AddRange(groups);
-        library.Hosts.AddRange(servers);
-        AppServices.SaveLibrary();
+        HostGroup[] groupsBefore = [.. library.Groups];
+        HostEntry[] serversBefore = [.. library.Hosts];
+        Show(groups, servers);
         window.Settle();
         try
         {
@@ -35,8 +35,15 @@ public sealed class ServerGroupTests(WindowFixture app)
         }
         finally
         {
-            library.Hosts.RemoveAll(h => !before.Contains(h.Id));
-            library.Groups.RemoveAll(g => !before.Contains(g.Id));
+            Show(groupsBefore, serversBefore);
+        }
+
+        void Show(HostGroup[] itsGroups, HostEntry[] itsServers)
+        {
+            library.Groups.Clear();
+            library.Groups.AddRange(itsGroups);
+            library.Hosts.Clear();
+            library.Hosts.AddRange(itsServers);
             AppServices.SaveLibrary();
         }
     });
