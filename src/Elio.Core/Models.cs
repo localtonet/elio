@@ -920,7 +920,24 @@ public sealed class TabLayout : CarriesUnknown
     public bool Pinned { get; set; }
 }
 
-/// <summary>The tabs that were open, so they can come back after a restart.</summary>
+/// <summary>Where a window stood, and how large it was.</summary>
+public sealed class WindowPlace
+{
+    /// <summary>Its top left corner, in the pixels of all the screens together.</summary>
+    public int X { get; set; }
+
+    public int Y { get; set; }
+
+    /// <summary>Its size, in units that a screen with a scale of its own makes larger.</summary>
+    public double Width { get; set; }
+
+    public double Height { get; set; }
+
+    /// <summary>It filled the screen. The rest is where it goes back to from there.</summary>
+    public bool Maximized { get; set; }
+}
+
+/// <summary>The tabs that were open and where the window stood, so they can come back after a restart.</summary>
 public sealed class SessionLayout : IVersionedFile
 {
     public const int CurrentVersion = 1;
@@ -929,6 +946,9 @@ public sealed class SessionLayout : IVersionedFile
     int IVersionedFile.SupportedVersion => CurrentVersion;
     public List<TabLayout> Tabs { get; set; } = [];
     public int ActiveTab { get; set; }
+
+    /// <summary>The window that was worked in last. Null on a phone, and in files from before this was kept.</summary>
+    public WindowPlace? Window { get; set; }
 }
 
 /// <summary>A layout the user saved under a name, to open again whenever they like.</summary>

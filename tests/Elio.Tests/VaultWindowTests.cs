@@ -116,6 +116,46 @@ public sealed class VaultWindowTests : IDisposable
         Assert.Equal("the server's own password", vault.Get(_server));
     });
 
+    /// <summary>
+    /// The tabs of last time come back once the vault is open. Closed before that, Elio saved that it had none.
+    /// </summary>
+    [Fact]
+    public void ClosedAtTheQuestionForThePassword_ElioKeepsTheTabsOfLastTime() => _app.Run(window =>
+    {
+        List<TabLayout> Tabs() => WindowDriver.Saved<SessionLayout>("LayoutStore").Tabs;
+
+        using var server = new GreetingServer();
+        _ = window.View.Workspace.OpenAsync(server.Entry);
+        window.Until(() => window.View.Workspace.LiveConnections == 1, "the connection");
+        SetPassword(window, First);
+        AppServices.SaveLayout();
+        Assert.Equal(server.Entry.Id, Assert.Single(Tabs()).Root.HostId);
+        window.Window.CloseWithoutAsking();
+        window.Settle();
+
+        // The next start, which is given up.
+        WindowDriver.ShutTheVault();
+        var next = new MainWindow();
+        next.Show();
+        var again = new WindowDriver(next);
+        _ = next.View.OpenVaultThenRestoreAsync();
+        again.Settle();
+        Assert.Contains(L.T("Unlock the vault"), WindowDriver.Texts(again.Dialogs));
+        Assert.True(again.CloseFromOutside());
+        Assert.Equal(server.Entry.Id, Assert.Single(Tabs()).Root.HostId);
+
+        // Once the question is answered, what is open counts again.
+        var last = new MainWindow();
+        last.Show();
+        var driver = new WindowDriver(last);
+        Task start = last.View.OpenVaultThenRestoreAsync();
+        driver.Settle();
+        Answer(driver, First);
+        driver.Until(() => start.IsCompleted, "the vault to open");
+        AppServices.SaveLayout();
+        Assert.Empty(Tabs());
+    });
+
     [Fact]
     public void AtTheStart_ThePasswordIsAskedForUntilItIsRight() => _app.Run(window =>
     {
