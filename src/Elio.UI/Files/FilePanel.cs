@@ -528,8 +528,7 @@ public sealed class FilePanel : UserControl
     {
         foreach (char c in name)
         {
-            // Hebrew, Arabic and the scripts between them, and the forms of their letters that have a place of their own.
-            if (c is (>= '\u0590' and <= '\u08FF') or (>= '\uFB1D' and <= '\uFDFF') or (>= '\uFE70' and <= '\uFEFC')) return true;
+            if (L.IsRightToLeft(c)) return true;
             if (char.IsLetter(c)) return false;
         }
 

@@ -66,6 +66,9 @@ public sealed class FollowTerminalTests(WindowFixture app)
 
         Follow(window, panel, true);
         UntilAt(window, panel, folder);
+
+        // They come a moment after the name of their folder, since they are put in order away from the window's thread.
+        window.Until(() => panel.Rows.Count > 0, "the files in it");
         Assert.Equal(["a", "b c"], panel.Rows.Select(r => r.Name).Order());
         Do(window, terminal, $"cd '{folder}/b c'");
         UntilAt(window, panel, folder + "/b c");

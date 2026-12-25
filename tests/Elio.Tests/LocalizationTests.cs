@@ -73,6 +73,25 @@ public sealed partial class LocalizationTests
     public void NamesFile_NamesExactlyEnglishAndTheLanguagesThatHaveAFile() =>
         Assert.Equal(Codes().Append("en").Order(StringComparer.Ordinal), Read(NamesFile).Keys.Order(StringComparer.Ordinal));
 
+    /// <summary>A sentence from right to left gets a mark after it that is not seen where a Latin word or a number comes right before its end.</summary>
+    [Theory]
+    [InlineData("\u05d0\u05d9\u05df \"web-1\".", true)]
+    [InlineData("\u05d0\u05d9\u05df web.", true)]
+    [InlineData("\u05d0\u05d9\u05df (22)!", true)]
+    [InlineData("\u0645\u0646 web\u2026", true)]
+    [InlineData("web-1 \u05d0\u05d9\u05df.", false)]
+    [InlineData("\u05d0\u05d9\u05df web-1", false)]
+    [InlineData("\u05d0\u05d9\u05df https://", false)]
+    [InlineData("There is no web-1.", false)]
+    [InlineData("...", false)]
+    [InlineData("", false)]
+    public void ASentenceFromTheRight_HasItsEndKeptApartFromALatinWord(string text, bool marked) =>
+        Assert.Equal(marked ? text + "\u200f" : text, L.WithItsEndInPlace(text));
+
+    [Fact]
+    public void ASentenceFromTheRight_IsLookedAtLineByLine() =>
+        Assert.Equal("\u05d0\u05d9\u05df web.\u200f\n\n\u05d0\u05d9\u05df.", L.WithItsEndInPlace("\u05d0\u05d9\u05df web.\n\n\u05d0\u05d9\u05df."));
+
     [Fact]
     public void Languages_ListsEnglishFirst() =>
         Assert.Equal("en", L.Languages[0].Code);

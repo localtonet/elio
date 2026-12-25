@@ -210,6 +210,9 @@ public sealed class TerminalFolderTests
             FilePanel panel = Show(window, Server());
             _ = panel.StartAsync(Task.FromResult<string?>("/srv"));
             UntilAt(window, panel, "/srv");
+
+            // They come a moment after the name of their folder, since they are put in order away from the window's thread.
+            window.Until(() => panel.Rows.Count > 0, "the files in it");
             Assert.Equal(["app.conf", "data"], panel.Rows.Select(r => r.Name).Order());
             Close(panel);
 

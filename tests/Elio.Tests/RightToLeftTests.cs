@@ -60,6 +60,30 @@ public sealed class RightToLeftTests(WindowFixture app)
     [InlineData("notes \u05d3\u05d5\u05d7", false)]
     public void AName_ReadsAsItsFirstLetterDoes(string name, bool rightToLeft) => Assert.Equal(rightToLeft, FilePanel.ReadsRightToLeft(name));
 
+    /// <summary>Everything that ends a sentence comes after its last word, which from right to left means on the left of it.</summary>
+    [Theory]
+    [InlineData("\u05d0\u05d9\u05df \u05e9\u05e8\u05ea \"web-1\".")]
+    [InlineData("\u0645\u0646 (web-1)\u2026")]
+    [InlineData("\u05d0\u05d9\u05df port 22!")]
+    public void TheEndOfASentence_ComesAfterItsLastWord(string text) => app.Run(window =>
+    {
+        var block = new TextBlock { Text = L.WithItsEndInPlace(text), TextWrapping = TextWrapping.Wrap };
+        var other = new Window { Content = new StackPanel { FlowDirection = FlowDirection.RightToLeft, Children = { block } }, Width = 400, Height = 200 };
+        other.Show(window.Window);
+        try
+        {
+            window.Settle();
+
+            double At(int index) => block.TextLayout.HitTestTextPosition(index).X;
+            int last = text.LastIndexOfAny(['1', '2']);
+            for (int index = last + 1; index < text.Length; index++) Assert.True(At(index) < At(last), $"Character {index} of \"{text}\" is at {At(index)}, and the word before it ends at {At(last)}.");
+        }
+        finally
+        {
+            other.Close();
+        }
+    });
+
     [Fact]
     public void PathsNamesAndPermissions_KeepTheirSignsWhereTheyAre() => app.Run(window =>
     {
@@ -97,6 +121,26 @@ public sealed class RightToLeftTests(WindowFixture app)
             window.Until(() => ended.IsCompleted, "the pane to end");
             Directory.Delete(folder, recursive: true);
         }
+    });
+
+    /// <summary>A path begins with a slash in every language. In a box that is turned around, that slash would be at its end.</summary>
+    [Theory]
+    [InlineData(HostKind.Ssh, "key")]
+    [InlineData(HostKind.Local, "folder")]
+    [InlineData(HostKind.Rdp, "shared-folder")]
+    public void APathInAForm_ReadsFromTheLeft(HostKind kind, string field) => app.Run(window =>
+    {
+        // Only Windows shares a folder with a desktop, so only there is the form asking for one.
+        if (kind == HostKind.Rdp && !OperatingSystem.IsWindows()) return;
+
+        window.View.FlowDirection = FlowDirection.RightToLeft;
+        _ = window.Dialogs.EditHostAsync(null, [], []);
+        window.Settle();
+        window.Find<ComboBox>("kind", window.Dialogs).SelectedIndex = (int)kind;
+        window.Settle();
+
+        Assert.Equal(FlowDirection.LeftToRight, window.Find<TextBox>(field, window.Dialogs).FlowDirection);
+        Assert.Equal(FlowDirection.RightToLeft, window.Find<TextBox>("name", window.Dialogs).FlowDirection);
     });
 
     /// <summary>
