@@ -154,24 +154,30 @@
               <li><strong>Mac</strong>: nothing to install by hand. Elio sends its own small helper over SSH and shows the screen as H.264 video; you allow it once on the Mac. Opened from Elio on Windows, so far.</li>
               <li><strong>VNC</strong>: any computer with a VNC server, such as TigerVNC or x11vnc. A server that allows only encrypted VNC logins is not supported.</li>
               <li><strong>Remote Desktop (RDP) and VNC servers</strong> can be added and connected to directly, too. VNC itself is not encrypted, so where the computer has SSH, open its desktop through that.</li>
+              <li>For each Remote Desktop, choose the <strong>quality of its picture</strong>, down to what a slow connection can take, its size, its sound, its keyboard layout and whether it shares the clipboard. On a display that enlarges everything, a Windows desktop is sharp.</li>
               <li>Copied text goes both ways. On Windows, a Windows or <code>xrdp</code> desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
               <li>On Android a finger moves the pointer, with a touchpad and a key row when you want them.</li>
             </ul>
           </div>
           <div class="feature-media">
             <figure class="shot">
-              <img src="img/desktop-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
-                   alt="A Linux desktop open in an Elio tab: the server list on the left, and a GNOME desktop with its file manager in the pane.">
-              <figcaption>A Linux desktop, reached through its SSH login.</figcaption>
-            </figure>
-            <figure class="shot">
               <picture>
                 <source srcset="img/desktop-vnc-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
                 <img src="img/desktop-vnc-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
                      alt="An Xfce desktop with its file manager open in an Elio pane, reached over VNC. Below it, a terminal on the same computer lists a folder.">
               </picture>
-              <figcaption>A desktop over VNC, above a terminal on the same computer.</figcaption>
+              <figcaption>A Linux desktop above a terminal on the same computer.</figcaption>
             </figure>
+            <div>
+              <figure class="shot narrow">
+                <picture>
+                  <source srcset="img/desktop-settings-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                  <img src="img/desktop-settings-dark.webp" width="480" height="570" loading="lazy" decoding="async"
+                       alt="The settings of the Remote Desktop office-pc: quality of the picture, size of the desktop, size of letters and windows, sound, keyboard layout, and a box for copying and pasting. Below them are the buttons Save, and Save and reconnect.">
+                </picture>
+                <figcaption>What one Remote Desktop looks and sounds like.</figcaption>
+              </figure>
+            </div>
           </div>
         </article>
 

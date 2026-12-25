@@ -9,4 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Elio.Core\Elio.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Elio.Tests" />
+  </ItemGroup>
 </Project>

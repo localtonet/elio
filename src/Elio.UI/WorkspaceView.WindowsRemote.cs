@@ -15,7 +15,7 @@ public partial class WorkspaceView
         if (host.Kind != HostKind.Ssh || !OperatingSystem.IsWindows() || !await EnsureSecretsAsync(host)) return;
 
         // Kept in a saved workspace as a desktop in Elio: a window of Windows' own is not opened by itself.
-        var pane = new RdpPane(host) { Owner = this, Tunneled = true };
+        var pane = new RdpPane(host) { Owner = this, Tunneled = true, Elsewhere = true };
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
         AddTab(pane);

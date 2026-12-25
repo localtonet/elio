@@ -7,14 +7,24 @@ namespace Elio.Core;
 
 public sealed record RdpTarget(string Host, int Port, string User, string Password, int Width, int Height)
 {
+    /// <summary>
+    /// The desktop to ask a computer for that draws letters and windows larger itself when it is told to, and how large
+    /// they are to be, in percent. Which kind of computer it is shows only once it has answered, so both are given.
+    /// </summary>
+    public (int Width, int Height, int Scale)? Scaled { get; init; }
+
     /// <summary>Connects to the server in place of <see cref="Host"/> and <see cref="Port"/> alone, as a way through SSH wants it.</summary>
     public Func<TcpClient, CancellationToken, Task>? Connect { get; init; }
 
     /// <summary>Share this computer's clipboard with the desktop. When set, connect on the UI thread.</summary>
     public bool Clipboard { get; init; }
 
-    /// <summary>Play the desktop's sound here.</summary>
-    public bool Sound { get; init; }
+    public DesktopSound Sound { get; init; } = DesktopSound.Nowhere;
+
+    public DesktopQuality Quality { get; init; }
+
+    /// <summary>The keyboard layout to type with, by the number Windows has for it. Null is the one of this device.</summary>
+    public uint? KeyboardLayout { get; init; }
 
     /// <summary>A folder of this computer the desktop sees as a drive. Windows can do this, others cannot yet.</summary>
     public string? SharedFolder { get; init; }
@@ -100,8 +110,18 @@ public interface IRdpSession : IAsyncDisposable
     /// <summary>Lets go of every key and button held, for when the window stops hearing about them.</summary>
     void ReleaseAll();
 
-    /// <summary>Asks the server for a desktop of this size. A server that cannot change it keeps the old one.</summary>
-    void Resize(int width, int height);
+    /// <summary>
+    /// Whether the computer draws letters and windows larger itself when it is told to. The picture of one that does not
+    /// can only be enlarged here, which makes it soft.
+    /// </summary>
+    bool Scales => false;
+
+    /// <summary>
+    /// Asks the server for a desktop of this size. A server that cannot change it keeps the old one.
+    /// <paramref name="scale"/> is how large letters and windows are to be on it, in percent, for one that
+    /// <see cref="Scales"/>.
+    /// </summary>
+    void Resize(int width, int height, int scale = 100);
 }
 
 public static class RdpSizes

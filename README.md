@@ -217,11 +217,24 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 | Any, with a VNC server | **Open VNC desktop…** | A VNC server such as TigerVNC or x11vnc, and its port: 5900 plus the number of the display. |
 
 - **The login** is that of the computer itself, asked for the first time and kept in the vault. **Open remote desktop as…** shows it again, with the port, to sign in as someone else.
-- **Clipboard and sound** go along: text copied on one computer is pasted on the other.
+- **Clipboard and sound** go along: text copied on one computer is pasted on the other. Either can be turned off.
 - **Windows' own client.** On Windows, **Open with Windows Remote Desktop** builds the same way through SSH and hands the picture to Windows' Remote Desktop, in a window of its own. Elio's own view does not take video yet, so use this where much moves on the screen. Closing the pane in Elio ends the connection.
 - **On Linux**, install xrdp and start it (`sudo systemctl enable --now xrdp`; on Fedora, RHEL and their relatives also install `xrdp-selinux`). Since Elio comes through SSH, xrdp can listen on the computer alone: `port=tcp://127.0.0.1:3389` in `/etc/xrdp/xrdp.ini`. The screen sharing built into GNOME and KDE is not supported.
 
 **Remote Desktop servers.** A server of type **RDP** is one Elio connects to directly: Network Level Authentication, the server's certificate remembered on first use, a desktop that follows the size of the pane, and on Windows a folder of yours the remote desktop can see.
+
+**Picture, sound and keyboard.** Every Remote Desktop has settings of its own under this name: in the form of an RDP server, in **Open remote desktop as…**, and in the right-click menu of the desktop's tab while it is open. An imported `.rdp` file brings along where its sound plays and whether the clipboard is shared.
+
+- **Quality of the picture**: automatic, everything as on the computer itself, without the wallpaper and animations, or as little as possible for a slow connection.
+- **Size of the desktop**: the size of its pane, or a fixed one, which is made smaller here where the pane has less room. An open desktop takes its new size at once.
+- **Size of letters and windows**: as on this device, or between 100% and 300%. On a display that enlarges everything, the desktop has as many pixels as its pane has there, so it is sharp, and Windows itself draws its letters and windows that much larger. Windows can do that since 8.1 and Server 2012 R2. xrdp cannot, and its picture is enlarged here.
+- **Sound** plays here, on the other computer, or not at all.
+- **Keyboard layout**: the one of this device, or another that Windows knows.
+- **Copy and paste between this computer and the desktop** can be turned off.
+
+**Ctrl+Alt+Del** never reaches a program, because this computer keeps it for itself. **Send Ctrl+Alt+Del** in the right-click menu of the tab sends it, and so does `Ctrl+Alt+End`, as in Windows' own Remote Desktop.
+
+<img src="docs/screenshots/desktop-settings-dark.webp" alt="Picture, sound and keyboard for the server office-pc: quality of the picture, size of the desktop, size of letters and windows, sound, keyboard layout, and a box for copying and pasting" width="420">
 
 **VNC servers.** A server of type **VNC** is one Elio connects to directly, with the server's VNC password. VNC itself is not encrypted: whoever is on the network in between can see the desktop and read what you type. The password is not sent as it is, but someone listening can try to guess it, most servers use only its first eight characters, and nothing proves that the right server is answering. So where the computer has SSH, open its VNC desktop through that. Elio asks before it opens a server that wants no password. Text is copied both ways, and there is no sound. Servers that allow only encrypted VNC logins (VeNCrypt, TLS) are not supported.
 

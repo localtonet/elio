@@ -18,6 +18,8 @@ public sealed class IronRdpConnector : IRdpConnector
     {
         // Before anything is waited for, while still on the thread the caller came on.
         SharedClipboard? clipboard = target.Clipboard ? SharedClipboard.Create() : null;
+        uint keyboard = target.KeyboardLayout ?? ThisKeyboard.Layout();
+        var display = new DisplayChannel();
         NativeAudio? audio = null;
         Framed<NetworkStream>? plain = null;
         Framed<SslStream>? framed = null;
@@ -26,10 +28,10 @@ public sealed class IronRdpConnector : IRdpConnector
         {
             if (target.Connect is { } connect) await connect(client, cancellation);
             else await client.ConnectAsync(target.Host, target.Port, cancellation);
-            audio = target.Sound ? Speakers() : null;
+            audio = target.Sound == DesktopSound.Here ? Speakers() : null;
             string? shared = OperatingSystem.IsWindows() && Directory.Exists(target.SharedFolder) ? target.SharedFolder : null;
-            var connector = ClientConnector.New(Configure(target, audio is not null, shared), client.Client.LocalEndPoint!.ToString()!);
-            connector.WithDynamicChannelDisplayControl();
+            var connector = ClientConnector.New(Configure(target, keyboard, audio is not null, shared), client.Client.LocalEndPoint!.ToString()!);
+            display.Attach(connector);
             if (audio is not null) connector.WithNativeAudio(audio);
             clipboard?.Attach(connector);
 
@@ -65,14 +67,21 @@ public sealed class IronRdpConnector : IRdpConnector
             framed = new Framed<SslStream>(secure);
 
             bool networkLevel = connector.ShouldPerformCredssp();
-            if (networkLevel) await LogInAsync(connector, target.Host, publicKey!, framed, cancellation);
-            while (!connector.DynState.IsTerminal()) await Connection.SingleSequenceStep(connector, buffer, framed, cancellation);
+            Version? windows = networkLevel ? await LogInAsync(connector, target.Host, publicKey!, framed, cancellation) : null;
+
+            // Now it is known what this is. Windows draws everything larger since 8.1. xrdp, which has no Network Level
+            // Authentication, does not, and is particular about sizes.
+            int step = networkLevel ? 1 : RdpSizes.XrdpStep;
+            var scaled = windows >= new Version(6, 3) ? target.Scaled : null;
+            (int width, int height) = scaled is { } sharp ? RdpSizes.Fit(sharp.Width, sharp.Height) : RdpSizes.Fit(target.Width, target.Height, step);
+            while (!connector.DynState.IsTerminal())
+                await StepAsync(connector, buffer, framed, message => FirstWords.AskForDesktop(message, width, height, scaled?.Scale), cancellation);
 
             ClientConnectorState state = connector.ConsumeAndCastToClientConnectorState();
             if (state.EnumType != ClientConnectorStateType.Connected)
                 throw new IOException(L.T("The server sent the connection elsewhere, which Elio cannot follow yet."));
 
-            return new IronRdpSession(client, secure, framed, state.GetConnectedResult(), clipboard, audio, shared is not null, networkLevel ? 1 : RdpSizes.XrdpStep);
+            return new IronRdpSession(client, secure, framed, state.GetConnectedResult(), clipboard, audio, display, shared is not null, scaled?.Scale, step);
         }
         catch (IronRdpException ex) when (ex.Inner?.Kind == IronRdpErrorKind.CredsspError)
         {
@@ -90,9 +99,26 @@ public sealed class IronRdpConnector : IRdpConnector
             client.Dispose();
             clipboard?.Dispose();
             audio?.Dispose();
+            display.Dispose();
             if (plain is not null) _ = FinishReadingAsync(plain);
             if (framed is not null) _ = FinishReadingAsync(framed);
         }
+    }
+
+    // Reads what the library waits for, if it does, and sends what it has to say, with a chance to change that first.
+    private static async Task StepAsync(ClientConnector connector, WriteBuf buffer, Framed<SslStream> framed, Action<byte[]> change, CancellationToken cancellation)
+    {
+        buffer.Clear();
+        PduHint? hint = connector.NextPduHint();
+        Written written = hint is null
+            ? connector.StepNoInput(buffer)
+            : connector.Step(await framed.ReadByHint(hint, cancellation), buffer);
+        if (written.WrittenType == WrittenType.Nothing) return;
+
+        var message = new byte[(int)written.Size.Get()];
+        buffer.ReadIntoBuf(message);
+        change(message);
+        await framed.Write(message);
     }
 
     // A read that is cancelled goes on inside the library, which has the next read finish it. Once the connection is closed
@@ -124,7 +150,7 @@ public sealed class IronRdpConnector : IRdpConnector
         }
     }
 
-    private static Config Configure(RdpTarget target, bool sound, string? shared)
+    private static Config Configure(RdpTarget target, uint keyboard, bool plays, string? shared)
     {
         ConfigBuilder builder = ConfigBuilder.New();
 
@@ -140,22 +166,13 @@ public sealed class IronRdpConnector : IRdpConnector
         builder.ClientDir = "C:\\";
         builder.KeyboardType = KeyboardType.IbmEnhanced;
         builder.KeyboardFunctionalKeysCount = 12;
-        builder.KeyboardLayout = (uint)(System.Globalization.CultureInfo.CurrentCulture.KeyboardLayoutId & 0xFFFF);
-        PerformanceFlags effects = PerformanceFlags.NewDefault();
-
-        // A tunnelled desktop often comes through a relay. A wallpaper and shadows are much of what there is to send.
-        if (target.AllowWithoutNla)
-        {
-            effects.AddFlag(PerformanceFlagsType.DisableWallpaper);
-            effects.AddFlag(PerformanceFlagsType.DisableCursorShadow);
-        }
-
-        builder.PerformanceFlags = effects;
+        builder.KeyboardLayout = keyboard;
+        builder.PerformanceFlags = Effects(target);
         builder.EnableServerPointer = true;
         builder.PointerSoftwareRendering = false;
         builder.Autologon = true;
         if (target.AllowWithoutNla) builder.EnableTls = true;
-        if (!sound) builder.AudioPlaybackMode = AudioPlaybackMode.Disabled;
+        if (!plays) builder.AudioPlaybackMode = target.Sound == DesktopSound.There ? AudioPlaybackMode.Server : AudioPlaybackMode.Disabled;
         if (shared is not null)
         {
             string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(shared));
@@ -165,13 +182,43 @@ public sealed class IronRdpConnector : IRdpConnector
         return builder.Build();
     }
 
+    private static PerformanceFlags Effects(RdpTarget target)
+    {
+        PerformanceFlagsType[] flags = target.Quality switch
+        {
+            DesktopQuality.Everything => [PerformanceFlagsType.EnableFontSmoothing, PerformanceFlagsType.EnableDesktopComposition],
+            DesktopQuality.Plain =>
+            [
+                PerformanceFlagsType.EnableFontSmoothing, PerformanceFlagsType.DisableWallpaper, PerformanceFlagsType.DisableFullWindowDrag,
+                PerformanceFlagsType.DisableMenuAnimations, PerformanceFlagsType.DisableCursorShadow,
+            ],
+            DesktopQuality.Least =>
+            [
+                PerformanceFlagsType.DisableWallpaper, PerformanceFlagsType.DisableFullWindowDrag, PerformanceFlagsType.DisableMenuAnimations,
+                PerformanceFlagsType.DisableTheming, PerformanceFlagsType.DisableCursorShadow,
+            ],
+
+            // A tunnelled desktop often comes through a relay. A wallpaper and shadows are much of what there is to send.
+            _ when target.AllowWithoutNla => [.. Usual, PerformanceFlagsType.DisableWallpaper, PerformanceFlagsType.DisableCursorShadow],
+            _ => Usual,
+        };
+
+        PerformanceFlags effects = PerformanceFlags.NewEmpty();
+        foreach (PerformanceFlagsType flag in flags) effects.AddFlag(flag);
+        return effects;
+    }
+
+    private static PerformanceFlagsType[] Usual => [PerformanceFlagsType.EnableFontSmoothing, PerformanceFlagsType.DisableFullWindowDrag, PerformanceFlagsType.DisableMenuAnimations];
+
     // Network Level Authentication, with NTLM: it needs no domain controller, so there is nothing to ask elsewhere.
-    private static async Task LogInAsync(ClientConnector connector, string host, byte[] publicKey, Framed<SslStream> framed, CancellationToken cancellation)
+    // Returns the version of Windows the computer says it has.
+    private static async Task<Version?> LogInAsync(ClientConnector connector, string host, byte[] publicKey, Framed<SslStream> framed, CancellationToken cancellation)
     {
         CredsspSequenceInitResult start = CredsspSequence.Init(connector, host, publicKey, CredsspPackage.Ntlm, null);
         CredsspSequence sequence = start.GetCredsspSequence();
         TsRequest request = start.GetTsRequest();
         var buffer = WriteBuf.New();
+        Version? windows = null;
 
         while (true)
         {
@@ -193,10 +240,12 @@ public sealed class IronRdpConnector : IRdpConnector
             }
 
             PduHint? hint = sequence.NextPduHint();
-            if (hint is null) break;
+            if (hint is null) return windows;
 
-            TsRequest? next = sequence.DecodeServerMessage(await framed.ReadByHint(hint, cancellation));
-            if (next is null) break;
+            byte[] answer = await framed.ReadByHint(hint, cancellation);
+            windows ??= FirstWords.WindowsOf(answer);
+            TsRequest? next = sequence.DecodeServerMessage(answer);
+            if (next is null) return windows;
             request = next;
         }
     }

@@ -3189,7 +3189,17 @@ public sealed partial class WorkspaceView : UserControl
         closeOthers.Click += async (_, _) => await CloseOtherTabsAsync(tab);
         var reopen = new MenuItem { Header = L.T("Reopen closed tab"), IsEnabled = _closedTabs.Count > 0 };
         reopen.Click += (_, _) => ReopenClosedTab();
-        header.ContextMenu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
+        var desktopItem = new MenuItem { Header = L.T("Picture, sound and keyboard"), Tag = "tab-desktop" };
+        desktopItem.Click += (_, _) => _ = tab.Active is RdpPane desktop ? EditDesktopAsync(desktop) : Task.CompletedTask;
+        var attentionItem = new MenuItem { Header = L.T("Send Ctrl+Alt+Del"), Tag = "tab-attention" };
+        attentionItem.Click += (_, _) => (tab.Active as RdpPane)?.View.PressSecureAttention();
+        var menu = new ContextMenu { ItemsSource = new[] { renameItem, colorItem, pinItem, desktopItem, attentionItem, beside, below, moveToWindow, reopen, closeOthers, closeItem } };
+        menu.Opening += (_, _) =>
+        {
+            desktopItem.IsVisible = tab.Active is RdpPane { HasSettings: true };
+            attentionItem.IsVisible = tab.Active is RdpPane { MacScreen: false, View.IsAttached: true };
+        };
+        header.ContextMenu = menu;
         return header;
     }
 

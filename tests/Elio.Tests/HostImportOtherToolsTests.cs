@@ -729,6 +729,19 @@ public sealed class HostImportOtherToolsTests
     }
 
     [Theory]
+    [InlineData("audiomode:i:0\nredirectclipboard:i:1\ndesktopwidth:i:1920\ndesktopheight:i:1080\n", null, null)]
+    [InlineData("audiomode:i:1\n", DesktopSound.There, false)]
+    [InlineData("audiomode:i:2\nredirectclipboard:i:0\n", DesktopSound.Nowhere, true)]
+    [InlineData("AudioMode:i:7\nredirectclipboard:i:0\n", DesktopSound.Here, true)]
+    public void RdpFile_SaysWhereTheSoundIsHeard_AndWhetherTheClipboardIsShared(string lines, DesktopSound? sound, bool? ownClipboard)
+    {
+        HostEntry desktop = Assert.Single(HostImport.FromRdpFile("full address:s:a.example.com\n" + lines, "a.rdp").Hosts);
+
+        Assert.Equal((sound, ownClipboard), (desktop.Desktop?.Sound, desktop.Desktop?.OwnClipboard));
+        Assert.Null(desktop.Desktop?.Width);
+    }
+
+    [Theory]
     [InlineData("screen mode id:i:2\nusername:s:administrator\n")]
     [InlineData("full address:s:\nusername:s:administrator\n")]
     [InlineData("alternate full address:s:a.example.com\n")]

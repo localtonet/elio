@@ -329,7 +329,7 @@ public sealed class MacScreenSession : IRdpSession
     }
 
     // The Mac's screen is the size it is.
-    public void Resize(int width, int height)
+    public void Resize(int width, int height, int scale = 100)
     {
     }
 

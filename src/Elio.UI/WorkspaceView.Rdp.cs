@@ -37,6 +37,12 @@ public sealed class RdpPane : ContentPane
     /// <summary>The session goes through an SSH connection to the computer: <see cref="Tunnel"/>.</summary>
     internal bool Tunneled { get; init; }
 
+    /// <summary>The desktop is in a window of Windows' own client, and this pane only holds the way there open.</summary>
+    internal bool Elsewhere { get; init; }
+
+    /// <summary>Whether the desktop is one that <see cref="HostEntry.Desktop"/> is about.</summary>
+    internal bool HasSettings => !MacScreen && !Vnc && !Elsewhere;
+
     internal IDisposable? Tunnel { get; set; }
 
     /// <summary>Files on their way to the Mac whose screen this is.</summary>
@@ -204,17 +210,10 @@ public partial class WorkspaceView
         ResolvedLogin login = LoginOf(host);
         try
         {
-            // A pane not yet laid out has no size. The view asks for its real one once it has.
-            (int width, int height) = pane.View.Bounds is { Width: >= 200, Height: >= 200 } bounds ? RdpView.DesktopSize(bounds.Size, AppServices.MobileLayout) : (1280, 800);
-            width &= ~1;
-            var target = new RdpTarget(host.Address, host.Port, login.User, login.Password ?? string.Empty, width, height)
-            {
-                Clipboard = true,
-                Sound = true,
-                SharedFolder = host.Directory,
-            };
+            DesktopSettings? settings = pane.View.Settings = AsItIsNow(host).Desktop;
+            var target = new RdpTarget(host.Address, host.Port, login.User, login.Password ?? string.Empty, 0, 0) { SharedFolder = host.Directory };
 
-            IRdpSession session = await connector.ConnectAsync(target, fingerprint => pane.Owner.TrustRdpAsync(host, fingerprint), cancel.Token);
+            IRdpSession session = await connector.ConnectAsync(AsChosen(pane.View.Fit(target), settings), fingerprint => pane.Owner.TrustRdpAsync(host, fingerprint), cancel.Token);
             Store(host.Id);
             if (cancel.IsCancellationRequested)
             {
@@ -244,6 +243,48 @@ public partial class WorkspaceView
             Offer(L.T("Could not open: {0}", ErrorText.Of(ex)));
         }
     }
+
+    /// <summary>Lets the user choose how the desktop in a pane is shown, and what it shares with this computer.</summary>
+    private async Task EditDesktopAsync(RdpPane pane)
+    {
+        if (await _dialogs.EditDesktopAsync(pane.Host.Name, AsItIsNow(pane.Host).Desktop, pane.View.IsAttached) is not { } choice) return;
+        KeepDesktop(pane.Host, choice.Settings);
+        if (choice.Reconnect) await (pane.Tunneled ? pane.Owner.ConnectDesktopAsync(pane, interactive: true) : pane.Owner.ConnectRdpAsync(pane, interactive: true));
+    }
+
+    private void KeepDesktop(HostEntry host, DesktopSettings? settings)
+    {
+        HostEntry now = AsItIsNow(host);
+        if (DesktopSettings.Same(now.Desktop, settings)) return;
+        if (now.Localtonet)
+        {
+            AppServices.Localtonet.KeepDesktop(now, settings);
+        }
+        else
+        {
+            now.Desktop = settings;
+            now.Changed(DateTime.UtcNow);
+            if (FindHost(now.Id) is not null) AppServices.SaveLibrary();
+        }
+
+        ShowDesktopsAsChosen(now.Id, settings);
+    }
+
+    /// <summary>Has the open desktops of a server take up what was chosen for them, as far as they can without being connected again.</summary>
+    internal static void ShowDesktopsAsChosen(Guid server, DesktopSettings? settings)
+    {
+        foreach (RdpPane pane in All.SelectMany(w => w._tabs).SelectMany(t => t.AllPanes).OfType<RdpPane>())
+            if (pane.Host.Id == server && pane.HasSettings) pane.View.Settings = settings;
+    }
+
+    // What the user has chosen for a desktop, apart from its size, which the view sees to.
+    private static RdpTarget AsChosen(RdpTarget target, DesktopSettings? settings) => target with
+    {
+        Quality = settings?.Quality ?? default,
+        Sound = settings?.Sound ?? DesktopSound.Here,
+        Clipboard = settings?.OwnClipboard != true,
+        KeyboardLayout = settings?.KeyboardLayout,
+    };
 
     private static async Task WatchRdpAsync(RdpPane pane, IRdpSession session, Action<string> offer)
     {

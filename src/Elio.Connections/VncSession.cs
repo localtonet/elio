@@ -329,7 +329,7 @@ public sealed class VncSession : IRdpSession
         Send(request);
     }
 
-    public void Resize(int width, int height)
+    public void Resize(int width, int height, int scale = 100)
     {
         lock (_gate)
         {

@@ -537,6 +537,8 @@ public sealed partial class DialogHost : Panel
         // A box of its own, so that the starting folder of a shell is never taken for a folder to share.
         TextBox shared = Input(existing?.Kind == HostKind.Rdp ? existing.Directory : null, tag: "shared-folder");
         Control sharedField = Field(L.T("Folder the remote desktop can see (empty for none)"), shared);
+        var desktop = new DesktopFields(existing?.Desktop, open: existing?.Kind == HostKind.Rdp);
+        Control desktopPart = desktop.Folded(shown: existing is { Kind: HostKind.Rdp, Desktop: not null });
         TextBlock vncNote = Label(L.T("VNC is not encrypted. Someone on the network in between can see the desktop and read what you type. If the computer has SSH, add it as an SSH server and open its VNC desktop from the menu of that server."));
         TextBox variables = MultiLine(existing is null ? null : string.Join('\n', existing.Environment.Select(v => $"{v.Key}={v.Value}")), "environment");
         var local = new StackPanel
@@ -812,6 +814,9 @@ public sealed partial class DialogHost : Panel
                 TerminalType = terminalType,
                 Charset = charset,
 
+                // A server has a desktop too, which is reached through it. What was chosen for that is not in this form.
+                Desktop = rdp ? desktop.Read() : ssh ? existing?.Desktop : null,
+
                 // Nothing the form could show, and nothing it should lose.
                 Unknown = existing?.Unknown,
             };
@@ -932,6 +937,7 @@ public sealed partial class DialogHost : Panel
             identityField.IsVisible = ssh;
             oneTimeKey.View.IsVisible = ssh;
             serial.IsVisible = chosen == HostKind.Serial;
+            desktopPart.IsVisible = rdp;
             sharedField.IsVisible = rdp && OperatingSystem.IsWindows();
             vncNote.IsVisible = vnc;
             local.IsVisible = chosen == HostKind.Local;
@@ -981,6 +987,7 @@ public sealed partial class DialogHost : Panel
                         Field(L.T("Notes (for you to read; nothing in them is sent to the server)"), notes),
                         toggleAdvanced,
                         advanced,
+                        desktopPart,
                         error,
                     },
                 },

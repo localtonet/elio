@@ -22,7 +22,13 @@ public sealed class RdpView : Control
     private WriteableBitmap? _picture;
     private Cursor? _cursor;
     private Bitmap? _cursorPicture;
+    private (RdpCursorKind Kind, RdpCursor? Shape) _pointer;
+    private double _pointerScale;
+    private TopLevel? _window;
+    private DesktopSettings? _settings;
     private int _pullPosted;
+
+    private const int EndKey = 0xE04F, DeleteKey = 0xE053;
 
     // A phone: the desktop is larger than the screen can show at its own size, fingers stand in for the mouse and the
     // keyboard is on the screen.
@@ -77,22 +83,70 @@ public sealed class RdpView : Control
         Focusable = true;
         ClipToBounds = true;
         Tag = "rdp-view";
-        _resize.Tick += (_, _) =>
-        {
-            _resize.Stop();
-            if (_session is not { } session || Bounds.Width < 1 || Bounds.Height < 1) return;
-
-            (_askedWidth, _askedHeight) = (Bounds.Width, Bounds.Height);
-            (int width, int height) = DesktopSize(Bounds.Size, _phone);
-            session.Resize(width, height);
-        };
+        _resize.Tick += (_, _) => AskForDesktop();
     }
 
-    /// <summary>The size of desktop to ask for, to be shown in a view of this size.</summary>
-    public static (int Width, int Height) DesktopSize(Size view, bool phone)
+    /// <summary>Asks for the desktop that goes with the view as it is now.</summary>
+    internal void AskForDesktop()
     {
-        double factor = phone ? Math.Clamp(SmallestDesktopSide / Math.Max(1, Math.Min(view.Width, view.Height)), 1, 3) : 1;
-        return ((int)Math.Round(view.Width * factor), (int)Math.Round(view.Height * factor));
+        _resize.Stop();
+        if (_session is not { } session || Bounds.Width < 1 || Bounds.Height < 1) return;
+
+        (_askedWidth, _askedHeight) = (Bounds.Width, Bounds.Height);
+        (int width, int height, int percent) = DesktopFor(Bounds.Size, Display, _phone, session.Scales, Settings);
+        session.Resize(width, height, percent);
+        FitPointer();
+    }
+
+    /// <summary>
+    /// What the user has chosen for the desktop. Null leaves all of it to Elio. One that is open takes its new size at
+    /// once.
+    /// </summary>
+    public DesktopSettings? Settings
+    {
+        get => _settings;
+        set
+        {
+            _settings = value;
+            AskAgain();
+        }
+    }
+
+    // How many of the display's pixels make up one unit of the interface.
+    private double Display => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+
+    /// <summary>
+    /// The same target, with the desktop to connect with. A view that is not laid out yet has no size, and asks for
+    /// another desktop once it has.
+    /// </summary>
+    public RdpTarget Fit(RdpTarget target)
+    {
+        Size view = Bounds is { Width: >= 200, Height: >= 200 } ? Bounds.Size : new Size(1280, 800);
+        (int width, int height, _) = DesktopFor(view, Display, _phone, scales: false, Settings);
+        return target with { Width = width, Height = height, Scaled = DesktopFor(view, Display, _phone, scales: true, Settings) };
+    }
+
+    /// <summary>The desktop to ask for, to be shown in a view of this size: its own size, and how large letters and windows are on it, in percent.</summary>
+    /// <param name="display">How many of the display's pixels make up one unit of the view's size.</param>
+    /// <param name="scales">Whether the computer draws letters and windows larger itself when it is told to.</param>
+    public static (int Width, int Height, int Percent) DesktopFor(Size view, double display, bool phone, bool scales, DesktopSettings? settings)
+    {
+        int? chosen = settings?.Scale;
+        if (settings?.FixedSize is { } size) return (size.Width, size.Height, scales ? chosen ?? 100 : 100);
+
+        if (phone)
+        {
+            double larger = Math.Clamp(SmallestDesktopSide / Math.Max(1, Math.Min(view.Width, view.Height)), 1, 3);
+            return ((int)Math.Round(view.Width * larger), (int)Math.Round(view.Height * larger), 100);
+        }
+
+        // As many pixels as the display has there make the sharpest picture, and the most to send. The computer then has
+        // to draw everything larger, or it would come out tiny. One that does not do that is asked for fewer pixels, and
+        // its picture is enlarged here.
+        double percent = Math.Clamp(chosen ?? display * 100, 100, 500);
+        bool sharp = scales && settings?.Quality != DesktopQuality.Least;
+        double pixels = sharp ? display : display * 100 / percent;
+        return ((int)Math.Round(view.Width * pixels), (int)Math.Round(view.Height * pixels), sharp ? (int)Math.Round(percent) : 100);
     }
 
     /// <summary>Raised when Ctrl or Alt is taken up or let go of.</summary>
@@ -133,10 +187,11 @@ public sealed class RdpView : Control
         HoldControl = HoldAlt = false;
     }
 
+    /// <summary>Presses Ctrl, Alt and Del, which this computer would take for itself if they were pressed on its keyboard.</summary>
     public void PressSecureAttention()
     {
         _holdControl = _holdAlt = true;
-        PressKey(0xE053);
+        PressKey(DeleteKey);
     }
 
     /// <summary>Brings the phone's keyboard up for the desktop, or puts it away if it is up.</summary>
@@ -182,7 +237,8 @@ public sealed class RdpView : Control
         _session = null;
         session.FrameChanged -= OnFrameChanged;
         session.CursorChanged -= OnCursorChanged;
-        ShowCursor(RdpCursorKind.Default, null);
+        _pointer = default;
+        ShowPointer();
         AppServices.RaiseConnectionsChanged();
     }
 
@@ -195,7 +251,9 @@ public sealed class RdpView : Control
     private void Pull()
     {
         Interlocked.Exchange(ref _pullPosted, 0);
+        PixelSize? before = _picture?.PixelSize;
         _session?.ReadFrame(Copy);
+        if (_picture?.PixelSize != before) FitPointer();
         if (_looked == default && _picture is not null) _looked = new Point(_picture.PixelSize.Width / 2, _picture.PixelSize.Height / 2);
         InvalidateVisual();
     }
@@ -219,20 +277,26 @@ public sealed class RdpView : Control
 
     // The desktop is shown as large as fits without changing its shape, which is its own size once the server has
     // taken the size of the pane.
-    private Rect Placement()
+    internal Rect Placement()
     {
         if (_picture is null) return default;
         double width = _picture.PixelSize.Width, height = _picture.PixelSize.Height;
 
         // On a phone the picture keeps to the width, and the keyboard coming up leaves part of it to be moved to
         // rather than all of it shrunk.
+        double display = Display;
         double scale = (_phone ? Bounds.Width / width : Math.Min(Bounds.Width / width, Bounds.Height / height)) * _zoom;
-        if (Math.Abs(scale - 1) < 0.01) scale = 1;
+
+        // Nothing is as sharp as one of the display's pixels for each of the desktop's. A desktop a little smaller than
+        // the pane, as that of xrdp nearly always is, is shown like that with a margin around it.
+        if (scale * display is > 0.99 and var enlarged && enlarged < (_phone ? 1.01 : 1.1)) scale = 1 / display;
         return new Rect(
-            Math.Floor(Along(Bounds.Width, width * scale, _pan.X)),
-            Math.Floor(Along(Bounds.Height, height * scale, _pan.Y)),
+            OnAPixel(Along(Bounds.Width, width * scale, _pan.X)),
+            OnAPixel(Along(Bounds.Height, height * scale, _pan.Y)),
             width * scale,
             height * scale);
+
+        double OnAPixel(double at) => Math.Floor(at * display + 0.01) / display;
 
         // Centered when it fits, and never pulled away from an edge when it does not.
         static double Along(double room, double size, double pan) => size <= room + 0.5 ? (room - size) / 2 : Math.Clamp(pan, room - size, 0);
@@ -244,7 +308,9 @@ public sealed class RdpView : Control
         context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
         if (_picture is null) return;
         Rect shown = Placement();
-        context.DrawImage(_picture, new Rect(_picture.Size), shown);
+        bool exact = Math.Abs(shown.Width * Display - _picture.PixelSize.Width) < 0.5;
+        using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = exact ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality }))
+            context.DrawImage(_picture, new Rect(_picture.Size), shown);
         if (_phone && _session is not null) DrawPointer(context, shown);
     }
 
@@ -308,6 +374,35 @@ public sealed class RdpView : Control
             return;
         }
 
+        AskAgain();
+    }
+
+    // The window can be dragged to a display with finer pixels, and the tab to a window that is on one.
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _window = TopLevel.GetTopLevel(this);
+        if (_window is not null) _window.ScalingChanged += OnDisplayChanged;
+        OnDisplayChanged(this, e);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_window is not null) _window.ScalingChanged -= OnDisplayChanged;
+        _window = null;
+    }
+
+    // A phone's desktop goes by the width of its screen, and its keyboard may be up just now.
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        if (!_phone) AskAgain();
+    }
+
+    // Not at once: a window being dragged to another size goes through many of them.
+    private void AskAgain()
+    {
+        if (_session is null) return;
         _resize.Stop();
         _resize.Start();
     }
@@ -474,6 +569,15 @@ public sealed class RdpView : Control
 
         if (Code(e) is not { } code) return;
 
+        // Ctrl+Alt+Del never gets here: this computer keeps it for itself. Windows' own client sends it for this.
+        if (code == EndKey && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == (KeyModifiers.Control | KeyModifiers.Alt) && _session is not (VncSession or MacScreenSession))
+        {
+            _session.Key(DeleteKey, pressed: true);
+            _session.Key(DeleteKey, pressed: false);
+            e.Handled = true;
+            return;
+        }
+
         // A VNC server knows a key by what it types, the others by its place alone.
         string? types = _session is VncSession ? KeySymbols.Of(e, code) : null;
         if (KeySymbols.ComesAsText(types, e.KeyModifiers, ref _leftToText)) return;
@@ -488,7 +592,7 @@ public sealed class RdpView : Control
         Key.Enter => 0x1C,
         Key.Tab => 0x0F,
         Key.Escape => 0x01,
-        Key.Delete => 0xE053,
+        Key.Delete => DeleteKey,
         Key.Left => 0xE04B,
         Key.Right => 0xE04D,
         Key.Up => 0xE048,
@@ -575,8 +679,28 @@ public sealed class RdpView : Control
 
     private void OnCursorChanged(RdpCursorKind kind, RdpCursor? picture) => Dispatcher.UIThread.Post(() =>
     {
-        if (_session is not null) ShowCursor(kind, picture);
+        if (_session is null) return;
+        _pointer = (kind, picture);
+        ShowPointer();
     });
+
+    // How much larger than it came the pointer has to be made to go with the picture. It is never made smaller than it
+    // is on the desktop, or it would be hard to find. A Mac counts the size of a pointer in units, the others in pixels.
+    private double PointerScale()
+    {
+        if (_phone || _picture is null) return 1;
+        double display = Display, scale = Math.Max(1, Placement().Width * display / _picture.PixelSize.Width);
+        return OperatingSystem.IsMacOS() ? scale / display : scale;
+    }
+
+    /// <summary>How much larger than it came the pointer is shown, and where in it its tip is.</summary>
+    internal (double Scale, PixelPoint Tip) PointerShown => (_pointerScale, _hotspot);
+
+    // Makes the pointer anew when the picture is shown larger or smaller than before.
+    private void FitPointer()
+    {
+        if (_pointer.Kind == RdpCursorKind.Custom && Math.Abs(PointerScale() - _pointerScale) > 0.05) ShowPointer();
+    }
 
     // A server can send a pointer with nothing in it, after changing size for one. A phone draws its arrow then:
     // there is no aiming with a pointer that cannot be seen.
@@ -587,18 +711,27 @@ public sealed class RdpView : Control
         return false;
     }
 
-    private unsafe void ShowCursor(RdpCursorKind kind, RdpCursor? picture)
+    private unsafe void ShowPointer()
     {
+        (RdpCursorKind kind, RdpCursor? picture) = _pointer;
         Cursor? previous = _cursor;
         Bitmap? previousPicture = _cursorPicture;
         _cursorPicture = null;
         _hotspot = picture is null ? default : new PixelPoint(picture.HotspotX, picture.HotspotY);
+        _pointerScale = PointerScale();
 
         if (kind == RdpCursorKind.Custom && picture is { Width: > 0, Height: > 0 } && picture.Rgba.Length >= picture.Width * picture.Height * 4 && (!_phone || Visible(picture.Rgba)))
         {
             fixed (byte* pixels = picture.Rgba)
             {
                 _cursorPicture = new Bitmap(PixelFormat.Rgba8888, AlphaFormat.Premul, (nint)pixels, new PixelSize(picture.Width, picture.Height), new Vector(96, 96), picture.Width * 4);
+            }
+
+            if (Math.Abs(_pointerScale - 1) > 0.05)
+            {
+                using Bitmap asItCame = _cursorPicture;
+                _cursorPicture = asItCame.CreateScaledBitmap(new PixelSize(Math.Max(1, Scaled(picture.Width)), Math.Max(1, Scaled(picture.Height))));
+                _hotspot = new PixelPoint(Scaled(_hotspot.X), Scaled(_hotspot.Y));
             }
 
             // A phone draws it on the picture instead.
@@ -613,5 +746,7 @@ public sealed class RdpView : Control
         previous?.Dispose();
         previousPicture?.Dispose();
         if (_phone) InvalidateVisual();
+
+        int Scaled(int pixels) => (int)Math.Round(pixels * _pointerScale);
     }
 }
