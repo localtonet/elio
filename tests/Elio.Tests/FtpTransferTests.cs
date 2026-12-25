@@ -241,8 +241,10 @@ public class FtpTransferTests : TempDataDirectoryTest
         using FtpConnection browseFirst = await one.ConnectAsync(CancellationToken.None), browseSecond = await two.ConnectAsync(CancellationToken.None);
         await using var queue = new TransferQueue(async cancellation => await one.ConnectAsync(cancellation), async cancellation => await two.ConnectAsync(cancellation));
 
-        TransferJob outward = queue.Copy(await browseFirst.ListAsync("/", CancellationToken.None), "/");
-        TransferJob inward = queue.Copy(await browseSecond.ListAsync("/", CancellationToken.None), "/", TransferServer.Second);
+        // Listed before either begins, or what is just arriving on the second server would be sent back with the rest.
+        List<RemoteEntry> ofFirst = await browseFirst.ListAsync("/", CancellationToken.None), ofSecond = await browseSecond.ListAsync("/", CancellationToken.None);
+        TransferJob outward = queue.Copy(ofFirst, "/");
+        TransferJob inward = queue.Copy(ofSecond, "/", TransferServer.Second);
         await CompletedAsync(outward);
         await CompletedAsync(inward);
 
