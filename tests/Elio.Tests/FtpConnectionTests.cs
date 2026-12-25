@@ -364,8 +364,10 @@ public class FtpConnectionTests : TempDataDirectoryTest
         using (FtpConnection first = await ConnectAsync(server))
         {
             await Assert.ThrowsAsync<FtpLostException>(() => first.ReceiveAsync(source, "/a.bin", static _ => { }, static _ => { }, CancellationToken.None).WaitAsync(Patience));
-            Assert.True(first.Lost.IsCancellationRequested);
+
+            // Known at once, and told to everybody else who uses the connection a moment later.
             Assert.False(first.IsConnected);
+            await Task.Delay(Timeout.Infinite, first.Lost).ContinueWith(static _ => { }).WaitAsync(Patience);
         }
 
         long sent = 0;

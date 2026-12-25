@@ -22,7 +22,8 @@ public sealed partial class FtpConnection : FileConnection
 
     internal override int ParallelFiles => FtpLogins.ForFiles;
 
-    public override bool IsConnected => Volatile.Read(ref _disposed) == 0 && !Lost.IsCancellationRequested;
+    // The logins know first that the server is gone. This is told a moment later, and whoever has just got the error asks before that.
+    public override bool IsConnected => Volatile.Read(ref _disposed) == 0 && !Lost.IsCancellationRequested && !_logins.Lost.IsCancellationRequested;
 
     /// <summary>Logs in and finds out what the server can do.</summary>
     /// <exception cref="HostKeyRejectedException">Nobody vouches for the server's certificate. Nothing secret was sent.</exception>
