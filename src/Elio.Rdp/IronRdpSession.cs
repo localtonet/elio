@@ -159,7 +159,9 @@ internal sealed class IronRdpSession : IRdpSession
         {
             while (true)
             {
-                var (action, payload) = await _framed.ReadPdu(_closed.Token);
+                // Not cancelled when the session closes: the library would stop waiting for the read but leave it behind,
+                // and nobody would look at the error it then ends with. Closing the stream ends the read itself.
+                var (action, payload) = await _framed.ReadPdu();
                 ActiveStageOutputIterator outputs;
                 lock (_gate) outputs = _stage.Process(_image, action, payload);
                 using (outputs)
@@ -242,7 +244,7 @@ internal sealed class IronRdpSession : IRdpSession
             PduHint? hint = sequence.NextPduHint();
             Written written = hint is null
                 ? sequence.StepNoInput(buffer)
-                : sequence.Step(await _framed.ReadByHint(hint, _closed.Token), buffer);
+                : sequence.Step(await _framed.ReadByHint(hint), buffer);
             if (written.WrittenType != WrittenType.Nothing)
             {
                 var reply = new byte[(int)written.Size.Get()];
@@ -410,6 +412,8 @@ internal sealed class IronRdpSession : IRdpSession
 
         await _closed.CancelAsync();
         _outgoing.Writer.TryComplete();
+
+        // This is also what ends the read that is waiting for the server.
         await _stream.DisposeAsync();
         _client.Dispose();
         await Task.WhenAll(_reading, _writing, _tending);

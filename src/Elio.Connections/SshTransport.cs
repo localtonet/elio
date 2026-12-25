@@ -612,7 +612,7 @@ public sealed class SshTransport : ITerminalTransport
             if (await Task.WhenAny(ended, tooMuch.Task).ConfigureAwait(false) != ended)
             {
                 // Leaving here closes the channel. The command then ends with an error that nobody waits for, and
-                // an error nobody has looked at would be written down as a crash, so it is looked at here.
+                // an error nobody has looked at would be written down as one of Elio's own, so it is looked at here.
                 _ = ended.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return null;
             }

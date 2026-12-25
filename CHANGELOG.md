@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A finger that rested on that touchpad for a moment, which is a right click, had to be lifted before it could move the pointer again. It can go on now.
 - When Android ended a touch half way, for a gesture of its own, because the screen turned or because another app came up, the pointer of a remote desktop could stop for good, and the button that was held could stay down. The button is let go of now and the pointer goes on, and Android's swipe back no longer starts on the touchpad.
 - In Arabic, Hebrew and Persian the touchpad moved the pointer left when the finger went right, and had its two buttons the wrong way round.
+- Elio no longer says at its start that it closed unexpectedly when it had not. Closing a Remote Desktop pane, or giving up while one was connecting, could leave an error behind that was taken for a crash. An error that does not close Elio is now written to a file of its own in the logs folder, `error-….log`, and only a real crash is told about.
 
 ## [0.4.0] - 2026-12-24
 
