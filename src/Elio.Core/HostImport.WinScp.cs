@@ -17,15 +17,15 @@ public static partial class HostImport
     // The only values of a site that are taken out of the file. The password is not among them, so it is never kept, not even to be thrown away.
     private static readonly HashSet<string> WinScpValues = new(StringComparer.OrdinalIgnoreCase)
     {
-        "HostName", "PortNumber", "UserName", "FSProtocol", "PublicKeyFile", "IsWorkspace",
+        "HostName", "PortNumber", "UserName", "FSProtocol", "PublicKeyFile", "IsWorkspace", "Ftps", "RemoteDirectory",
     };
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <summary>
-    /// The sites in a WinSCP.ini that are reached over SSH, which is what SFTP and SCP run on. A site saved as
-    /// "prod/web1" is web1 in the folder prod, and the folder becomes a group. FTP, WebDAV and S3 sites are left
-    /// out. Passwords are not read.
+    /// The sites in a WinSCP.ini that are reached over SSH, which is what SFTP and SCP run on, or over FTP. A site saved
+    /// as "prod/web1" is web1 in the folder prod, and the folder becomes a group. WebDAV and S3 sites are left out.
+    /// Passwords are not read.
     /// </summary>
     /// <exception cref="ImportFormatException">The text has no section for a site, so it is not a WinSCP configuration.</exception>
     public static HostLibrary FromWinScpIni(string text)
@@ -121,9 +121,10 @@ public static partial class HostImport
         string Text(string key) => UnescapeWinScp(value(key) ?? string.Empty).Trim();
         bool Number(string key, out int number) => int.TryParse(value(key), NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
 
-        // 0 is SCP, 1 is SFTP that may fall back to SCP, and 2 is SFTP alone: all three run over SSH. The other
-        // numbers are FTP, WebDAV and S3. A site that names none is one that was left at SFTP.
-        if (Number("FSProtocol", out int protocol) && protocol is not (0 or 1 or 2)) return;
+        // 0 is SCP, 1 is SFTP that may fall back to SCP, and 2 is SFTP alone: all three run over SSH. 5 is FTP, and the
+        // other numbers are WebDAV and S3. A site that names none is one that was left at SFTP.
+        const int Ftp = 5;
+        if (Number("FSProtocol", out int protocol) && protocol is not (0 or 1 or 2 or Ftp)) return;
 
         // A workspace is the set of tabs that were open, saved under numbers instead of names. Each of them is
         // a site that is in the list already, or a connection nobody chose to keep.
@@ -134,6 +135,16 @@ public static partial class HostImport
         // A host name saved as "user@host" is taken apart by WinSCP when it loads the site, at the last "@".
         if (address.LastIndexOf('@') is >= 0 and var at) (user, address) = (address[..at], address[(at + 1)..]);
         if (address.Length == 0) return;
+
+        if (protocol == Ftp)
+        {
+            // 1 is encrypted from the start, 2 and 3 are encrypted once the server was asked. What WinSCP begins with is no
+            // encryption at all, so that says nothing about what somebody wanted.
+            Number("Ftps", out int encrypted);
+            FtpEncryption encryption = encrypted switch { 1 => FtpEncryption.FromTheStart, 2 or 3 => FtpEncryption.Required, _ => FtpEncryption.WhenOffered };
+            library.Hosts.Add(ImportedFtp(path[^1].Trim(), address, value("PortNumber"), user, encryption, Text("RemoteDirectory"), null, folders.Place(path[..^1])));
+            return;
+        }
 
         library.Hosts.Add(ImportedSsh(
             path[^1].Trim(),

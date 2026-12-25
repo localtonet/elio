@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Elio.Connections;
 
 namespace Elio.UI.Files;
 
@@ -170,7 +171,7 @@ public readonly record struct CompareTally(int OnlyHere, int Newer, int Older, i
 
 /// <summary>
 /// The differences between two folders: what only one side has, and the files both have that are not the same, by size or
-/// by a time of change further apart than <see cref="Tolerance"/>. Links on either side are left out, and the same name on
+/// by a time of change further apart than <see cref="Tolerance"/>, or than a server's list can tell. Links on either side are left out, and the same name on
 /// the other side with them, since a copy over a link would land wherever it points.
 /// </summary>
 public sealed class FolderComparison
@@ -306,8 +307,17 @@ public sealed class FolderComparison
         // A time that is not known, such as on a listing that left it out, cannot say which is newer.
         bool known = left.ModifiedUtc != DateTime.MinValue && right.ModifiedUtc != DateTime.MinValue;
         TimeSpan apart = known ? left.ModifiedUtc - right.ModifiedUtc : TimeSpan.Zero;
-        if (apart.Duration() <= Tolerance) return left.Size == right.Size ? null : CompareState.SizeDiffers;
+        if (apart.Duration() <= ToleranceFor(left, right)) return left.Size == right.Size ? null : CompareState.SizeDiffers;
         return apart > TimeSpan.Zero ? CompareState.LeftNewer : CompareState.RightNewer;
+    }
+
+    // Many an FTP server lists the time of a file without its seconds, and only the day of one that is older.
+    private static TimeSpan ToleranceFor(FileRow left, FileRow right)
+    {
+        TimeSpan tolerance = Tolerance;
+        foreach (RemoteEntry? entry in new[] { left.Remote, right.Remote })
+            if (entry?.TimeOff > tolerance) tolerance = entry.TimeOff;
+        return tolerance;
     }
 
     /// <summary>

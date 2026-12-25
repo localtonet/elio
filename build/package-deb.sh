@@ -45,7 +45,7 @@ Exec=elio
 Icon=elio
 Terminal=false
 Categories=System;TerminalEmulator;Network;
-Keywords=ssh;sftp;terminal;shell;
+Keywords=ssh;sftp;ftp;terminal;shell;
 StartupWMClass=elio
 EOF
 

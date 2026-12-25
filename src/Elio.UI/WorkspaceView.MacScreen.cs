@@ -91,7 +91,7 @@ public partial class WorkspaceView
     // Files dropped on the Mac's screen go to its desktop, over SFTP like any other transfer.
     private void AcceptFiles(RdpPane pane, HostEntry host)
     {
-        var queue = new TransferQueue(cancel => ConnectFilesAsync(host, static (_, _) => { }, cancel))
+        var queue = new TransferQueue(async cancel => await ConnectFilesAsync(host, static (_, _) => { }, cancel))
         {
             ResolveConflict = (_, path) => Dispatcher.UIThread.InvokeAsync(() => pane.Owner._dialogs.AskConflictAsync(path)),
         };

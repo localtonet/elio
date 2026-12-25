@@ -232,14 +232,24 @@ public sealed class HostImportOtherToolsTests
     }
 
     [Fact]
-    public void FileZilla_SftpSites_ComeInWithTheirFoldersAsGroups()
+    public void FileZilla_Sites_ComeInWithTheirFoldersAsGroups()
     {
         HostLibrary library = HostImport.FromFileZilla(FileZilla);
 
-        // The FTP, FTPS and S3 sites are left out, and so is the folder that held nothing else.
-        Assert.Equal(["Database", "Edge one", "Web one"], Names(library));
-        Assert.Equal(["Production", "Production/Edge"], GroupPaths(library));
-        Assert.All(library.Hosts, host => Assert.Equal(HostKind.Ssh, host.Kind));
+        // The S3 site is left out.
+        Assert.Equal(["Database", "Edge one", "Mirror", "Public downloads", "Web one"], Names(library));
+        Assert.Equal(["Production", "Production/Edge", "Production/Old FTP"], GroupPaths(library));
+        Assert.Equal(["Mirror", "Public downloads"], library.Hosts.Where(host => host.Kind == HostKind.Ftp).Select(host => host.Name).Order(StringComparer.Ordinal));
+        Assert.All(library.Hosts, host => Assert.True(host.Kind is HostKind.Ssh or HostKind.Ftp));
+
+        // A server that lets anyone in has no user, whatever the other program calls that one.
+        HostEntry downloads = Host(library, "Public downloads");
+        Assert.Equal(("ftp.example.com", 21, string.Empty, null), (downloads.Address, downloads.Port, downloads.User, GroupPath(library, downloads.GroupId)));
+        Assert.Null(downloads.Ftp);
+
+        HostEntry mirror = Host(library, "Mirror");
+        Assert.Equal(("ftps.example.com", 990, "mirror", "Production/Old FTP"), (mirror.Address, mirror.Port, mirror.User, GroupPath(library, mirror.GroupId)));
+        Assert.Equal(FtpEncryption.FromTheStart, mirror.Ftp!.Encryption);
 
         HostEntry web = Host(library, "Web one");
         Assert.Equal(("web1.example.com", 22, "deploy", null), (web.Address, web.Port, web.User, GroupPath(library, web.GroupId)));
@@ -257,6 +267,34 @@ public sealed class HostImportOtherToolsTests
         Assert.Equal(("2001:db8::10", 22, Environment.UserName, "Production/Edge"), (edge.Address, edge.Port, edge.User, GroupPath(library, edge.GroupId)));
 
         AssertHoldsNone(library, FileZillaPassword);
+    }
+
+    [Fact]
+    public void FileZilla_FtpSites_KeepHowTheyAreEncryptedAndWhereTheyOpen()
+    {
+        static string Site(string name, string more) => $"<Server><Host>{name}.example.com</Host>{more}<Name>{name}</Name></Server>";
+        HostLibrary library = HostImport.FromFileZilla(
+            "<FileZilla3><Servers>"
+            + Site("none said", string.Empty)
+            + Site("offered", "<Protocol>0</Protocol><Port>2121</Port><RemoteDir>1 0 3 srv 11 the web 2 x</RemoteDir>")
+            + Site("start", "<Protocol>3</Protocol><RemoteDir>1 0</RemoteDir>")
+            + Site("required", "<Protocol>4</Protocol><RemoteDir>1 0 4 home 8 ayşe web</RemoteDir><EncodingType>Custom</EncodingType><CustomEncoding>windows-1254</CustomEncoding>")
+            + Site("plain", "<Protocol>6</Protocol><RemoteDir>5 0 3 dos</RemoteDir><EncodingType>UTF-8</EncodingType>")
+            + Site("odd", "<Protocol>0</Protocol><RemoteDir>1 0 400 far</RemoteDir><EncodingType>Custom</EncodingType><CustomEncoding>no such set</CustomEncoding>")
+            + "</Servers></FileZilla3>");
+
+        (string, int, FtpEncryption, string?, string?)[] sites = [.. library.Hosts.Select(h => (h.Name, h.Port, h.Ftp?.Encryption ?? FtpEncryption.WhenOffered, h.Directory, h.Charset))];
+        Assert.Equal(
+            [
+                ("none said", 21, FtpEncryption.WhenOffered, null, null),
+                ("offered", 2121, FtpEncryption.WhenOffered, "/srv/the web 2 x", null),
+                ("start", 990, FtpEncryption.FromTheStart, null, null),
+                ("required", 21, FtpEncryption.Required, "/home/ayşe web", "Windows-1254"),
+                ("plain", 21, FtpEncryption.None, null, null),
+                ("odd", 21, FtpEncryption.WhenOffered, null, null),
+            ],
+            sites);
+        Assert.All(library.Hosts, host => Assert.Equal(HostKind.Ftp, host.Kind));
     }
 
     [Fact]
@@ -399,14 +437,18 @@ public sealed class HostImportOtherToolsTests
     }
 
     [Fact]
-    public void WinScpIni_SshSites_ComeInWithTheirFoldersAsGroups()
+    public void WinScpIni_Sites_ComeInWithTheirFoldersAsGroups()
     {
         HostLibrary library = HostImport.FromWinScpIni(WinScp);
 
-        // Left out: what new sites start from, the FTP, S3 and WebDAV sites, and the tabs of a saved workspace.
-        Assert.Equal(["Zażółć", "db 1", "edge", "web1"], Names(library));
+        // Left out: what new sites start from, the S3 and WebDAV sites, and the tabs of a saved workspace.
+        Assert.Equal(["Zażółć", "db 1", "edge", "ftp mirror", "web1"], Names(library));
         Assert.Equal(["prod", "prod/eu"], GroupPaths(library));
-        Assert.All(library.Hosts, host => Assert.Equal(HostKind.Ssh, host.Kind));
+        Assert.All(library.Hosts, host => Assert.Equal(host.Name == "ftp mirror" ? HostKind.Ftp : HostKind.Ssh, host.Kind));
+
+        HostEntry mirror = Host(library, "ftp mirror");
+        Assert.Equal(("ftp.example.com", 21, string.Empty, "prod"), (mirror.Address, mirror.Port, mirror.User, GroupPath(library, mirror.GroupId)));
+        Assert.Null(mirror.Ftp);
 
         HostEntry web = Host(library, "web1");
         Assert.Equal(("web1.example.com", 22, "deploy", null), (web.Address, web.Port, web.User, GroupPath(library, web.GroupId)));
@@ -426,6 +468,24 @@ public sealed class HostImportOtherToolsTests
         // Letters outside ASCII are UTF-8 behind a byte order mark, in names and in values alike.
         Assert.Equal(("pl.example.com", "józef"), (Host(library, "Zażółć").Address, Host(library, "Zażółć").User));
 
+        AssertHoldsNone(library, WinScpPassword);
+    }
+
+    // WinSCP starts with no encryption, so a site that says so may only never have been asked about it.
+    [Theory]
+    [InlineData("", 21, FtpEncryption.WhenOffered)]
+    [InlineData("Ftps=0", 21, FtpEncryption.WhenOffered)]
+    [InlineData("Ftps=1", 990, FtpEncryption.FromTheStart)]
+    [InlineData("Ftps=1\nPortNumber=2990", 2990, FtpEncryption.FromTheStart)]
+    [InlineData("Ftps=2", 21, FtpEncryption.Required)]
+    [InlineData("Ftps=3\nPortNumber=2121", 2121, FtpEncryption.Required)]
+    public void WinScpIni_FtpSites_KeepHowTheyAreEncryptedAndWhereTheyOpen(string more, int port, FtpEncryption encryption)
+    {
+        HostLibrary library = HostImport.FromWinScpIni($"[Sessions\\files]\nHostName=ftp.example.com\nUserName=deploy\nFSProtocol=5\nRemoteDirectory=/srv/the%20web\nPassword={WinScpPassword}\n{more}\n");
+
+        HostEntry site = Host(library, "files");
+        Assert.Equal((HostKind.Ftp, "ftp.example.com", port, "deploy", "/srv/the web"), (site.Kind, site.Address, site.Port, site.User, site.Directory));
+        Assert.Equal(encryption, site.Ftp?.Encryption ?? FtpEncryption.WhenOffered);
         AssertHoldsNone(library, WinScpPassword);
     }
 
@@ -475,9 +535,9 @@ public sealed class HostImportOtherToolsTests
         HostLibrary library = HostImport.FromWinScpIni("""
             [Sessions\Default%20Settings]
             HostName=template.example.com
-            [Sessions\ftp]
-            HostName=ftp.example.com
-            FSProtocol=5
+            [Sessions\bucket]
+            HostName=s3.example.com
+            FSProtocol=7
             [Sessions\empty]
             UserName=nobody
             [Sessions\web1\Settings]
@@ -519,13 +579,15 @@ public sealed class HostImportOtherToolsTests
             {
                 ftp.SetValue("HostName", "ftp.example.com");
                 ftp.SetValue("FSProtocol", 5, RegistryValueKind.DWord);
+                ftp.SetValue("Ftps", 3, RegistryValueKind.DWord);
                 ftp.SetValue("Password", WinScpPassword);
             }
 
             HostLibrary library = HostImport.ReadWinScpSessions(sessions);
 
-            Assert.Equal(["db 1", "web1"], Names(library));
+            Assert.Equal(["db 1", "ftp", "web1"], Names(library));
             Assert.Equal(["prod"], GroupPaths(library));
+            Assert.Equal((HostKind.Ftp, FtpEncryption.Required), (Host(library, "ftp").Kind, Host(library, "ftp").Ftp!.Encryption));
 
             HostEntry web1 = Host(library, "web1");
             Assert.Equal(("web1.example.com", 2200, "deploy", null), (web1.Address, web1.Port, web1.User, GroupPath(library, web1.GroupId)));

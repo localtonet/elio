@@ -897,8 +897,16 @@ public sealed partial class HostListView : UserControl
         HostKind.Local => $"{L.T("Local")} · {host.Address}",
         HostKind.Rdp => $"RDP · {host.User}@{host.Address}" + (host.Port == 3389 ? string.Empty : $":{host.Port}"),
         HostKind.Vnc => $"VNC · {(host.User.Length == 0 ? string.Empty : host.User + "@")}{host.Address}" + (host.Port == DesktopLogin.UsualVncPort ? string.Empty : $":{host.Port}"),
+        HostKind.Ftp => DescribeFtp(host),
         _ => DescribeSsh(host),
     };
+
+    private static string DescribeFtp(HostEntry host)
+    {
+        FtpEncryption encryption = host.Ftp?.Encryption ?? FtpEncryption.WhenOffered;
+        string protocol = encryption is FtpEncryption.Required or FtpEncryption.FromTheStart ? "FTPS" : "FTP";
+        return $"{protocol} · {(host.User.Length == 0 ? string.Empty : host.User + "@")}{host.Address}" + (host.Port == FtpSettings.PortFor(encryption) ? string.Empty : $":{host.Port}");
+    }
 
     // The user and port shown are the ones the server really connects with, which its group or its identity may supply.
     private static string DescribeSsh(HostEntry host)
@@ -910,10 +918,13 @@ public sealed partial class HostListView : UserControl
     private Control Row(HostEntry host, int depth)
     {
         string details = Describe(host);
-        bool ssh = host.Kind == HostKind.Ssh;
-        var menu = new List<MenuItem> { Item(L.T("Connect"), () => ConnectRequested?.Invoke(host)) };
-        if (ssh) menu.Add(Item(L.T("Open files"), () => FilesRequested?.Invoke(host)));
-        if (ssh) menu.Add(Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(host)));
+        bool ssh = host.Kind == HostKind.Ssh, ftp = host.Kind == HostKind.Ftp;
+
+        // An FTP server has nothing but files, and connecting to it opens them.
+        var menu = new List<MenuItem>();
+        if (!ftp) menu.Add(Item(L.T("Connect"), () => ConnectRequested?.Invoke(host)));
+        if (ssh || ftp) menu.Add(Item(L.T("Open files"), () => FilesRequested?.Invoke(host)));
+        if (ssh || ftp) menu.Add(Item(L.T("Open files with another server…"), () => FilesWithAnotherRequested?.Invoke(host)));
         menu.Add(Item(L.T("Open selected side by side"), () => OpenManyRequested?.Invoke(ActedOn(host))));
         if (ssh) menu.Add(Item(L.T("Run a command on selected"), () => RunManyRequested?.Invoke(ActedOn(host), null)));
         if (ssh) menu.Add(Item(L.T("Docker containers…"), () => DockerRequested?.Invoke(host)));

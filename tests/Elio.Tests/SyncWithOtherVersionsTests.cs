@@ -176,6 +176,7 @@ public sealed class SyncWithOtherVersionsTests
             Type type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
             if (type == typeof(string)) return "something";
             if (type == typeof(bool)) return true;
+            if (type == typeof(FtpSettings)) return new FtpSettings { Encryption = FtpEncryption.Required };
             if (type == typeof(int)) return 7;
             if (type == typeof(Guid)) return new Guid(7, 0, 0, new byte[8]);
             if (type == typeof(DesktopSettings)) return new DesktopSettings { Scale = 150 };

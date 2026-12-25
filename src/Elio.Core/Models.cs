@@ -26,6 +26,9 @@ public enum HostKind
 
     /// <summary>A desktop of any system, over VNC.</summary>
     Vnc,
+
+    /// <summary>The files of a server, over FTP. It has no terminal.</summary>
+    Ftp,
 }
 
 public enum SerialParity
@@ -173,6 +176,9 @@ public sealed class HostEntry : CarriesUnknown
     /// <summary>Variables set for a local shell, on top of the ones Elio itself has.</summary>
     public Dictionary<string, string> Environment { get; set; } = [];
 
+    /// <summary>What there is to say about an FTP server. Null leaves all of it to Elio.</summary>
+    public FtpSettings? Ftp { get; set; }
+
     /// <summary>A computer on the user's Localtonet account, reached through Localtonet. <see cref="Address"/> holds its device name.</summary>
     public bool Localtonet { get; set; }
 
@@ -194,13 +200,13 @@ public sealed class HostEntry : CarriesUnknown
 
     // What an entry did not have in 0.3.0. Whatever is added to it from now on belongs here as well: the versions after
     // that one carry along what they do not know, but that one goes on dropping it.
-    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, DesktopSettings? Desktop, Dictionary<string, JsonElement>? Unknown) Later
+    private (string? Notes, bool UseKerberos, string? TerminalType, string? Charset, DesktopSettings? Desktop, FtpSettings? Ftp, Dictionary<string, JsonElement>? Unknown) Later
     {
-        get => (Notes, UseKerberos, TerminalType, Charset, Desktop, Unknown);
-        set => (Notes, UseKerberos, TerminalType, Charset, Desktop, Unknown) = value;
+        get => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, Unknown);
+        set => (Notes, UseKerberos, TerminalType, Charset, Desktop, Ftp, Unknown) = value;
     }
 
-    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{DesktopSettings.TextOf(Desktop)}\n{Unknown?.Count}";
+    private string LaterText => $"{Notes}\n{UseKerberos}\n{TerminalType}\n{Charset}\n{DesktopSettings.TextOf(Desktop)}\n{FtpSettings.TextOf(Ftp)}\n{Unknown?.Count}";
 
     /// <summary>The user has changed this entry on this device.</summary>
     public void Changed(DateTime now) => ModifiedUtc = WholeUtc = now;
@@ -532,17 +538,18 @@ public sealed class IdentitySecret
 /// <summary>Everything saved about the user's servers. Passwords never go in here.</summary>
 public sealed class HostLibrary : IVersionedFile
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     private int _read = 1;
 
     // A version of Elio from before Remote Desktop takes an entry of a kind it does not know for a local shell, and
     // would run its address as a command. A library that holds one therefore says it needs a newer Elio; one that
     // holds none stays readable by the old ones. The same goes for VNC, once more: the first versions with Remote Desktop
-    // would not run such an entry, but hand it on through sync to those that do.
+    // would not run such an entry, but hand it on through sync to those that do. And for FTP, which the first versions with
+    // VNC hand on in the same way.
     public int SchemaVersion
     {
-        get => _read > CurrentVersion ? _read : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
+        get => _read > CurrentVersion ? _read : Holds(HostKind.Ftp) ? 4 : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
         set => _read = value;
     }
 
@@ -558,6 +565,10 @@ public sealed class HostLibrary : IVersionedFile
     /// <summary>VNC servers in such a file, apart from <see cref="Desktops"/> as well, which older versions do read.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HostEntry>? VncDesktops { get; set; }
+
+    /// <summary>FTP servers in such a file, apart from both.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? FtpServers { get; set; }
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 

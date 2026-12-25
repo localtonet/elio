@@ -496,8 +496,8 @@ public sealed class LocalFileSource : IFileSource
 }
 
 /// <summary>Files on a server.</summary>
-/// <param name="run">Runs a command on the server, for what SFTP cannot do. Null when the server may not be given commands.</param>
-public sealed class RemoteFileSource(Func<CancellationToken, Task<SftpConnection>> connection, Func<string, CancellationToken, Task<CommandResult>>? run = null) : IFileSource
+/// <param name="run">Runs a command on the server, for what SFTP cannot do. Null when the server may not be given commands, or knows none.</param>
+public sealed class RemoteFileSource(Func<CancellationToken, Task<FileConnection>> connection, Func<string, CancellationToken, Task<CommandResult>>? run = null) : IFileSource
 {
     // A line of a match is shown at most this long.
     private const int MaxLineLength = 200;
@@ -511,7 +511,7 @@ public sealed class RemoteFileSource(Func<CancellationToken, Task<SftpConnection
 
     public async Task<List<FileRow>> ListAsync(string path, CancellationToken cancellation)
     {
-        SftpConnection c = await connection(cancellation);
+        FileConnection c = await connection(cancellation);
         return (await c.ListAsync(path, cancellation)).Select(RowOf).ToList();
     }
 
@@ -543,7 +543,7 @@ public sealed class RemoteFileSource(Func<CancellationToken, Task<SftpConnection
         CommandResult result = await run(PermissionCommand.Build(folder.Path, mode), cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
 
-        // A server that would not run it, or has no chmod, is gone through over SFTP instead. Nothing was changed by this.
+        // A server that would not run it, or has no chmod, is gone through file by file instead. Nothing was changed by this.
         if (result.Failure is not null || result.ExitCode is null or 126 or 127) return null;
         if (result.ExitCode == 0) return [];
 

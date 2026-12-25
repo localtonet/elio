@@ -15,15 +15,15 @@ public static class LibraryFile
     public static string Write(HostLibrary library)
     {
         // Older versions read such a file without looking at its version, so Remote Desktop goes where they do not look,
-        // and VNC where those that know Remote Desktop do not either.
-        List<HostEntry> desktops = library.Hosts.Where(host => host.Kind == HostKind.Rdp).ToList();
-        List<HostEntry> vnc = library.Hosts.Where(host => host.Kind == HostKind.Vnc).ToList();
+        // VNC where those that know Remote Desktop do not either, and FTP where none of them does.
+        List<HostEntry>? Of(HostKind kind) => library.Hosts.Where(host => host.Kind == kind).ToList() is { Count: > 0 } some ? some : null;
         return JsonSerializer.Serialize(
             new HostLibrary
             {
-                Hosts = desktops.Count + vnc.Count == 0 ? library.Hosts : library.Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc)).ToList(),
-                Desktops = desktops.Count == 0 ? null : desktops,
-                VncDesktops = vnc.Count == 0 ? null : vnc,
+                Hosts = library.Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)).ToList(),
+                Desktops = Of(HostKind.Rdp),
+                VncDesktops = Of(HostKind.Vnc),
+                FtpServers = Of(HostKind.Ftp),
                 Groups = library.Groups,
                 Snippets = library.Snippets,
                 Identities = library.Identities,
@@ -43,6 +43,8 @@ public static class LibraryFile
             library.Desktops = null;
             library.Hosts.AddRange(library.VncDesktops ?? []);
             library.VncDesktops = null;
+            library.Hosts.AddRange(library.FtpServers ?? []);
+            library.FtpServers = null;
 
             // The file may have been written by anyone, and JSON can say null where the code expects a list.
             library.Hosts.RemoveAll(host => host is null);
@@ -55,6 +57,7 @@ public static class LibraryFile
             [
                 .. library.Hosts, .. library.Groups, .. library.Snippets, .. library.Identities ?? [],
                 .. library.Hosts.Select(host => host.Proxy), .. library.Groups.Select(group => group.Proxy),
+                .. library.Hosts.Select(host => host.Ftp),
                 .. library.Hosts.Select(host => host.Serial), .. library.Hosts.SelectMany(host => host.Forwards ?? []),
                 .. library.Hosts.Select(host => host.Desktop),
             ];
@@ -77,6 +80,7 @@ public static class LibraryFile
             foreach (HostEntry host in library.Hosts)
             {
                 host.Proxy = Usable(host.Proxy);
+                host.Ftp = FtpSettings.Stored(host.Ftp);
                 host.Name ??= string.Empty;
                 host.Address ??= string.Empty;
                 host.User ??= string.Empty;

@@ -24,7 +24,7 @@ public sealed class TransferQueueTests
     }
 
     // Waits for ever, until the queue gives up on it.
-    private static async Task<SftpConnection> NeverConnectsAsync(CancellationToken cancellation)
+    private static async Task<FileConnection> NeverConnectsAsync(CancellationToken cancellation)
     {
         await Task.Delay(Timeout.Infinite, cancellation);
         throw new InvalidOperationException("Unreachable.");
@@ -45,7 +45,7 @@ public sealed class TransferQueueTests
         await using var queue = new TransferQueue(_ =>
         {
             Interlocked.Increment(ref attempts);
-            return Task.FromException<SftpConnection>(problem);
+            return Task.FromException<FileConnection>(problem);
         });
 
         TransferJob job = queue.Upload([Path.Combine(TestData.Root, "nothing.txt")], "/srv");
@@ -64,7 +64,7 @@ public sealed class TransferQueueTests
         await using var queue = new TransferQueue(_ =>
         {
             Interlocked.Increment(ref attempts);
-            return Task.FromException<SftpConnection>(new System.Net.Sockets.SocketException(10061));
+            return Task.FromException<FileConnection>(new System.Net.Sockets.SocketException(10061));
         });
 
         TransferJob job = queue.Download([new RemoteEntry("a.txt", "/srv/a.txt", 3, DateTime.UtcNow, false, false, "rw-r--r--")], Path.Combine(TestData.Root, "downloads"));
@@ -81,7 +81,7 @@ public sealed class TransferQueueTests
         await using var queue = new TransferQueue(_ =>
         {
             Interlocked.Increment(ref attempts);
-            return Task.FromException<SftpConnection>(new LoginRefusedException(Nowhere, "no"));
+            return Task.FromException<FileConnection>(new LoginRefusedException(Nowhere, "no"));
         });
         TransferJob job = queue.Upload([Path.Combine(TestData.Root, "nothing.txt")], "/srv");
         await UntilAsync(queue, job, j => j.State == TransferState.Failed);

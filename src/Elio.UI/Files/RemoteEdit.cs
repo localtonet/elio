@@ -194,7 +194,7 @@ public sealed class RemoteEdit : IDisposable
 
     private readonly FileRow _row;
     private readonly string _folder;
-    private readonly Func<CancellationToken, Task<SftpConnection>> _connection;
+    private readonly Func<CancellationToken, Task<FileConnection>> _connection;
     private readonly DialogHost _dialogs;
     private readonly FileSystemWatcher _watcher;
     private readonly DispatcherTimer _settle;
@@ -203,7 +203,7 @@ public sealed class RemoteEdit : IDisposable
     private bool _pushing;
     private bool _pushAgain;
 
-    private RemoteEdit(FileRow row, string folder, string localPath, Func<CancellationToken, Task<SftpConnection>> connection, DialogHost dialogs)
+    private RemoteEdit(FileRow row, string folder, string localPath, Func<CancellationToken, Task<FileConnection>> connection, DialogHost dialogs)
     {
         _row = row;
         _folder = folder;
@@ -237,12 +237,12 @@ public sealed class RemoteEdit : IDisposable
     public event Action? Changed;
 
     /// <summary>Downloads a copy and opens it.</summary>
-    public static async Task<RemoteEdit> StartAsync(FileRow row, Func<CancellationToken, Task<SftpConnection>> connection, DialogHost dialogs)
+    public static async Task<RemoteEdit> StartAsync(FileRow row, Func<CancellationToken, Task<FileConnection>> connection, DialogHost dialogs)
     {
         string folder = CreateFolder();
 
         string local = Path.Combine(folder, LocalNames.Safe(row.Name));
-        SftpConnection c = await connection(CancellationToken.None);
+        FileConnection c = await connection(CancellationToken.None);
         await c.DownloadFileAsync(row.Path, local, row.ModifiedUtc, CancellationToken.None);
 
         var edit = new RemoteEdit(row, folder, local, connection, dialogs)
@@ -348,7 +348,7 @@ public sealed class RemoteEdit : IDisposable
             if (hash.AsSpan().SequenceEqual(_uploaded)) return;
 
             SetStatus(L.T("Uploading..."));
-            SftpConnection c = await _connection(CancellationToken.None);
+            FileConnection c = await _connection(CancellationToken.None);
 
             var now = await c.StatAsync(_row.Path, CancellationToken.None);
             if (now is { } server && (server.Size, server.ModifiedUtc) != _serverStamp)

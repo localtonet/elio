@@ -144,4 +144,20 @@ public static partial class HostImport
         GroupId = group,
         AutoReconnect = false,
     };
+
+    /// <summary>A server whose files are reached over FTP. Without a user it lets anyone in, and other programs have a name for that one.</summary>
+    /// <param name="folder">Where it opens. Only a whole path is taken: what another is counted from is up to that program.</param>
+    private static HostEntry ImportedFtp(string name, string address, string? port, string user, FtpEncryption encryption, string? folder, string? charset, Guid? group) => new()
+    {
+        Name = name.Length > 0 ? name : address,
+        Kind = HostKind.Ftp,
+        Address = address,
+        Port = PortOr(port, FtpSettings.PortFor(encryption)),
+        User = user.Equals("anonymous", StringComparison.OrdinalIgnoreCase) ? string.Empty : user,
+        Ftp = FtpSettings.Stored(new FtpSettings { Encryption = encryption }),
+        Directory = folder?.StartsWith('/') == true && folder.Length > 1 ? folder : null,
+        Charset = Charsets.NameOf(charset),
+        GroupId = group,
+        AutoReconnect = false,
+    };
 }

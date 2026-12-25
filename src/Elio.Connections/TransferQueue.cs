@@ -1,6 +1,5 @@
 using System.Net.Sockets;
 using Elio.Core;
-using Renci.SshNet;
 using Renci.SshNet.Common;
 
 namespace Elio.Connections;
@@ -211,7 +210,7 @@ internal sealed class TransferFile(TransferJob job, string source, string destin
     /// <summary>Where the file ends up: a path here for a download, on a server otherwise.</summary>
     public string Destination { get; } = destination;
 
-    /// <summary>Where the file is kept over SFTP until it is whole.</summary>
+    /// <summary>Where the file is kept until it is whole.</summary>
     public string Part => Job.PartOf(Destination);
 
     public long Size { get; } = size;
@@ -355,7 +354,7 @@ public sealed class TransferJob
         lock (_gate) _leftovers.Add(GivenName.Folded(destination));
     }
 
-    /// <summary>Where a file is kept over SFTP until it is whole: under a name that no other file of the job goes to.</summary>
+    /// <summary>Where a file is kept until it is whole: under a name that no other file of the job goes to.</summary>
     internal string PartOf(string destination)
     {
         string part = destination + SftpCopy.PartSuffix;
@@ -390,36 +389,36 @@ public sealed class TransferJob
 /// </summary>
 public sealed partial class TransferQueue : IAsyncDisposable
 {
-    private const int ParallelFiles = 4;
     private const int MaxRetrySeconds = 30;
     private static readonly TimeSpan IdleConnectionLifetime = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan WatchInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(25);
 
     /// <summary>One of the queue's servers: how to reach it, and the connection to it while there is one.</summary>
-    private sealed class Link(Func<CancellationToken, Task<SftpConnection>> connect)
+    private sealed class Link(Func<CancellationToken, Task<FileConnection>> connect)
     {
-        public Func<CancellationToken, Task<SftpConnection>> Connect { get; } = connect;
+        public Func<CancellationToken, Task<FileConnection>> Connect { get; } = connect;
 
-        public SftpConnection? Connection { get; set; }
+        public FileConnection? Connection { get; set; }
     }
 
     /// <summary>The connections one stretch of work runs on: one to each server its jobs need.</summary>
     private sealed class Session : IDisposable
     {
-        private readonly SftpConnection?[] _connections;
+        private readonly FileConnection?[] _connections;
         private readonly CancellationTokenSource _restart = new();
         private readonly CancellationTokenSource _ended;
 
-        public Session(SftpConnection?[] connections)
+        /// <param name="stop">The queue is being closed.</param>
+        public Session(FileConnection?[] connections, CancellationToken stop)
         {
             _connections = connections;
-            _ended = CancellationTokenSource.CreateLinkedTokenSource([_restart.Token, .. Connections.Select(c => c.Lost)]);
+            _ended = CancellationTokenSource.CreateLinkedTokenSource([_restart.Token, stop, .. Connections.Select(c => c.Lost)]);
         }
 
-        public IEnumerable<SftpConnection> Connections => _connections.OfType<SftpConnection>();
+        public IEnumerable<FileConnection> Connections => _connections.OfType<FileConnection>();
 
-        public SftpConnection Get(TransferServer server) => _connections[(int)server]!;
+        public FileConnection Get(TransferServer server) => _connections[(int)server]!;
 
         /// <summary>Whether this session has a connection to every server the job needs.</summary>
         public bool Covers(TransferJob job) => _connections[(int)job.Server] is not null && _connections[(int)job.TargetServer] is not null;
@@ -432,7 +431,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
         /// <summary>Nothing more can be done on these connections as they are.</summary>
         public bool IsOver => NeedsMore || !AllConnected;
 
-        /// <summary>Signalled when a connection breaks, or when the session has to be set up again.</summary>
+        /// <summary>Signalled when a connection breaks, when the session has to be set up again, and when nothing more is to be done.</summary>
         public CancellationToken Ended => _ended.Token;
 
         /// <summary>Stops the work in hand so that it can carry on with the missing connection added.</summary>
@@ -457,14 +456,14 @@ public sealed partial class TransferQueue : IAsyncDisposable
     private readonly Task _loop;
     private TaskCompletionSource _pulse = NewPulse();
 
-    public TransferQueue(Func<CancellationToken, Task<SftpConnection>> connect)
+    public TransferQueue(Func<CancellationToken, Task<FileConnection>> connect)
     {
         _links = [new Link(connect)];
         _loop = Task.Run(RunAsync);
     }
 
     /// <summary>A queue for two servers, which can copy between them as well as to and from this computer.</summary>
-    public TransferQueue(Func<CancellationToken, Task<SftpConnection>> connectFirst, Func<CancellationToken, Task<SftpConnection>> connectSecond)
+    public TransferQueue(Func<CancellationToken, Task<FileConnection>> connectFirst, Func<CancellationToken, Task<FileConnection>> connectSecond)
     {
         _links = [new Link(connectFirst), new Link(connectSecond)];
         _loop = Task.Run(RunAsync);
@@ -583,7 +582,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
         {
             if (file.Job.Kind == TransferKind.Download) SftpCopy.DeleteLocalPart(file.Destination, file.Part);
             else if (_links[(int)file.Job.TargetServer].Connection is { IsConnected: true } connection)
-                await SftpCopy.DeleteRemotePartAsync(connection.Client, file.Destination, _stop.Token, file.Part).ConfigureAwait(false);
+                await connection.DeletePartAsync(file.Part, _stop.Token).ConfigureAwait(false);
         }
     }
 
@@ -626,7 +625,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
             foreach (TransferJob job in _jobs.Where(IsWaitingOrRunning)) needed[(int)job.Server] = needed[(int)job.TargetServer] = true;
         }
 
-        var connections = new SftpConnection?[_links.Length];
+        var connections = new FileConnection?[_links.Length];
         for (int i = 0; i < _links.Length; i++)
         {
             if (!needed[i]) continue;
@@ -642,14 +641,14 @@ public sealed partial class TransferQueue : IAsyncDisposable
             connections[i] = link.Connection;
         }
 
-        return new Session(connections);
+        return new Session(connections, _stop.Token);
     }
 
     private void CloseConnections(bool onlyBroken)
     {
         foreach (Link link in _links)
         {
-            if (link.Connection is not SftpConnection connection || (onlyBroken && connection.IsConnected)) continue;
+            if (link.Connection is not FileConnection connection || (onlyBroken && connection.IsConnected)) continue;
 
             link.Connection = null;
             connection.Dispose();
@@ -716,7 +715,8 @@ public sealed partial class TransferQueue : IAsyncDisposable
                 Task watch = WatchAsync(session, finished.Token);
                 try
                 {
-                    await Task.WhenAll(Enumerable.Range(0, ParallelFiles).Select(_ => WorkerAsync(session))).ConfigureAwait(false);
+                    int parallel = session.Connections.Select(c => c.ParallelFiles).DefaultIfEmpty(1).Min();
+                    await Task.WhenAll(Enumerable.Range(0, parallel).Select(_ => WorkerAsync(session))).ConfigureAwait(false);
                     if (!session.AllConnected) failures = 1;
                 }
                 finally
@@ -760,7 +760,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
         {
             while (await timer.WaitForNextTickAsync(stop).ConfigureAwait(false))
             {
-                if (session.Connections.FirstOrDefault(c => !c.IsConnected) is SftpConnection broken)
+                if (session.Connections.FirstOrDefault(c => !c.IsConnected) is FileConnection broken)
                 {
                     broken.Abandon();
                     return;
@@ -782,7 +782,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
                 else if (DateTime.UtcNow - lastMoved > StallLimit)
                 {
                     // Between two servers there is no telling which one went quiet.
-                    foreach (SftpConnection connection in session.Connections) connection.Abandon();
+                    foreach (FileConnection connection in session.Connections) connection.Abandon();
                     return;
                 }
             }
@@ -793,8 +793,10 @@ public sealed partial class TransferQueue : IAsyncDisposable
         }
     }
 
-    // These need the user, so retrying on a timer would only repeat the refusal.
-    internal static bool IsLoginProblem(Exception ex) => ex is HostKeyRejectedException or LoginRefusedException or KeyPassphraseNeededException or OperationCanceledException;
+    // These need the user, so retrying on a timer would only repeat the refusal. An FTP server that refused something itself
+    // has a number for it, and may be less busy the next time. Without one it is Elio that cannot do anything with the server.
+    internal static bool IsLoginProblem(Exception ex) =>
+        ex is HostKeyRejectedException or LoginRefusedException or KeyPassphraseNeededException or FtpUnencryptedException or FtpException { Code: 0 } or OperationCanceledException;
 
     private void FailAll(string message)
     {
@@ -829,6 +831,10 @@ public sealed partial class TransferQueue : IAsyncDisposable
                     job.State = TransferState.Preparing;
                     return (job, null);
                 }
+
+                // A copy holds a login of each server, and has the one while it waits for the other. Where few are let in, two
+                // that go opposite ways could wait for each other without end.
+                if (job.Kind == TransferKind.Copy && _jobs.Any(j => j.Kind == TransferKind.Copy && j.Server != job.Server && j.Active.Count > 0)) continue;
 
                 if (job.State is TransferState.Running or TransferState.Reconnecting && job.Pending.First is { } node)
                 {
@@ -898,16 +904,20 @@ public sealed partial class TransferQueue : IAsyncDisposable
     {
         TransferJob job = file.Job;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(job.Control.Token, session.Ended, _stop.Token);
-        SftpClient client = session.Get(job.Server).Client;
+        FileConnection server = session.Get(job.Server);
 
         try
         {
-            await (job.Kind switch
+            if (job.Kind == TransferKind.Download)
             {
-                TransferKind.Upload => SftpCopy.UploadAsync(client, file.Source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part),
-                TransferKind.Download => SftpCopy.DownloadAsync(client, file.Source, file.Destination, file.ModifiedUtc, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part),
-                _ => SftpCopy.CopyAsync(client, session.Get(job.TargetServer).Client, file.Source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part),
-            }).ConfigureAwait(false);
+                await server.DownloadAsync(file.Source, file.Destination, file.ModifiedUtc, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part).ConfigureAwait(false);
+            }
+            else
+            {
+                // What comes from another server passes through as it arrives, and is not kept on this computer.
+                await using CopySource source = job.Kind == TransferKind.Upload ? new LocalFile(file.Source) : await server.OpenAsync(file.Source, linked.Token).ConfigureAwait(false);
+                await session.Get(job.TargetServer).ReceiveAsync(source, file.Destination, file.SetPosition, file.Add, linked.Token, LimitsFor(job.Kind), file.Part).ConfigureAwait(false);
+            }
 
             job.FileDone();
             Done(file);
@@ -937,7 +947,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
     };
 
     private static bool IsLinkProblem(Exception ex) =>
-        ex is SshConnectionException or SocketException or SshOperationTimeoutException or ObjectDisposedException
+        ex is SshConnectionException or SocketException or SshOperationTimeoutException or ObjectDisposedException or FtpLostException
         || (ex is OperationCanceledException)
         || (ex is IOException && ex.InnerException is SocketException);
 
@@ -958,7 +968,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
     private async Task PrepareAsync(TransferJob job, Session session)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(job.Control.Token, session.Ended, _stop.Token);
-        SftpConnection connection = session.Get(job.Server);
+        FileConnection connection = session.Get(job.Server);
         job.ResetProgress();
         Changed?.Invoke();
 
@@ -1020,7 +1030,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
         lock (_gate) job.Pending.AddLast(file);
     }
 
-    private async Task PlanUploadAsync(TransferJob job, SftpConnection connection, CancellationToken cancellation)
+    private async Task PlanUploadAsync(TransferJob job, FileConnection connection, CancellationToken cancellation)
     {
         var names = new Naming(this, job, On(connection, cancellation), cancellation);
 
@@ -1064,7 +1074,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
         }
     }
 
-    private async Task PlanDownloadAsync(TransferJob job, SftpConnection connection, CancellationToken cancellation)
+    private async Task PlanDownloadAsync(TransferJob job, FileConnection connection, CancellationToken cancellation)
     {
         var names = new Naming(this, job, Here, cancellation);
 
@@ -1093,7 +1103,7 @@ public sealed partial class TransferQueue : IAsyncDisposable
         foreach (RemoteEntry entry in job.RemoteSources) await PlanEntryAsync(entry, job.Target).ConfigureAwait(false);
     }
 
-    private async Task PlanCopyAsync(TransferJob job, SftpConnection source, SftpConnection target, CancellationToken cancellation)
+    private async Task PlanCopyAsync(TransferJob job, FileConnection source, FileConnection target, CancellationToken cancellation)
     {
         var names = new Naming(this, job, On(target, cancellation), cancellation);
 
