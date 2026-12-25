@@ -194,9 +194,10 @@ public sealed class VncSessionTests
     [Fact]
     public Task AScreenCannotChangeItsSizeOverAndOver() => RunAsync(async (visitor, session) =>
     {
-        // Two large pictures are made for every 24 bytes of this.
+        // Two new pictures are made for every 24 bytes of this. It ends by how many there were, so small ones do: over large
+        // ones a busy Mac took longer than anything here waits.
         var update = new Rfb().Update(65535);
-        for (int i = 0; i < 100; i++) update.Rect(0, 0, 4000 + i % 2, 4000, NewSize);
+        for (int i = 0; i < 100; i++) update.Rect(0, 0, 400 + i % 2, 400, NewSize);
         await visitor.SendAsync(update);
         Assert.IsType<VncException>(await EndAsync(session));
     });
