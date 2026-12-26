@@ -49,6 +49,35 @@ public class FtpTextTests
     }
 
     [Fact]
+    public void WhatAServerSays_SettlesNothing_ButANameInItDoes()
+    {
+        CultureInfo before = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("tr-TR");
+            if (CultureInfo.CurrentCulture.TextInfo.ANSICodePage != 1254) return;
+
+            // Half of a name that was asked for, as it stands in the message of a server that puts it in quotation marks.
+            var text = new FtpText(null);
+            text.Read([.. "550 '"u8, 0xC4, .. "\\x9f': No such file"u8]);
+            Assert.Equal(Encoding.UTF8.GetBytes("RETR ğ 日本.txt"), text.Write("RETR ğ 日本.txt"));
+
+            // It is still shown as what it most likely is.
+            string said = text.Read(Turkish);
+            Assert.Equal("Öğrenci", FtpText.ForPeople(said));
+            Assert.Equal("550 Öğrenci", new FtpReply(550, [said]).ToString());
+
+            Assert.Equal("/Öğrenci", text.ReadName("/" + said));
+            Assert.Equal([.. "CWD /"u8, .. Turkish], text.Write("CWD /Öğrenci"));
+            Assert.Equal("Öğrenci", text.Read(Turkish));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
+    }
+
+    [Fact]
     public void AServerThatPromisesUtf8_MayStillHaveAnOldName_WhichGoesBackAsItCame()
     {
         var text = new FtpText(null) { IsUtf8Promised = true };

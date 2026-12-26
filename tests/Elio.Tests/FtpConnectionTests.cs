@@ -167,13 +167,84 @@ public class FtpConnectionTests : TempDataDirectoryTest
         Assert.Single(server.Names("/"));
     }
 
+    // A greeting often comes from a file that somebody wrote long ago, whatever the names are in.
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public async Task WhatIsAtAPath_IsFoundOut(bool knowsMlsd, bool knowsSize)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatAServerSays_ShowsNothingAboutItsNames(bool saysUtf8)
     {
-        using var server = new FtpServer { KnowsMlsd = knowsMlsd, KnowsSize = knowsSize };
+        using var server = new FtpServer { Greeting = "Hoş geldiniz, iyi günler", GreetsIn = Charsets.Find("CP1254"), SaysUtf8 = saysUtf8, KnowsMlsd = false };
+        server.Put("/öğrenci 日本.txt", "içerik");
+        using FtpConnection connection = await ConnectAsync(server);
+
+        RemoteEntry entry = Assert.Single(await ListAsync(connection, "/"));
+        Assert.Equal("öğrenci 日本.txt", entry.Name);
+        await connection.RenameAsync(entry, "/şifre 日本.txt", CancellationToken.None).WaitAsync(Patience);
+        await connection.UploadFileAsync(Local("a.bin", [1]), "/ğ é.bin", CancellationToken.None).WaitAsync(Patience);
+
+        Assert.Equal(["şifre 日本.txt", "ğ é.bin"], server.Names("/").OrderDescending(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ANewNameThatCannotBeSent_IsNotBegunWith()
+    {
+        Encoding turkish = Charsets.Find("CP1254")!;
+        using var server = new FtpServer { Charset = turkish, SaysUtf8 = false, KnowsMlsd = false, InsistsOnTheNewName = true };
+        server.Put("/a.txt", "a");
+        FtpLogins logins = await FtpLogins.OpenAsync(server.Aim(charset: turkish), CancellationToken.None).WaitAsync(Patience);
+        FtpLine line = await logins.TakeAsync(CancellationToken.None);
+
+        await Assert.ThrowsAsync<IOException>(() => line.RenameAsync("/a.txt", "/日本.txt", CancellationToken.None));
+
+        Assert.True(line.IsReady);
+        Assert.DoesNotContain(server.Commands, c => c.StartsWith("RNFR", StringComparison.Ordinal));
+        logins.GiveBack(line);
+        logins.Leave();
+    }
+
+    [Fact]
+    public async Task ARenamingThatIsStoppedHalfway_LeavesNoLoginThatWaitsForTheRest()
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var goOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var server = new FtpServer
+        {
+            InsistsOnTheNewName = true,
+            Before = command =>
+            {
+                if (!command.StartsWith("RNFR", StringComparison.Ordinal)) return Task.CompletedTask;
+                asked.TrySetResult();
+                return goOn.Task;
+            },
+        };
+        server.Put("/a.txt", "a");
+        FtpLogins logins = await FtpLogins.OpenAsync(server.Target, CancellationToken.None).WaitAsync(Patience);
+        FtpLine line = await logins.TakeAsync(CancellationToken.None);
+        using var stop = new CancellationTokenSource();
+
+        Task renaming = line.RenameAsync("/a.txt", "/b.txt", stop.Token);
+        await asked.Task.WaitAsync(Patience);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renaming.WaitAsync(Patience));
+        goOn.SetResult();
+
+        Assert.False(await line.SettleAsync().WaitAsync(Patience));
+        logins.GiveBack(line);
+        FtpLine next = await logins.TakeAsync(CancellationToken.None).WaitAsync(Patience);
+        Assert.NotSame(line, next);
+        Assert.True((await next.AskAsync("NOOP", CancellationToken.None).WaitAsync(Patience)).IsDone);
+        logins.GiveBack(next);
+        logins.Leave();
+    }
+
+    [Theory]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public async Task WhatIsAtAPath_IsFoundOut(bool knowsMlsd, bool knowsSize, bool measuresFolders)
+    {
+        using var server = new FtpServer { KnowsMlsd = knowsMlsd, KnowsSize = knowsSize, MeasuresFolders = measuresFolders };
         server.Put("/srv/a.txt", "12345");
         using FtpConnection connection = await ConnectAsync(server);
 
@@ -283,12 +354,13 @@ public class FtpConnectionTests : TempDataDirectoryTest
     }
 
     // What each of these servers does not do is what is left to go wrong with a file that is sent under another name first.
-    public static TheoryData<string> Difficult => ["renames nothing", "renames over nothing", "overwrites nothing", "deletes nothing", "forbids the name", "appends nothing", "reads nothing"];
+    public static TheoryData<string> Difficult => ["renames nothing", "renames over nothing", "insists on the new name", "overwrites nothing", "deletes nothing", "forbids the name", "appends nothing", "reads nothing"];
 
     private static FtpServer Make(string difficulty) => difficulty switch
     {
         "renames nothing" => new FtpServer { Renames = false },
         "renames over nothing" => new FtpServer { RenamesOver = false },
+        "insists on the new name" => new FtpServer { InsistsOnTheNewName = true },
         "overwrites nothing" => new FtpServer { Overwrites = false },
         "deletes nothing" => new FtpServer { Deletes = false },
         "forbids the name" => new FtpServer { Forbids = p => p.EndsWith(".eliopart", StringComparison.Ordinal) },
@@ -442,6 +514,26 @@ public class FtpConnectionTests : TempDataDirectoryTest
         Assert.Equal(content, File.ReadAllBytes(to));
         Assert.Equal(goesOn ? (600_000L, 900_000L) : (0L, 1_500_000L), (position, got));
         Assert.False(File.Exists(to + ".eliopart"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACopyFromOneServerToAnother_IsTakenUpWhereItEnded(bool knowsRest)
+    {
+        using FtpServer from = new() { KnowsRest = knowsRest }, to = new();
+        byte[] content = Bytes(1_500_000);
+        from.Put("/a.bin", new FtpNode { Content = content });
+        to.Put("/a.bin.eliopart", new FtpNode { Content = content[..600_000] });
+        using FtpConnection source = await ConnectAsync(from), target = await ConnectAsync(to);
+        long sent = 0;
+
+        await using (CopySource file = await source.OpenAsync("/a.bin", CancellationToken.None).WaitAsync(Patience))
+            await target.ReceiveAsync(file, "/a.bin", static _ => { }, n => sent += n, CancellationToken.None).WaitAsync(Patience);
+
+        Assert.Equal(content, to["/a.bin"]!.Content);
+        Assert.Equal(["a.bin"], to.Names("/"));
+        Assert.Equal(900_000, sent);
     }
 
     [Fact]

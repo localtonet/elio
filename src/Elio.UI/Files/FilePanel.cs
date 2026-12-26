@@ -633,7 +633,8 @@ public sealed class FilePanel : UserControl
         items.AddRange([newFile, newFolder, copy, cut, paste, duplicate, rename]);
         if (permissions is not null) items.Add(permissions);
         items.Add(delete);
-        items.Add(new Separator());
+        var archives = new Separator();
+        items.Add(archives);
         items.AddRange([extractHere, extractTo, compress, new Separator(), copyPath, inFolder, refresh, otherUser]);
 
         var menu = new ContextMenu { ItemsSource = items };
@@ -657,7 +658,7 @@ public sealed class FilePanel : UserControl
 
             bool archive = real && oneFile && Archives.Detect(rows[0].Name) != ArchiveKind.None && Source.CanRunCommands;
             extractHere.IsVisible = extractTo.IsVisible = archive;
-            compress.IsVisible = Source.CanRunCommands;
+            compress.IsVisible = archives.IsVisible = Source.CanRunCommands;
             compress.IsEnabled = real;
             inFolder.IsVisible = rows is [{ Where: not null }] || rows is [{ IsContentHit: true }];
             otherUser.IsVisible = OtherUserRequested is not null;

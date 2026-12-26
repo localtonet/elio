@@ -111,7 +111,7 @@ public sealed partial class FtpConnection
             if (isPrivate) await SetModeAsync(line, part, OwnerOnly, cancellation).ConfigureAwait(false);
             if (asks)
             {
-                bool renames = (await line.AskAsync("RNFR " + part, cancellation).ConfigureAwait(false)).WantsMore;
+                bool renames = await line.RenamesAsync(part, cancellation).ConfigureAwait(false);
                 _logins.Facts.Renames = renames;
                 if (!renames)
                 {
@@ -226,7 +226,7 @@ public sealed partial class FtpConnection
     {
         try
         {
-            await RenameAsync(line, part, path, cancellation).ConfigureAwait(false);
+            await line.RenameAsync(part, path, cancellation).ConfigureAwait(false);
             return true;
         }
         catch (FtpException)
@@ -376,6 +376,7 @@ public sealed partial class FtpConnection
         private FtpLine? _line;
         private FtpData? _data;
         private long _at;
+        private int _forgotten;
 
         public override long Size => file.Size;
 
@@ -393,12 +394,13 @@ public sealed partial class FtpConnection
                 {
                     if (_data is null || _at != offset) await BeginAsync(offset).ConfigureAwait(false);
                     await FillAsync(buffer).ConfigureAwait(false);
+                    _forgotten = 0;
                     return;
                 }
                 catch (FtpUnresumedException)
                 {
                     // Turned away before anything of the file came.
-                    connection._logins.TryAnotherWay(_line!.Way);
+                    if (!_line!.IsForgotten || ++_forgotten > FtpLogins.Most) connection._logins.TryAnotherWay(_line.Way);
                     Close();
                 }
             }
@@ -408,8 +410,19 @@ public sealed partial class FtpConnection
         {
             Close();
             _line = await connection._logins.TakeAsync(_ended.Token).ConfigureAwait(false);
-            _data = await _line.BeginAsync("RETR " + file.FullPath, offset, sends: false, _ended.Token).ConfigureAwait(false);
             _at = offset;
+            try
+            {
+                _data = await _line.BeginAsync("RETR " + file.FullPath, offset, sends: false, _ended.Token).ConfigureAwait(false);
+            }
+            catch (FtpException) when (offset > 0)
+            {
+                // Perhaps it only sends whole files. Then what comes before that place is passed over.
+                _data = await _line.BeginAsync("RETR " + file.FullPath, from: 0, sends: false, _ended.Token).ConfigureAwait(false);
+                _at = 0;
+                byte[] passed = new byte[64 * 1024];
+                while (_at < offset) await FillAsync(passed.AsMemory(0, (int)Math.Min(passed.Length, offset - _at))).ConfigureAwait(false);
+            }
         }
 
         private async Task FillAsync(Memory<byte> buffer)

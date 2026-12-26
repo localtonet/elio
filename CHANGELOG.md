@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Cancelling a command in the very moment it ended by itself, or resizing a terminal just as its shell ended, could make the server close the whole connection, with every terminal and file panel that shared it.
+- On a Mac and on a phone, files could not be listed or copied over FTPS with servers that want each connection for a file to go on with the session of the login. vsftpd, ProFTPD and FileZilla Server want that unless they are told otherwise.
+- Such a server forgets a session after a while, or when a copy is stopped halfway. Elio took it for one that it cannot work with, and logs in again now.
+- Names on an FTP server were wrong, or not accepted, when its greeting or its messages were written in another character set than the names.
+- Files of 1 MB and more could not be sent to FTP servers that take no other command between the old and the new name of a file.
+- Some FTP servers have a size for folders too, and Elio took those folders for files.
+- A copy to another server that was cut short could not be taken up again where it came from an FTP server that only sends whole files.
+- The menu of a file on an FTP server had two lines on top of each other.
 
 ## [0.5.0] - 2026-12-26
 

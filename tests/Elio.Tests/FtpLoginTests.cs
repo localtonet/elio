@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -28,6 +29,7 @@ public class FtpLoginTests
         Encryption = target.Encryption,
         AllowUnencrypted = allowUnencrypted,
         Trust = trust,
+        Ways = target.Ways,
         Patience = patience ?? target.Patience,
     };
 
@@ -69,19 +71,22 @@ public class FtpLoginTests
         Assert.Null(connection.Certificate);
     }
 
-    [Fact]
-    public async Task ACertificateNobodyVouchesFor_IsAskedAboutBeforeAnythingSecretIsSent()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACertificateNobodyVouchesFor_IsAskedAboutBeforeAnythingSecretIsSent(bool withoutSystem)
     {
+        FtpWay[] ways = [new FtpWay(WithoutSystem: withoutSystem)];
         using var server = new FtpServer { Certificate = FtpServer.OwnCertificate };
         server.Put("/a.txt", "a");
         string fingerprint = "SHA256:" + Convert.ToBase64String(SHA256.HashData(FtpServer.OwnCertificate.RawData)).TrimEnd('=');
 
-        HostKeyRejectedException rejected = await Assert.ThrowsAsync<HostKeyRejectedException>(() => ConnectAsync(server.Aim(trusts: false)));
+        HostKeyRejectedException rejected = await Assert.ThrowsAsync<HostKeyRejectedException>(() => ConnectAsync(server.Aim(trusts: false, ways: ways)));
         Assert.Equal((fingerprint, "This device does not know who issued its certificate."), (rejected.Key.Fingerprint, rejected.Key.CertificateNote));
         Assert.Equal(["AUTH TLS"], server.Commands);
 
         HostKeyInfo? asked = null;
-        using FtpConnection connection = await ConnectAsync(With(server.Target, allowUnencrypted: false, trust: (place, key) =>
+        using FtpConnection connection = await ConnectAsync(With(server.Aim(ways: ways), allowUnencrypted: false, trust: (place, key) =>
         {
             Assert.Equal(("127.0.0.1", server.Port, "deploy"), (place.Host, place.Port, place.User));
             Assert.Null(place.Password);
@@ -116,13 +121,15 @@ public class FtpLoginTests
         Assert.False(server.LeftWaiting);
     }
 
-    [Fact]
-    public async Task AFileFromSomebodyElse_IsNotTaken()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFileFromSomebodyElse_IsNotTaken(bool withoutSystem)
     {
         using X509Certificate2 other = RdpConnectorTests.MakeCertificate();
         using var server = new FtpServer { Certificate = FtpServer.OwnCertificate, OtherCertificate = other };
         server.Put("/a.txt", "a");
-        using FtpConnection connection = await ConnectAsync(server.Target);
+        using FtpConnection connection = await ConnectAsync(server.Aim(ways: [new FtpWay(WithoutSystem: withoutSystem)]));
 
         FtpException refused = await Assert.ThrowsAsync<FtpException>(() => NamesAsync(connection));
 
@@ -225,13 +232,195 @@ public class FtpLoginTests
 
         FtpException error = await Assert.ThrowsAsync<FtpException>(() => NamesAsync(connection));
 
-        Assert.StartsWith("The server demands that the connection for the files goes on with the encrypted session of the login", error.Message);
-        Assert.Equal(2, tried.Count);
+        Assert.StartsWith(DemandsTheSession, error.Message);
+        Assert.Equal(OperatingSystem.IsMacOS() ? 2 : 3, tried.Count);
         Assert.All(tried, t => Assert.StartsWith("localhost ", t));
-        Assert.EndsWith("Tls12", tried[1]);
+        Assert.All(tried.Skip(1), t => Assert.EndsWith("Tls12", t));
 
-        // It is the files that do not go through. The connection itself is there, and is not what is wrong.
+        // It is the files that do not go through. The connection itself is there, and is not what is wrong. Whoever asks for
+        // the next one hears the same, and all of that is not gone through again.
         Assert.True(connection.IsConnected);
+        tried.Clear();
+        Assert.StartsWith(DemandsTheSession, (await Assert.ThrowsAsync<FtpException>(() => NamesAsync(connection))).Message);
+        Assert.Single(tried);
+    }
+
+    private const string DemandsTheSession = "The server demands that the connection for the files goes on with the encrypted session of the login";
+
+    [Fact]
+    public async Task AServerThatWantsTheSession_AndKnowsOnlyTheNewestEncryption_IsNotTakenForGone()
+    {
+        // Not every system has it.
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 20348)) return;
+
+        using var server = new FtpServer { Certificate = FtpServer.OwnCertificate, Speaks = SslProtocols.Tls13, Takes = static _ => false };
+        server.Put("/a.txt", "a");
+        using FtpConnection connection = await ConnectAsync(server.Aim("localhost", ways: [new FtpWay(), new FtpWay(WithoutSystem: true)]));
+
+        Assert.StartsWith(DemandsTheSession, (await Assert.ThrowsAsync<FtpException>(() => NamesAsync(connection))).Message);
+
+        Assert.True(connection.IsConnected);
+        await connection.CreateDirectoryAsync("/new", CancellationToken.None).WaitAsync(Patience);
+        Assert.NotNull(server["/new"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheSessionOfTheLogin_IsGoneOnWithOnEverySystem(bool onlyWithoutSystem)
+    {
+        var shakes = new List<FtpHandshake>();
+        using var server = new FtpServer
+        {
+            Certificate = FtpServer.OwnCertificate,
+            KeepsSessions = true,
+            Takes = shake =>
+            {
+                lock (shakes) shakes.Add(shake);
+                return shake.Resumed;
+            },
+        };
+        byte[] large = RandomNumberGenerator.GetBytes(3_000_000);
+        server.Put("/large.bin", new FtpNode { Content = large });
+        using FtpConnection connection = await ConnectAsync(server.Aim("localhost", ways: onlyWithoutSystem ? [new FtpWay(WithoutSystem: true)] : null));
+
+        for (int round = 0; round < 3; round++)
+        {
+            string name = $"/{round}.bin";
+            Task<byte[]> reading = connection.ReadAsync("/large.bin", int.MaxValue, CancellationToken.None);
+            Task<string[]> listing = NamesAsync(connection);
+            Task sending = SendAsync(connection, name, large);
+            Assert.Equal(large, await reading.WaitAsync(Patience));
+            Assert.Contains("large.bin", await listing);
+            await sending.WaitAsync(Patience);
+            Assert.Equal(large, server[name]!.Content);
+        }
+
+        Assert.True(shakes.Count(s => s.Resumed) >= 9);
+        Assert.All(shakes, s => Assert.Equal("localhost", s.Name, ignoreCase: true));
+        if (onlyWithoutSystem) Assert.All(shakes, s => Assert.True(s.Resumed));
+    }
+
+    // Under Linux the server gives the session away as a ticket, and under Windows it keeps it.
+    [Fact]
+    public async Task TheSessionThatTheSystemServes_IsGoneOnWithWithoutIt()
+    {
+        // A Mac's keeps none.
+        if (OperatingSystem.IsMacOS()) return;
+
+        var shakes = new List<FtpHandshake>();
+        using var server = new FtpServer
+        {
+            Certificate = FtpServer.OwnCertificate,
+            Takes = shake =>
+            {
+                lock (shakes) shakes.Add(shake);
+                return shake.Resumed;
+            },
+        };
+        server.Put("/a.txt", "a");
+        using FtpConnection connection = await ConnectAsync(server.Aim(ways: [new FtpWay(WithoutSystem: true)]));
+
+        for (int i = 0; i < 3; i++) Assert.Equal(["a.txt"], await NamesAsync(connection));
+
+        Assert.Equal([true, true, true], shakes.Select(s => s.Resumed));
+        Assert.All(shakes, s => Assert.Equal(string.Empty, s.Name));
+    }
+
+    // A server does not keep a session for ever. That says nothing about the way it was gone on with.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASessionThatTheServerHasForgotten_TakesAnotherLogin(bool givesUp)
+    {
+        int refused = 0;
+        using FtpServer server = OneFileForEachLogin([], () => refused++);
+        server.Put("/large.bin", new FtpNode { Content = new byte[3_000_000] });
+        using FtpConnection connection = await ConnectAsync(server.Aim(ways: [new FtpWay()]));
+
+        for (int i = 0; i < 3 * FtpLogins.Most; i++)
+        {
+            if (givesUp) Assert.Equal(1000, (await connection.ReadAsync("/large.bin", 1000, CancellationToken.None).WaitAsync(Patience)).Length);
+            else Assert.Equal(["large.bin"], await NamesAsync(connection));
+        }
+
+        Assert.NotEqual(0, refused);
+    }
+
+    [Fact]
+    public async Task FilesForAnotherServer_AlsoComeWhenASessionWasForgotten()
+    {
+        int refused = 0;
+        using FtpServer from = OneFileForEachLogin([], () => refused++), to = new();
+        byte[] content = RandomNumberGenerator.GetBytes(300_000);
+        from.Put("/a.bin", new FtpNode { Content = content });
+        using FtpConnection source = await ConnectAsync(from.Aim(ways: [new FtpWay()])), target = await ConnectAsync(to.Target);
+
+        for (int i = 0; i < 3 * FtpLogins.Most; i++)
+        {
+            await using CopySource file = await source.OpenAsync("/a.bin", CancellationToken.None).WaitAsync(Patience);
+            await target.ReceiveAsync(file, $"/{i}.bin", static _ => { }, static _ => { }, CancellationToken.None).WaitAsync(Patience);
+            Assert.Equal(content, to[$"/{i}.bin"]!.Content);
+        }
+
+        Assert.NotEqual(0, refused);
+    }
+
+    private static FtpServer OneFileForEachLogin(HashSet<int> seen, Action refused) => new()
+    {
+        Certificate = FtpServer.OwnCertificate,
+        Takes = shake =>
+        {
+            lock (seen)
+            {
+                if (seen.Add(shake.Login)) return true;
+                refused();
+                return false;
+            }
+        },
+    };
+
+    [Fact]
+    public async Task AServerThatForgetsEverySession_IsNotAskedWithoutEnd()
+    {
+        // The first connection of each login is for the permissions of the file that is to be replaced, and the second for the new one.
+        int asked = 0;
+        var seen = new HashSet<int>();
+        using var server = new FtpServer
+        {
+            Certificate = FtpServer.OwnCertificate,
+            KnowsMlsd = false,
+            Takes = shake =>
+            {
+                lock (seen)
+                {
+                    asked++;
+                    return seen.Add(shake.Login);
+                }
+            },
+        };
+        server.Put("/a.txt", "old");
+        using FtpConnection connection = await ConnectAsync(server.Aim(ways: [new FtpWay()]));
+
+        FtpException error = await Assert.ThrowsAsync<FtpException>(() => SendAsync(connection, "/a.txt", "new"u8.ToArray()).WaitAsync(Patience));
+
+        Assert.StartsWith(DemandsTheSession, error.Message);
+        Assert.Equal(2 * (FtpLogins.Most + 1), asked);
+        Assert.Equal("old", server.TextOf("/a.txt"));
+    }
+
+    private static async Task SendAsync(FtpConnection connection, string path, byte[] content)
+    {
+        string local = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        await File.WriteAllBytesAsync(local, content);
+        try
+        {
+            await connection.UploadFileAsync(local, path, CancellationToken.None);
+        }
+        finally
+        {
+            File.Delete(local);
+        }
     }
 
     // Whether a session is found again is up to the system on both sides, and this is the one that serves here.

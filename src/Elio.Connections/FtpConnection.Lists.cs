@@ -161,15 +161,16 @@ public sealed partial class FtpConnection
             }
         }
 
-        // The older way: only a file has a size, and only a folder can be gone into.
+        // The older way: only a folder can be gone into. That comes first, since some servers have a size for folders as well.
+        if ((await line.AskAsync("CWD " + path, cancellation).ConfigureAwait(false)).IsDone)
+            return new RemoteEntry(RemotePath.NameOf(path), path, 0, DateTime.MinValue, true, false, string.Empty);
+
         if (await FindSizeAsync(line, path, cancellation).ConfigureAwait(false) is { } size)
         {
             DateTime modified = await FindTimeAsync(line, path, cancellation).ConfigureAwait(false) ?? DateTime.MinValue;
             return new RemoteEntry(RemotePath.NameOf(path), path, size, modified, false, false, string.Empty);
         }
 
-        if ((await line.AskAsync("CWD " + path, cancellation).ConfigureAwait(false)).IsDone)
-            return new RemoteEntry(RemotePath.NameOf(path), path, 0, DateTime.MinValue, true, false, string.Empty);
         if (_logins.Facts.Has("SIZE")) return null;
 
         // It does not say how large a file is, so it says nothing about one that is there either.

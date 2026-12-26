@@ -69,7 +69,7 @@ internal sealed class FtpData : IDisposable
         try
         {
             _limit.CancelAfter(_patience);
-            if (Stream is SslStream secure) await secure.ShutdownAsync().WaitAsync(_limit.Token).ConfigureAwait(false);
+            await SayGoodbyeAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
         {
@@ -85,7 +85,7 @@ internal sealed class FtpData : IDisposable
         try
         {
             _limit.CancelAfter(_patience);
-            if (Stream is SslStream secure) await secure.ShutdownAsync().WaitAsync(_limit.Token).ConfigureAwait(false);
+            await SayGoodbyeAsync().ConfigureAwait(false);
             _socket.Shutdown(SocketShutdown.Send);
         }
         catch (Exception ex) when (Judge(ex) is { } judged)
@@ -97,6 +97,13 @@ internal sealed class FtpData : IDisposable
         // unread data is torn down instead, and with it goes the end of the file that is still on its way.
         _ = DrainAsync();
     }
+
+    private Task SayGoodbyeAsync() => Stream switch
+    {
+        SslStream secure => secure.ShutdownAsync().WaitAsync(_limit.Token),
+        ResumingTlsStream secure => secure.ShutdownAsync(_limit.Token),
+        _ => Task.CompletedTask,
+    };
 
     private async Task DrainAsync()
     {

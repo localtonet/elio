@@ -40,6 +40,7 @@ public sealed partial class FtpConnection : FileConnection
     private async Task<T> RunAsync<T>(Func<FtpLine, CancellationToken, Task<T>> work, CancellationToken cancellation)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, Lost);
+        int forgotten = 0;
         try
         {
             while (true)
@@ -52,7 +53,8 @@ public sealed partial class FtpConnection : FileConnection
                 catch (FtpUnresumedException)
                 {
                     // The server has turned the file away before anything of it went through, so all of it can be done again.
-                    _logins.TryAnotherWay(line.Way);
+                    // Where it only has forgotten the session, another login does. The others that are there may be no better.
+                    if (!line.IsForgotten || ++forgotten > FtpLogins.Most) _logins.TryAnotherWay(line.Way);
                 }
                 finally
                 {
@@ -103,7 +105,7 @@ public sealed partial class FtpConnection : FileConnection
     public override Task RenameAsync(RemoteEntry entry, string to, CancellationToken cancellation) => RunAsync(async (line, token) =>
     {
         if (await IsTakenAsync(line, entry.FullPath, to, token).ConfigureAwait(false)) throw new IOException(L.T("A file or folder with that name already exists."));
-        await RenameAsync(line, entry.FullPath, to, token).ConfigureAwait(false);
+        await line.RenameAsync(entry.FullPath, to, token).ConfigureAwait(false);
     }, cancellation);
 
     // Many servers put what is renamed in the place of what is there without a word.
@@ -114,13 +116,6 @@ public sealed partial class FtpConnection : FileConnection
         // Where capitals make no difference, the new name finds the old one. Only the list tells the two apart.
         return !from.Equals(to, StringComparison.OrdinalIgnoreCase)
             || (await ListAsync(line, RemotePath.Parent(to), cancellation).ConfigureAwait(false)).Any(e => e.Name == RemotePath.NameOf(to));
-    }
-
-    private static async Task RenameAsync(FtpLine line, string from, string to, CancellationToken cancellation)
-    {
-        FtpReply reply = await line.AskAsync("RNFR " + from, cancellation).ConfigureAwait(false);
-        if (!reply.WantsMore) throw reply.Refusal();
-        await line.DoAsync("RNTO " + to, cancellation).ConfigureAwait(false);
     }
 
     public override Task ChangeModeAsync(RemoteEntry entry, int mode, CancellationToken cancellation) => RunAsync((line, token) =>

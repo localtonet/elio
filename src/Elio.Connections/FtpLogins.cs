@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Security.Authentication;
 using Elio.Core;
 
 namespace Elio.Connections;
@@ -14,8 +15,8 @@ internal sealed class FtpLogins
     /// <summary>How many files may be on their way at once.</summary>
     public const int ForFiles = 2;
 
-    // One more, to look around with meanwhile.
-    private const int Most = ForFiles + 1;
+    /// <summary>One more, to look around with meanwhile.</summary>
+    public const int Most = ForFiles + 1;
 
     // A login that has been quiet for this long is asked whether it is still there before it is given something to do. After
     // the computer has been asleep it is not, and nothing has said so.
@@ -35,6 +36,7 @@ internal sealed class FtpLogins
     private readonly SemaphoreSlim _turns = new(Most);
 
     private int _way;
+    private bool _noWayLeft;
     private int _open;
     private int _users = 1;
     private bool _over;
@@ -44,13 +46,20 @@ internal sealed class FtpLogins
     {
         _target = target;
         Text = new FtpText(target.Charset);
-
-        // Under the server's name first, or without one where only its address is known, as every program does it. What
-        // comes after that is for servers that want the session of the login to be gone on with and did not see it.
-        _ways = IPAddress.TryParse(target.Host, out _)
-            ? [new FtpWay(OwnName: false, Older: false), new FtpWay(OwnName: true, Older: false), new FtpWay(OwnName: true, Older: true)]
-            : [new FtpWay(OwnName: false, Older: false), new FtpWay(OwnName: false, Older: true)];
+        _ways = target.Ways ?? WaysTo(target.Host);
         _way = Math.Min(WaysThatWorked.GetValueOrDefault(Place), _ways.Length - 1);
+    }
+
+    // Under the server's name first, or without one where only its address is known, as every program does it. What comes
+    // after that is for servers that want the session of the login to be gone on with and did not see it.
+    private static FtpWay[] WaysTo(string host)
+    {
+        // These systems begin a session of its own for each connection, whatever the server is called.
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() || OperatingSystem.IsAndroid()) return [new FtpWay(), new FtpWay(WithoutSystem: true)];
+
+        return IPAddress.TryParse(host, out _)
+            ? [new FtpWay(), new FtpWay(OwnName: true), new FtpWay(OwnName: true, Older: true), new FtpWay(WithoutSystem: true)]
+            : [new FtpWay(), new FtpWay(Older: true), new FtpWay(WithoutSystem: true)];
     }
 
     private string Place => $"{_target.Host}:{_target.Port.ToString(CultureInfo.InvariantCulture)}";
@@ -69,7 +78,18 @@ internal sealed class FtpLogins
     public static async Task<FtpLogins> OpenAsync(FtpTarget target, CancellationToken cancellation)
     {
         var logins = new FtpLogins(target);
-        FtpLine line = await FtpLine.OpenAsync(target, logins.Text, logins._ways[logins._way], null, cancellation).ConfigureAwait(false);
+        FtpLine line;
+        try
+        {
+            line = await FtpLine.OpenAsync(target, logins.Text, logins._ways[logins._way], null, cancellation).ConfigureAwait(false);
+        }
+        catch (AuthenticationException)
+        {
+            // It may have been set up anew. The next attempt begins with the first way again.
+            WaysThatWorked.TryRemove(logins.Place, out _);
+            throw;
+        }
+
         try
         {
             line.Facts.Home = await line.FindHomeAsync(cancellation).ConfigureAwait(false);
@@ -124,14 +144,17 @@ internal sealed class FtpLogins
             // Another file has been turned away in the same way, and that was seen to.
             if (_ways[_way] != tried) return;
 
-            if (_way + 1 == _ways.Length)
-            {
-                WaysThatWorked.TryRemove(Place, out _);
-                throw new FtpException(L.T("The server demands that the connection for the files goes on with the encrypted session of the login, and this device cannot do that. The demand can be turned off on the server: in vsftpd with require_ssl_reuse=NO, in ProFTPD with TLSOptions NoSessionReuseRequired."));
-            }
-
+            if (_noWayLeft || _way + 1 == _ways.Length) throw NoWayLeft();
             WaysThatWorked[Place] = ++_way;
         }
+    }
+
+    // What needs no connection of its own works all the same, so the logins are made as the first one was from now on.
+    private FtpException NoWayLeft()
+    {
+        (_way, _noWayLeft) = (0, true);
+        WaysThatWorked.TryRemove(Place, out _);
+        return new FtpException(L.T("The server demands that the connection for the files goes on with the encrypted session of the login, and this device cannot do that. The demand can be turned off on the server: in vsftpd with require_ssl_reuse=NO, in ProFTPD with TLSOptions NoSessionReuseRequired."));
     }
 
     /// <summary>Waits for a login that has nothing else to do. It has to be given back.</summary>
@@ -140,15 +163,21 @@ internal sealed class FtpLogins
         while (true)
         {
             await _turns.WaitAsync(cancellation).ConfigureAwait(false);
+            FtpWay way = default;
             try
             {
                 if (await FindIdleAsync(cancellation).ConfigureAwait(false) is { } idle) return idle;
 
-                FtpWay way;
                 lock (_gate) way = _ways[_way];
                 FtpLine line = await FtpLine.OpenAsync(_target, Text, way, Facts, cancellation).ConfigureAwait(false);
                 lock (_gate) _open++;
                 return line;
+            }
+            catch (AuthenticationException) when (way.WithoutSystem)
+            {
+                // It knows nothing but TLS 1.3, and the last way that was left does not know that.
+                _turns.Release();
+                lock (_gate) throw NoWayLeft();
             }
             catch (Exception) when (MakesDoWithLess(cancellation))
             {

@@ -28,7 +28,7 @@ internal sealed class FtpReply(int code, IReadOnlyList<string> lines)
     {
         get
         {
-            string words = string.Concat(string.Join(' ', Lines.Select(l => l.Trim()).Where(l => l.Length > 0)).Where(c => !char.IsControl(c) && !char.IsSurrogate(c)));
+            string words = string.Concat(string.Join(' ', Lines.Select(l => FtpText.ForPeople(l).Trim()).Where(l => l.Length > 0)).Where(c => !char.IsControl(c) && !char.IsSurrogate(c)));
             return words.Length <= LongestShown ? words : words[..LongestShown] + "…";
         }
     }

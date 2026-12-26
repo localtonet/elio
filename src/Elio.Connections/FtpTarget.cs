@@ -28,6 +28,9 @@ public sealed class FtpTarget
     /// <summary>How long the server may take for each of its answers.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>The ways to encrypt, one after the other, where they are not to be those that suit this system.</summary>
+    internal FtpWay[]? Ways { get; init; }
+
     /// <summary>The server as exceptions name it, which end up in logs and messages.</summary>
     internal SshEndpoint Endpoint => new(Host, Port, User);
 }

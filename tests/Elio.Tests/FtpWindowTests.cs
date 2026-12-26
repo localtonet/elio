@@ -237,6 +237,34 @@ public sealed class FtpWindowTests(WindowFixture app) : IDisposable
         });
     }
 
+    [Fact]
+    public void AMenuOnItsFiles_HasALineOnlyBetweenTwoEntries()
+    {
+        using var server = new FtpServer();
+        server.Put("/a.txt", "x");
+        HostEntry host = Entry(server);
+        Agreed(server);
+        With([host], FtpServer.Password, (window, workspace) =>
+        {
+            _ = workspace.OpenAsync(host);
+            FilesPane pane = UntilListed(window, "/", "a.txt");
+
+            // Nothing can be packed or unpacked there, since both take a command on the server.
+            foreach (FilePanel panel in new[] { pane.View.Local, pane.View.Remote })
+            {
+                ListBox list = window.Find<ListBox>("panel-list", panel);
+                window.Click(list, MouseButton.Right);
+                Control[] shown = [.. list.ContextMenu!.Items.OfType<Control>().Where(item => item.IsVisible)];
+                window.Press(PhysicalKey.Escape);
+
+                Assert.Equal(panel == pane.View.Local, shown.OfType<MenuItem>().Any(item => Equals(item.Header, L.T("Compress..."))));
+                Assert.IsNotType<Separator>(shown[0]);
+                Assert.IsNotType<Separator>(shown[^1]);
+                Assert.DoesNotContain(shown.Zip(shown.Skip(1)), pair => pair is { First: Separator, Second: Separator });
+            }
+        });
+    }
+
     // ---- What is asked --------------------------------------------------------------------------
 
     [Fact]

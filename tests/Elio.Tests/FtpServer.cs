@@ -8,6 +8,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Elio.Connections;
 using Elio.Core;
+using Org.BouncyCastle.Tls;
 
 namespace Elio.Tests;
 
@@ -27,7 +28,8 @@ internal sealed class FtpNode
 /// <summary>An encrypted connection for a file, as the server has seen it begin.</summary>
 /// <param name="Name">The name the client asked for.</param>
 /// <param name="Resumed">Whether it goes on with a session from before.</param>
-internal sealed record FtpHandshake(string Name, bool Resumed, SslProtocols Protocol);
+/// <param name="Login">Which login it belongs to, counted from 1.</param>
+internal sealed record FtpHandshake(string Name, bool Resumed, SslProtocols Protocol, int Login = 0);
 
 /// <summary>
 /// An FTP server with its files in memory, for one test. It can have the habits of many a real one: what it knows, what it
@@ -51,6 +53,8 @@ internal sealed class FtpServer : IDisposable
 
     // One for all connections: sessions are only found again by whoever has the one they were begun with.
     private readonly Lazy<SslStreamCertificateContext> _identity, _otherIdentity;
+    private readonly TlsSessions _sessions = new();
+    private int _loginsSoFar;
 
     public FtpServer()
     {
@@ -85,10 +89,16 @@ internal sealed class FtpServer : IDisposable
 
     public bool EncryptsFromTheStart { get; init; }
 
+    /// <summary>Encrypts without the system, and so that others can go on with a session wherever this runs. It has a certificate of its own for that.</summary>
+    public bool KeepsSessions { get; init; }
+
+    /// <summary>What it encrypts with. None is whatever the system has.</summary>
+    public SslProtocols Speaks { get; init; }
+
     /// <summary>Encrypts a file before it says that it is about to come, as ProFTPD does. Others do it after.</summary>
     public bool EncryptsBeforeItSaysSo { get; init; }
 
-    /// <summary>Whether it is gone at once when a file is through, where others wait for the client to say that it has everything.</summary>
+    /// <summary>Whether it is gone at once when a file is through, where others wait for the client to hang up.</summary>
     public bool ClosesAtOnce { get; init; }
 
     /// <summary>Whether it takes an encrypted connection for a file. Null takes every one.</summary>
@@ -99,6 +109,10 @@ internal sealed class FtpServer : IDisposable
     public bool KnowsMlsd { get; init; } = true;
     public bool KnowsFeat { get; init; } = true;
     public bool KnowsSize { get; init; } = true;
+
+    /// <summary>Whether it has a size for folders as well.</summary>
+    public bool MeasuresFolders { get; init; }
+
     public bool KnowsPasv { get; init; } = true;
     public bool KnowsChmod { get; init; } = true;
 
@@ -115,6 +129,10 @@ internal sealed class FtpServer : IDisposable
     public Encoding Charset { get; init; } = new UTF8Encoding(false);
     public bool SaysUtf8 { get; init; } = true;
 
+    /// <summary>What it says to everybody who comes, and what that is written in where it is not what the names are in.</summary>
+    public string Greeting { get; init; } = "Welcome to a server for tests";
+    public Encoding? GreetsIn { get; init; }
+
     /// <summary>A line of the older kind of list. The usual one is that of <c>ls -l</c>.</summary>
     public Func<string, FtpNode, string>? Lists { get; init; }
 
@@ -127,6 +145,13 @@ internal sealed class FtpServer : IDisposable
     public int MostLogins { get; init; } = int.MaxValue;
     public bool Renames { get; init; } = true;
     public bool RenamesOver { get; init; } = true;
+
+    /// <summary>Whether it takes nothing but the new name once it was told the old one. Others forget about it then.</summary>
+    public bool InsistsOnTheNewName { get; init; }
+
+    /// <summary>What it waits for before it answers a command.</summary>
+    public Func<string, Task>? Before { get; init; }
+
     public bool Deletes { get; init; } = true;
     public bool Overwrites { get; init; } = true;
     public bool Appends { get; init; } = true;
@@ -160,7 +185,7 @@ internal sealed class FtpServer : IDisposable
 
     public FtpTarget Target => Aim();
 
-    public FtpTarget Aim(string host = "127.0.0.1", FtpEncryption encryption = FtpEncryption.WhenOffered, string user = User, string? password = Password, bool trusts = true, Encoding? charset = null) => new()
+    public FtpTarget Aim(string host = "127.0.0.1", FtpEncryption encryption = FtpEncryption.WhenOffered, string user = User, string? password = Password, bool trusts = true, Encoding? charset = null, FtpWay[]? ways = null) => new()
     {
         Host = host,
         Port = Port,
@@ -170,6 +195,7 @@ internal sealed class FtpServer : IDisposable
         AllowUnencrypted = true,
         Charset = charset,
         Trust = trusts ? (_, _) => true : null,
+        Ways = ways,
         Patience = TimeSpan.FromSeconds(10),
     };
 
@@ -236,11 +262,13 @@ internal sealed class FtpServer : IDisposable
 
     private sealed class Login(FtpServer server, TcpClient client)
     {
+        private readonly int _number = Interlocked.Increment(ref server._loginsSoFar);
         private Stream _stream = client.GetStream();
         private TcpListener? _passive;
         private bool _in, _encrypted, _protected;
         private string _folder = "/";
         private string? _from;
+        private bool _renaming;
         private long _at;
 
         public void Close() => client.Dispose();
@@ -268,14 +296,16 @@ internal sealed class FtpServer : IDisposable
                     return;
                 }
 
-                await SayAsync("220-Welcome\r\n220-  to a server for tests\r\n220 ");
+                await _stream.WriteAsync((server.GreetsIn ?? server.Charset).GetBytes($"220-{server.Greeting}\r\n220-  and one more line\r\n220 \r\n"), server._stop.Token);
                 while (await ReadLineAsync() is { } line)
                 {
                     int space = line.IndexOf(' ');
                     string command = (space < 0 ? line : line[..space]).ToUpperInvariant();
                     lock (server._gate) server._commands.Add(command == "PASS" ? "PASS" : line);
                     if (command == "QUIT") break;
-                    await AnswerAsync(command, space < 0 ? string.Empty : line[(space + 1)..]);
+                    if (server.Before is { } before) await before(line);
+                    if (_renaming && server.InsistsOnTheNewName && command != "RNTO") await SayAsync("503 Incorrect sequence of commands: RNTO required after RNFR");
+                    else await AnswerAsync(command, space < 0 ? string.Empty : line[(space + 1)..]);
                 }
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException or AuthenticationException)
@@ -292,9 +322,17 @@ internal sealed class FtpServer : IDisposable
 
         private async Task EncryptAsync()
         {
-            var secure = new SslStream(_stream);
-            await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificateContext = server._identity.Value }, server._stop.Token);
-            _stream = secure;
+            if (server.KeepsSessions)
+            {
+                _stream = (await server._sessions.AcceptAsync(_stream)).Secure.Stream;
+            }
+            else
+            {
+                var secure = new SslStream(_stream);
+                await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificateContext = server._identity.Value, EnabledSslProtocols = server.Speaks }, server._stop.Token);
+                _stream = secure;
+            }
+
             _encrypted = true;
         }
 
@@ -397,7 +435,7 @@ internal sealed class FtpServer : IDisposable
                     break;
                 case "SIZE" when server.KnowsSize:
                     node = server[Real(rest)];
-                    await SayAsync(node is { IsDirectory: false } ? $"213 {node.Content.Length}" : "550 Could not get file size.");
+                    await SayAsync(node is { IsDirectory: false } || (node is not null && server.MeasuresFolders) ? $"213 {node.Content.Length}" : "550 Could not get file size.");
                     break;
                 case "MDTM" or "MFMT":
                     await TimeAsync(command, rest);
@@ -443,10 +481,12 @@ internal sealed class FtpServer : IDisposable
                     break;
                 case "RNFR":
                     _from = Full(rest);
-                    await SayAsync(server.Renames && server[_from] is not null ? "350 Ready for RNTO." : "550 RNFR command failed.");
+                    _renaming = server.Renames && server[_from] is not null;
+                    await SayAsync(_renaming ? "350 Ready for RNTO." : "550 RNFR command failed.");
                     break;
                 case "RNTO":
                     path = Full(rest);
+                    _renaming = false;
                     bool may = server.Renames && !server.Forbids(path) && (server.RenamesOver || server[path] is null);
                     if (may) server.Move(_from!, path);
                     await SayAsync(may ? "250 Rename successful." : "550 Rename failed.");
@@ -537,7 +577,7 @@ internal sealed class FtpServer : IDisposable
         }
 
         /// <summary>The connection for a file, encrypted if it was agreed to. Null if this server does not take it, which it has said then.</summary>
-        private async Task<(TcpClient Client, Stream Stream)?> OpenAsync()
+        private async Task<(TcpClient Client, Stream Stream, Func<Task>? SayGoodbye)?> OpenAsync()
         {
             if (_passive is not { } passive)
             {
@@ -551,22 +591,12 @@ internal sealed class FtpServer : IDisposable
             if (!_protected)
             {
                 await SayAsync("150 Opening data connection.");
-                return (data, data.GetStream());
+                return (data, data.GetStream(), null);
             }
 
             if (!server.EncryptsBeforeItSaysSo) await SayAsync("150 Opening data connection.");
-            var watched = new WatchedStream(data.GetStream());
-            var secure = new SslStream(watched);
-            string name = string.Empty;
-            await secure.AuthenticateAsServerAsync(
-                (_, hello, _, _) =>
-                {
-                    name = hello.ServerName;
-                    return ValueTask.FromResult(new SslServerAuthenticationOptions { ServerCertificateContext = (server.OtherCertificate is null ? server._identity : server._otherIdentity).Value });
-                },
-                null,
-                server._stop.Token);
-            if (server.Takes?.Invoke(new FtpHandshake(name, watched.IsResumed(), secure.SslProtocol)) == false)
+            (Stream stream, Func<Task> sayGoodbye, FtpHandshake shake) = await EncryptAsync(data.GetStream());
+            if (server.Takes?.Invoke(shake with { Login = _number }) == false)
             {
                 data.Dispose();
                 await SayAsync(server.NotTaken);
@@ -574,7 +604,35 @@ internal sealed class FtpServer : IDisposable
             }
 
             if (server.EncryptsBeforeItSaysSo) await SayAsync("150 Opening data connection.");
-            return (data, secure);
+            return (data, stream, sayGoodbye);
+        }
+
+        private async Task<(Stream Stream, Func<Task> SayGoodbye, FtpHandshake Shake)> EncryptAsync(Stream stream)
+        {
+            if (server.KeepsSessions)
+            {
+                (TlsServerProtocol protocol, FtpHandshake shake) = await server._sessions.AcceptAsync(stream);
+
+                // It hangs up as well.
+                return (protocol.Stream, () => Task.Run(protocol.Close), shake);
+            }
+
+            var watched = new WatchedStream(stream);
+            var secure = new SslStream(watched);
+            string name = string.Empty;
+            await secure.AuthenticateAsServerAsync(
+                (_, hello, _, _) =>
+                {
+                    name = hello.ServerName;
+                    return ValueTask.FromResult(new SslServerAuthenticationOptions
+                    {
+                        ServerCertificateContext = (server.OtherCertificate is null ? server._identity : server._otherIdentity).Value,
+                        EnabledSslProtocols = server.Speaks,
+                    });
+                },
+                null,
+                server._stop.Token);
+            return (secure, secure.ShutdownAsync, new FtpHandshake(name, watched.IsResumed(), secure.SslProtocol));
         }
 
         private bool Breaks(long passed, out FtpAccident what)
@@ -591,7 +649,7 @@ internal sealed class FtpServer : IDisposable
 
         private async Task SendAsync(byte[] bytes)
         {
-            if (await OpenAsync() is not var (data, stream)) return;
+            if (await OpenAsync() is not var (data, stream, sayGoodbye)) return;
             using (data)
             {
                 for (int at = 0; at < bytes.Length; at += 8192)
@@ -613,20 +671,21 @@ internal sealed class FtpServer : IDisposable
                     }
                 }
 
-                if (stream is SslStream secure) await secure.ShutdownAsync();
-                if (!server.ClosesAtOnce) await SeeOffAsync(data);
+                if (sayGoodbye is not null) await sayGoodbye();
+                if (!server.ClosesAtOnce && !server.KeepsSessions) await SeeOffAsync(data, told: sayGoodbye is not null);
             }
 
             await SayAsync("226 Transfer complete.");
         }
 
-        private async Task SeeOffAsync(TcpClient data)
+        // Whoever was told by the encryption that this was all is not told in the other way as well, and hangs up all the same.
+        private async Task SeeOffAsync(TcpClient data, bool told)
         {
             using var patience = CancellationTokenSource.CreateLinkedTokenSource(server._stop.Token);
             patience.CancelAfter(TimeSpan.FromSeconds(5));
             try
             {
-                data.Client.Shutdown(SocketShutdown.Send);
+                if (!told) data.Client.Shutdown(SocketShutdown.Send);
                 while (await data.Client.ReceiveAsync(new byte[1024], patience.Token) > 0)
                 {
                 }
@@ -657,7 +716,7 @@ internal sealed class FtpServer : IDisposable
 
             FtpNode node = before ?? server.Put(path, new FtpNode());
             if (!append) node.Content = node.Content[..(int)Math.Min(_at, node.Content.Length)];
-            if (await OpenAsync() is not var (data, stream)) return;
+            if (await OpenAsync() is not var (data, stream, _)) return;
 
             using (data)
             {

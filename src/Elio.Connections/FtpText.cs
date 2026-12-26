@@ -35,11 +35,26 @@ internal sealed class FtpText(Encoding? chosen)
         if (chosen is null && _old is null && !IsUtf8Promised && !Utf8.IsValid(bytes)) _old = UsualHere();
     }
 
-    public string Read(ReadOnlySpan<byte> bytes)
+    public string Read(ReadOnlySpan<byte> bytes) =>
+        (chosen ?? _old) is { } known ? known.GetString(bytes) : Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : ReadKeeping(bytes);
+
+    /// <summary>Reads a name again that came in an answer and not in a list, now that it is known to be one.</summary>
+    /// <remarks>
+    /// Nothing else that a server says shows what its names are in. A greeting may come from a file that somebody wrote
+    /// long ago, and a message can hold half of the name it was asked about.
+    /// </remarks>
+    public string ReadName(string read)
     {
+        if (chosen is not null || _old is not null) return read;
+
+        byte[] bytes = Write(read);
         LookAt(bytes);
-        return (chosen ?? _old) is { } known ? known.GetString(bytes) : Utf8.IsValid(bytes) ? Encoding.UTF8.GetString(bytes) : ReadKeeping(bytes);
+        return Read(bytes);
     }
+
+    /// <summary>What the server said, for people to read. Where it is no UTF-8 it is most likely in the set that is usual here.</summary>
+    public static string ForPeople(string read) =>
+        read.Any(c => c is >= (char)(Kept + 0x80) and <= (char)(Kept + 0xFF)) ? UsualHere().GetString(new FtpText(null).Write(read)) : read;
 
     /// <exception cref="IOException">There is something in it that the set has no letter for.</exception>
     public byte[] Write(string text)

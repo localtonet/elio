@@ -17,7 +17,8 @@ namespace Elio.Connections;
 /// </summary>
 /// <param name="OwnName">Under a name that is made up, where the server is known by its address alone: a session that has no name is not found again on every system.</param>
 /// <param name="Older">With TLS 1.2 at most.</param>
-internal readonly record struct FtpWay(bool OwnName, bool Older);
+/// <param name="WithoutSystem">Made by Elio, for systems that go on with no session.</param>
+internal readonly record struct FtpWay(bool OwnName = false, bool Older = false, bool WithoutSystem = false);
 
 /// <summary>What an FTP server says about itself once somebody has logged in, and what it was seen to do. All logins to it share this.</summary>
 internal sealed class FtpFacts
@@ -105,15 +106,19 @@ internal sealed partial class FtpLine : IDisposable
     private int _start;
     private int _end;
     private byte[]? _certificate;
+    private TlsMemory? _session;
     private Task<FtpReply>? _coming;
 
     // How many commands have not been answered to the end. The first thing a server says is nobody's answer, but waited for as well.
     private int _owed = 1;
 
-    // A place in a file has been named, and the file not yet.
-    private bool _placed;
+    // The first half of something was said: a place in a file and not the file yet, or an old name and not the new one.
+    private bool _halfSaid;
     private bool _isIn;
     private bool _extended;
+
+    // A file went over an encrypted connection, to its end or until it was given up.
+    private bool _hadFile;
     private int _disposed;
     private volatile bool _broken;
 
@@ -146,10 +151,15 @@ internal sealed partial class FtpLine : IDisposable
 
     private bool IsEncrypted => _certificate is not null;
 
-    /// <summary>Whether it can be told something: it is there, and everything it was told before has been answered.</summary>
-    public bool IsReady => !_broken && _owed == 0 && !_placed && _coming is null or { IsCompleted: false };
+    /// <summary>Whether it can be used for something else: it is there, and everything it was told before has been answered.</summary>
+    public bool IsReady => Listens && !IsForgotten;
+
+    private bool Listens => !_broken && _owed == 0 && !_halfSaid && _coming is null or { IsCompleted: false };
 
     public bool IsBroken => _broken;
+
+    /// <summary>The server has taken files that go on with its session and does not know that any more. Another login has a new one.</summary>
+    public bool IsForgotten { get; private set; }
 
     /// <summary>When it was last used, on the clock of <see cref="Environment.TickCount64"/>.</summary>
     public long UsedAt { get; private set; }
@@ -291,7 +301,7 @@ internal sealed partial class FtpLine : IDisposable
             path.Append(words[i]);
         }
 
-        return path.Length > 0 && path[0] == '/' ? path.ToString() : "/";
+        return path.Length > 0 && path[0] == '/' ? _text.ReadName(path.ToString()) : "/";
     }
 
     /// <summary>Tells the server something and waits for how it went.</summary>
@@ -310,13 +320,53 @@ internal sealed partial class FtpLine : IDisposable
         return reply.IsDone ? reply : throw reply.Refusal();
     }
 
-    // Half a command would be read together with the next one. So it is sent whole, also when it is given up on meanwhile.
-    private async Task SendAsync(string command)
+    /// <summary>Gives a file or a folder another name.</summary>
+    /// <exception cref="FtpException">The server would not.</exception>
+    public async Task RenameAsync(string from, string to, CancellationToken cancellation)
     {
-        // The rest of such a name would be a command of its own.
-        if (command.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0) throw new IOException(L.T("That name is not valid."));
+        FtpReply reply = await BeginRenamingAsync(from, to, cancellation).ConfigureAwait(false);
+        if (reply.WantsMore) reply = await EndRenamingAsync(to, cancellation).ConfigureAwait(false);
+        if (!reply.IsDone) throw reply.Refusal();
+    }
 
-        byte[] bytes = [.. _text.Write(command), (byte)'\r', (byte)'\n'];
+    /// <summary>Whether the server would give a file another name. It keeps the one it has.</summary>
+    public async Task<bool> RenamesAsync(string path, CancellationToken cancellation)
+    {
+        if (!(await BeginRenamingAsync(path, path, cancellation).ConfigureAwait(false)).WantsMore) return false;
+
+        await EndRenamingAsync(path, cancellation).ConfigureAwait(false);
+        return true;
+    }
+
+    // Some servers take nothing else from now on until they have been told the new name.
+    private async Task<FtpReply> BeginRenamingAsync(string from, string to, CancellationToken cancellation)
+    {
+        // So it is seen first whether that can be said at all.
+        Encode("RNTO " + to);
+        byte[] bytes = Encode("RNFR " + from);
+        _halfSaid = true;
+        await SendAsync(bytes).ConfigureAwait(false);
+        FtpReply reply = await NextAsync(cancellation).ConfigureAwait(false);
+        if (!reply.WantsMore) _halfSaid = false;
+        return reply;
+    }
+
+    private async Task<FtpReply> EndRenamingAsync(string to, CancellationToken cancellation)
+    {
+        await SendAsync("RNTO " + to).ConfigureAwait(false);
+        _halfSaid = false;
+        return await NextAsync(cancellation).ConfigureAwait(false);
+    }
+
+    private byte[] Encode(string command) =>
+        // The rest of such a name would be a command of its own.
+        command.AsSpan().IndexOfAny('\r', '\n', '\0') >= 0 ? throw new IOException(L.T("That name is not valid.")) : [.. _text.Write(command), (byte)'\r', (byte)'\n'];
+
+    private Task SendAsync(string command) => SendAsync(Encode(command));
+
+    // Half a command would be read together with the next one. So it is sent whole, also when it is given up on meanwhile.
+    private async Task SendAsync(byte[] bytes)
+    {
         _owed++;
         try
         {
@@ -449,11 +499,26 @@ internal sealed partial class FtpLine : IDisposable
 
     private async Task<Stream> EncryptAsync(Stream stream, Func<X509Certificate2?, SslPolicyErrors, bool> judge, CancellationToken cancellation)
     {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(_target.Patience);
+        if (Way.WithoutSystem)
+        {
+            try
+            {
+                // The first one is the login itself, and the others go on with its session.
+                ResumingTlsStream made = await ResumingTlsStream.ConnectAsync(stream, IPAddress.TryParse(_target.Host, out _) ? null : AsciiName(_target.Host), _session, judge, limit.Token).ConfigureAwait(false);
+                _session ??= made.Memory;
+                return made;
+            }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+            {
+                throw Lost(new TimeoutException());
+            }
+        }
+
         var secure = new SslStream(stream);
         try
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-            limit.CancelAfter(_target.Patience);
             await secure.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
             {
                 TargetHost = _name,
@@ -554,17 +619,17 @@ internal sealed partial class FtpLine : IDisposable
             if (from > 0)
             {
                 // Holds for the next file, whichever that is. If this one is not asked for any more, the login cannot be used for another.
-                _placed = true;
+                _halfSaid = true;
                 FtpReply placed = await AskAsync("REST " + from.ToString(CultureInfo.InvariantCulture), cancellation).ConfigureAwait(false);
                 if (!placed.WantsMore)
                 {
-                    _placed = false;
+                    _halfSaid = false;
                     throw placed.Refusal();
                 }
             }
 
             await SendAsync(command).ConfigureAwait(false);
-            _placed = false;
+            _halfSaid = false;
 
             // Some servers say that they will send once the connection is encrypted, and others before they begin with that.
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -588,7 +653,7 @@ internal sealed partial class FtpLine : IDisposable
                 }
                 else if (!reply.IsOpening)
                 {
-                    throw IsAboutSession(reply) ? new FtpUnresumedException() : reply.Refusal();
+                    throw IsAboutSession(reply) ? Unresumed() : reply.Refusal();
                 }
 
                 data.Stream = await encrypted.ConfigureAwait(false);
@@ -624,6 +689,7 @@ internal sealed partial class FtpLine : IDisposable
         FtpReply reply = await NextAsync(cancellation).ConfigureAwait(false);
         data.Dispose();
         if (!reply.IsDone) throw Judge(reply, null);
+        _hadFile = true;
     }
 
     // An answer that came before its time. It is the only one there will be, so it is had again at the end.
@@ -652,10 +718,17 @@ internal sealed partial class FtpLine : IDisposable
 
     private Exception Judge(FtpReply reply, Exception? broken)
     {
-        if (IsAboutSession(reply)) return new FtpUnresumedException();
+        if (IsAboutSession(reply)) return Unresumed();
 
         // With these it says no more than that the connection for the file broke. That can be made again.
         return reply.IsDone || reply.Code is 425 or 426 ? Lost(broken ?? new IOException(reply.ToString())) : reply.Refusal();
+    }
+
+    private FtpUnresumedException Unresumed()
+    {
+        // Servers do not keep a session for ever, and some drop it when a file is given up halfway.
+        IsForgotten = _hadFile;
+        return new FtpUnresumedException();
     }
 
     // What servers say who want the session of the login to be gone on with: vsftpd, FileZilla and ProFTPD.
@@ -715,8 +788,9 @@ internal sealed partial class FtpLine : IDisposable
     {
         try
         {
+            if (_owed > 0) _hadFile = true;
             using var limit = new CancellationTokenSource(SettleTimeout);
-            while (!_broken && !_placed && _owed > 0) await NextAsync(limit.Token).ConfigureAwait(false);
+            while (!_broken && !_halfSaid && _owed > 0) await NextAsync(limit.Token).ConfigureAwait(false);
             return IsReady;
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException)
@@ -752,7 +826,7 @@ internal sealed partial class FtpLine : IDisposable
     /// <summary>Says goodbye, so that the server counts one login less at once, and closes.</summary>
     public void Leave()
     {
-        if (!IsReady)
+        if (!Listens)
         {
             Dispose();
             return;
