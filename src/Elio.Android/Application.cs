@@ -24,6 +24,8 @@ public class Application(nint javaReference, JniHandleOwnership transfer) : Aval
         AppServices.Authenticate = DeviceCheck.AuthenticateAsync;
         AppServices.KeepAwake = AiToolsService.KeepAwake;
         RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
+        MacScreenSupport.Decoder = (width, height) => new H264Decoder(width, height);
+        MacScreenSupport.Wish = H264Decoder.Wish;
         base.OnCreate();
         Log.Info(LogTag, AppServices.Vault.IsAvailable ? "The vault is kept by the device's key store." : "The vault could not be set up; secrets last for this run only.");
     }

@@ -12,6 +12,9 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
     /// <summary>What was asked for the last time.</summary>
     public RdpTarget? Asked { get; private set; }
 
+    /// <summary>Whether there is nothing on the computer that would answer.</summary>
+    public bool Absent { get; init; }
+
     /// <summary>Whether its desktops draw letters and windows larger when they are told to.</summary>
     public bool Scales { get; init; }
 
@@ -22,8 +25,8 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
     {
         Tried.Enqueue($"{target.User} / {target.Password}");
         Asked = target;
-        return accepts?.Invoke(target) == false
-            ? Task.FromException<IRdpSession>(new RdpLoginException("The computer did not accept that."))
+        return Absent ? Task.FromException<IRdpSession>(new RdpNoAnswerException(new EndOfStreamException("Nothing here.")))
+            : accepts?.Invoke(target) == false ? Task.FromException<IRdpSession>(new RdpLoginException("The computer did not accept that."))
             : Task.FromResult<IRdpSession>(Open = new Desktop { Scales = Scales });
     }
 

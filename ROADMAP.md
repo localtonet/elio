@@ -11,7 +11,7 @@ To ask for something that is not here, or to say which of these matters to you, 
 
 ## Later
 
-- **Remote desktops.** Video and a Remote Desktop Gateway in Elio's own view. Encrypted VNC logins (VeNCrypt). A Mac's screen from Elio on macOS and Linux, which only Elio on Windows opens today.
+- **Remote desktops.** Video and a Remote Desktop Gateway in Elio's own view. Encrypted VNC logins (VeNCrypt). A Mac's screen from Elio on macOS, Linux and iOS, which only Elio on Windows and Android opens today.
 - **More ways to log in.** Smart cards without an SSH agent in between, and passing a Kerberos ticket on to the server.
 - **Sync.** A list of the devices that sync, with a way to remove one. A group of servers shared with a team.
 - **Phones.** The iPhone and iPad app on the App Store. iOS stops an app soon after it leaves the screen, so connections cannot be kept open there the way Android keeps them; the plan is to make coming back quick, and to lean on Mosh and tmux for what has to survive.

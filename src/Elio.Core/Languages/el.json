@@ -1631,6 +1631,8 @@
   "Sent to {0}: {1}": "Στάλθηκε στον διακομιστή {0}: {1}",
   "Follow the terminal's folder: on / off": "Παρακολούθηση του φακέλου του τερματικού: ενεργή / ανενεργή",
   "About Elio": "Πληροφορίες για το Elio",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.": "Το {0} είναι Mac και οι υπολογιστές Mac δεν χρησιμοποιούν την απομακρυσμένη επιφάνεια εργασίας. Το Elio δείχνει την οθόνη ενός Mac με άλλον τρόπο.",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.": "Το {0} είναι Mac και οι υπολογιστές Mac δεν χρησιμοποιούν την απομακρυσμένη επιφάνεια εργασίας. Προς το παρόν το Elio μπορεί να δείξει την οθόνη ενός Mac μόνο σε Windows και Android.",
   "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Τα Windows παίρνουν μια νέα διάταξη όταν κάνετε είσοδο. Τα προγράμματα που αφήσατε ανοιχτά εκεί κρατούν την παλιά μέχρι να αποσυνδεθείτε.",
   "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "Η απομακρυσμένη επιφάνεια εργασίας χρειάζεται τη βιβλιοθήκη ήχου ALSA, που δεν είναι εγκατεστημένη. Εγκαταστήστε το πακέτο libasound2t64 (libasound2 σε παλαιότερα συστήματα, alsa-lib σε Fedora και Arch Linux) και συνδεθείτε ξανά."
 }

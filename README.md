@@ -250,7 +250,7 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 
 ![An Xfce desktop over VNC in an Elio pane, above a terminal on the same computer](docs/screenshots/desktop-vnc-dark.webp)
 
-**A Mac's screen.** Elio sends a small helper to the Mac over SSH and starts it in the session on the Mac's screen; there is nothing to install by hand. The picture comes as H.264 video, the helper listens on the Mac alone behind a one-time token, and it ends with the connection. The first time, turn on **Elio Desktop Host** on the Mac under System Settings > Privacy & Security, both for Screen & System Audio Recording and for Accessibility. Alt is Command and the Windows key is Option. Text is copied both ways; files copied on your computer are sent when you paste them with Command+V (Alt+V), and files dropped on the pane go to the Mac's desktop. A Mac's screen can be opened from Elio on Windows only, so far.
+**A Mac's screen.** Elio sends a small helper to the Mac over SSH and starts it in the session on the Mac's screen; there is nothing to install by hand. The picture comes as H.264 video, the helper listens on the Mac alone behind a one-time token, and it ends with the connection. The first time, turn on **Elio Desktop Host** on the Mac under System Settings > Privacy & Security, both for Screen & System Audio Recording and for Accessibility. Alt is Command and the Windows key is Option. Text is copied both ways; files copied on your computer are sent when you paste them with Command+V (Alt+V), and files dropped on the pane go to the Mac's desktop. A Mac's screen can be opened from Elio on Windows and Android, so far.
 
 Elio connects over TCP. On a slow or distant line the picture lags, and the line's upload speed at the other end counts for the most.
 
@@ -469,7 +469,7 @@ The same app runs on Android ([Google Play](https://play.google.com/store/apps/d
 - **Files.** On a screen too narrow for two lists side by side, the file screen puts them one above the other, each with the whole width. Everything in the right-click menu is reached by pressing and holding, and the built-in editor, which is the only editor a phone has, brings up a row of the keys code needs above the keyboard.
 - **Connections that stay open.** On Android, Elio keeps running while a terminal, a desktop or a file screen is connected, also with another app in front or the screen off, and shows a notification with the number of connections for as long as it does. **Turn off** in the notification, or **Keep connections open while another app is in front** in Settings, ends that; Android may then stop Elio a while after you leave it. iOS has nothing like it, so there a connection lasts only while Elio is in front, or for as long as Mosh or tmux keep it for you.
 - **App lock.** **Lock Elio with this device's fingerprint, face or passcode** in Settings asks for it when the app is opened and when it comes back from the background. On Android a locked Elio is also kept out of screenshots and shown blank in the list of recent apps.
-- **Remote desktops.** On Android a finger moves and clicks the pointer, a touchpad can be opened under the desktop, and a row of keys adds Ctrl, Alt and the rest.
+- **Remote desktops.** On Android a finger moves and clicks the pointer, a touchpad can be opened under the desktop, and a row of keys adds Ctrl, Alt and the rest, with Cmd and Option for a Mac's screen.
 - **Scan to sync.** **Scan QR code** in the Sync window reads the code another device shows under **Add another device**, and the phone's own camera app opens the same link.
 
 ## Keyboard shortcuts
@@ -607,7 +607,7 @@ dotnet build Elio.sln
 
 The tests need no workloads and touch neither the network nor your own Elio data; run them with `dotnet test tests/Elio.Tests`.
 
-**The helper for a Mac's screen** is built on a Mac and then carried inside Elio. Without it, a build simply has no **Open Mac screen**. On a Mac with Xcode's command line tools run `sh build/macos-desktop-host.sh out`, put `out/elio-desktop-host.zip` in `build/mac-host/`, and build Elio for Windows. Set `MACOS_SIGN_IDENTITY` to a certificate of yours, or macOS asks for its permissions again after every change.
+**The helper for a Mac's screen** is built on a Mac and then carried inside Elio. Without it, a build simply has no **Open Mac screen**. On a Mac with Xcode's command line tools run `sh build/macos-desktop-host.sh out`, put `out/elio-desktop-host.zip` in `build/mac-host/`, and build Elio for Windows or Android. Set `MACOS_SIGN_IDENTITY` to a certificate of yours, or macOS asks for its permissions again after every change.
 
 A single file that runs without .NET installed, with the terminal engine inside it (`win-x64`, `win-arm64`, `linux-x64` or `linux-arm64`):
 

@@ -41,7 +41,7 @@ public static class MacScreenLauncher
     /// <summary>The helper, zipped. Null in a build made without it.</summary>
     public static byte[]? Helper => Embedded.Value;
 
-    public static async Task<MacScreenLink> StartAsync(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, CancellationToken cancellation)
+    public static async Task<MacScreenLink> StartAsync(IReadOnlyList<SshEndpoint> path, HostKeyPolicy policy, MacScreenWish wish, CancellationToken cancellation)
     {
         byte[] helper = Helper ?? throw new InvalidOperationException(L.T("This build of Elio does not carry the helper for a Mac."));
         string version = Convert.ToHexString(SHA256.HashData(helper))[..16];
@@ -74,7 +74,7 @@ public static class MacScreenLauncher
                   rm -rf "{App}" && /usr/bin/ditto -x -k helper.zip . && rm helper.zip && printf %s {version} > version || exit 5
                 fi
                 R="$D/run/{id}"
-                /usr/bin/open -n --stdout "$R.log" --stderr "$R.log" "$D/{App}" --args --token-file "$R.token" --port-file "$R.port" || exit 6
+                /usr/bin/open -n --stdout "$R.log" --stderr "$R.log" "$D/{App}" --args --token-file "$R.token" --port-file "$R.port"{Options(wish)} || exit 6
                 i=0
                 while [ ! -s "$R.port" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
                 if [ -s "$R.port" ]; then cat "$R.port"; else cat "$R.log" 2>/dev/null; fi
@@ -99,6 +99,9 @@ public static class MacScreenLauncher
             throw;
         }
     }
+
+    internal static string Options(MacScreenWish wish) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"{(wish.MaxWidth is { } width ? $" --max-width {width}" : string.Empty)}{(wish.FramesPerSecond is { } frames ? $" --fps {frames}" : string.Empty)}");
 
     // Written through a command on the same connection: the way to a Localtonet device carries only one, so file
     // transfer, which would take another, is not used.

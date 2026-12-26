@@ -1631,6 +1631,8 @@
   "Sent to {0}: {1}": "{0} に送信しました: {1}",
   "Follow the terminal's folder: on / off": "ターミナルのフォルダーに追従: オン / オフ",
   "About Elio": "Elio について",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.": "{0} は Mac です。Mac はリモート デスクトップを使いません。Elio は別の方法で Mac の画面を表示します。",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.": "{0} は Mac です。Mac はリモート デスクトップを使いません。今のところ、Elio が Mac の画面を表示できるのは Windows と Android だけです。",
   "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows は新しいレイアウトをサインイン時に読み込みます。開いたままにしたプログラムでは、サインアウトするまで以前のレイアウトが使われます。",
   "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "リモートデスクトップには ALSA サウンドライブラリが必要ですが、インストールされていません。libasound2t64 パッケージ（古いシステムでは libasound2、Fedora と Arch Linux では alsa-lib）をインストールしてから、もう一度接続してください。"
 }

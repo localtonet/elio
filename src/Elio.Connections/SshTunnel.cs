@@ -81,6 +81,25 @@ public sealed class SshTunnel : IDisposable
         }
     }
 
+    /// <summary>Whether the server says that it is a Mac. False as well when it says nothing within a few seconds.</summary>
+    public async Task<bool> IsMacAsync(CancellationToken cancellation)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        patience.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            using SshCommand command = _chain.Last.CreateCommand("uname -s");
+            await command.ExecuteAsync(patience.Token).ConfigureAwait(false);
+
+            // The last line: a device sends what a command warns of along with what it answers.
+            return command.Result.Trim().Split('\n')[^1].Trim() == "Darwin";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
     // An error in here is what has the library close a connection again before the server hears of it.
     private void LetIn(object? sender, PortForwardEventArgs from)
     {

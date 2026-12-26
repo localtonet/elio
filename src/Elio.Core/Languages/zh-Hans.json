@@ -1631,6 +1631,8 @@
   "Sent to {0}: {1}": "已发送到 {0}：{1}",
   "Follow the terminal's folder: on / off": "跟随终端的文件夹：开 / 关",
   "About Elio": "关于 Elio",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.": "{0} 是一台 Mac，而 Mac 不使用远程桌面。Elio 会用另一种方式显示 Mac 的屏幕。",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.": "{0} 是一台 Mac，而 Mac 不使用远程桌面。目前 Elio 只能在 Windows 和 Android 上显示 Mac 的屏幕。",
   "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows 会在您登录时采用新的布局。留在那里没有关闭的程序会保持旧布局，直到您注销。",
   "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "远程桌面需要 ALSA 声音库，但尚未安装。请安装 libasound2t64 软件包（在较旧的系统上为 libasound2，在 Fedora 和 Arch Linux 上为 alsa-lib），然后重新连接。"
 }

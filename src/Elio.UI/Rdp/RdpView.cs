@@ -44,6 +44,7 @@ public sealed class RdpView : Control
     private bool _typing;
     private bool _holdControl;
     private bool _holdAlt;
+    private bool _holdOption;
 
     // Whether the last key that types something was left to come as text.
     private bool _leftToText;
@@ -166,7 +167,7 @@ public sealed class RdpView : Control
         return ((int)Math.Round(view.Width * pixels), (int)Math.Round(view.Height * pixels), sharp ? (int)Math.Round(percent) : 100);
     }
 
-    /// <summary>Raised when Ctrl or Alt is taken up or let go of.</summary>
+    /// <summary>Raised when Ctrl, Alt or Option is taken up or let go of.</summary>
     public event Action? StickyChanged;
 
     /// <summary>Ctrl waits for the next key, since a touch screen cannot hold one key while tapping another.</summary>
@@ -190,6 +191,17 @@ public sealed class RdpView : Control
         }
     }
 
+    /// <summary>A Mac's Option key, held the same way. It is where the others have the key with their logo.</summary>
+    public bool HoldOption
+    {
+        get => _holdOption;
+        set
+        {
+            _holdOption = value;
+            StickyChanged?.Invoke();
+        }
+    }
+
     /// <summary>Presses and lets go of a key that is on the screen, with those that are held for it.</summary>
     public void PressKey(int scancode)
     {
@@ -207,12 +219,14 @@ public sealed class RdpView : Control
         if (_session is not { } session) return;
 
         if (_holdControl) session.Key(0x1D, pressed: true);
+        if (_holdOption) session.Key(0xE05B, pressed: true);
         if (_holdAlt) session.Key(0x38, pressed: true);
         session.Key(scancode, pressed: true);
         session.Key(scancode, pressed: false);
         if (_holdAlt) session.Key(0x38, pressed: false);
+        if (_holdOption) session.Key(0xE05B, pressed: false);
         if (_holdControl) session.Key(0x1D, pressed: false);
-        HoldControl = HoldAlt = false;
+        HoldControl = HoldAlt = HoldOption = false;
     }
 
     /// <summary>Presses Ctrl, Alt and Del, which this computer would take for itself if they were pressed on its keyboard.</summary>
@@ -339,7 +353,9 @@ public sealed class RdpView : Control
         bool exact = Math.Abs(shown.Width * Display - _picture.PixelSize.Width) < 0.5;
         using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = exact ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality }))
             context.DrawImage(_picture, new Rect(_picture.Size), shown);
-        if (_phone && _session is not null) DrawPointer(context, shown);
+
+        // A Mac's pointer is in its picture.
+        if (_phone && _session is not (null or MacScreenSession)) DrawPointer(context, shown);
     }
 
     // A phone has no pointer of its own, so the desktop's is drawn: without it there is no aiming from the touchpad.
@@ -673,10 +689,10 @@ public sealed class RdpView : Control
     {
         if (_session is not { } session) return;
 
-        // Ctrl or Alt held for a letter or a digit is a shortcut, which the server knows by the key.
-        if ((_holdControl || _holdAlt) && text.Length == 1 && char.IsAsciiLetterOrDigit(text[0]))
+        // Ctrl or Alt held for a letter, a digit or the space bar is a shortcut, which the server knows by the key.
+        if ((_holdControl || _holdAlt || _holdOption) && text.Length == 1 && (char.IsAsciiLetterOrDigit(text[0]) || text == " "))
         {
-            string name = char.IsAsciiDigit(text[0]) ? "Digit" + text : text.ToUpperInvariant();
+            string name = text == " " ? nameof(PhysicalKey.Space) : char.IsAsciiDigit(text[0]) ? "Digit" + text : text.ToUpperInvariant();
             if (Enum.TryParse(name, out PhysicalKey key) && RdpKeys.Scancode(key) is { } code)
             {
                 Tap(code);

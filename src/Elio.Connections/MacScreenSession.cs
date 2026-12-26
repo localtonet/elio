@@ -11,7 +11,7 @@ namespace Elio.Connections;
 /// </summary>
 public sealed class MacScreenSession : IRdpSession
 {
-    private const byte Size = 1, Frame = 2, Allowed = 3, Pong = 4, Failure = 5, Ping = 7, Arrived = 9, Copied = 10;
+    private const byte Size = 1, Frame = 2, Allowed = 3, Pong = 4, Failure = 5, Ping = 7, WholePicture = 8, Arrived = 9, Copied = 10;
     private const int LargestMessage = 32 << 20;
     private const ushort Command = 55, LetterV = 9;
 
@@ -27,6 +27,12 @@ public sealed class MacScreenSession : IRdpSession
     private int _width;
     private int _height;
     private bool _fresh;
+    private bool _paused;
+
+    // Pictures that came while nobody was looking: how many of them the Mac has yet to be told of, and whether any were
+    // passed over, which leaves the decoder nothing to go on from until a whole one comes.
+    private int _untold;
+    private bool _missed;
     private int _x, _y;
     private double _wheelX, _wheelY;
     private volatile bool _closing;
@@ -59,6 +65,59 @@ public sealed class MacScreenSession : IRdpSession
     public Func<bool>? Pasting { get; set; }
 
     public Task Completion => _completion.Task;
+
+    /// <summary>
+    /// Nobody can see the picture: the app is not on the phone's screen. The Mac is not told that its pictures have come
+    /// then, and so stops sending after the first few. It goes on from a whole picture afterwards.
+    /// </summary>
+    public bool Paused
+    {
+        get
+        {
+            lock (_gate) return _paused;
+        }
+
+        set
+        {
+            lock (_gate)
+            {
+                if (_paused == value) return;
+                _paused = value;
+                if (value) return;
+
+                // Asked for before there is room again, or the first to be sent would still build on those passed over.
+                Send(WholePicture, []);
+                for (; _untold > 0; _untold--) Send(Arrived, []);
+            }
+        }
+    }
+
+    // Whether a picture that came is to be drawn.
+    private bool Wanted(bool whole, ref IVideoDecoder decoder)
+    {
+        lock (_gate)
+        {
+            if (_paused)
+            {
+                _untold++;
+                _missed = true;
+                return false;
+            }
+        }
+
+        if (!_missed) return true;
+        if (!whole)
+        {
+            Send(Arrived, []);
+            return false;
+        }
+
+        // The system may have taken the decoder from an app that was not on the screen, so there is a new one to go on with.
+        _missed = false;
+        decoder.Dispose();
+        decoder = _decoders(_width, _height);
+        return true;
+    }
 
     public void Start()
     {
@@ -112,6 +171,7 @@ public sealed class MacScreenSession : IRdpSession
 
                         break;
                     case Frame when length > 9 && decoder is not null:
+                        if (!Wanted(body[8] != 0, ref decoder)) break;
                         long began = System.Diagnostics.Stopwatch.GetTimestamp();
                         bool drawn = decoder.Decode(body.AsSpan(9, length - 9), _back);
                         _log?.Frame(length, System.Diagnostics.Stopwatch.GetElapsedTime(began));

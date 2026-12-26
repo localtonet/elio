@@ -9,7 +9,7 @@
 # After a release, build/package-managers.sh feeds Homebrew and Scoop: see the "packages" job at the end. Submitting to
 # winget is switched off for now (the commented-out "winget" job).
 #
-# The Windows builds carry a helper that shows a Mac's screen. It is built on a Mac first (the "mac-helper" job) and
+# The Windows and Android builds carry a helper that shows a Mac's screen. It is built on a Mac first (the "mac-helper" job) and
 # signed with the macOS certificate below. What a user allows it on their Mac stays allowed from one release to the
 # next only with that certificate; signed ad hoc, macOS asks again after every update. So without the certificate
 # the release of localtonet/elio stops.
@@ -202,7 +202,7 @@ jobs:
           esac
           test -f "$engine" || { echo "::error::libghostty-vt was not built for ${{ matrix.rid }}"; exit 1; }
 
-      # Only Windows can show a Mac's screen so far. Without the file the build succeeds and lacks the menu entry.
+      # Only Windows and Android can show a Mac's screen so far. Without the file the build succeeds and lacks the menu entry.
       - uses: actions/download-artifact@v4
         if: ${{ startsWith(matrix.rid, 'win-') }}
         with:
@@ -323,7 +323,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    needs: native
+    needs: [native, mac-helper]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -347,6 +347,15 @@ jobs:
           for abi in android-arm64 android-arm android-x64; do
             test -f "native/out/$abi/lib/libghostty-vt.so" || { echo "::error::libghostty-vt was not built for $abi"; exit 1; }
           done
+
+      # The same file as in the Windows builds: a Mac that is reached from both then keeps the one it has.
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-helper
+          path: build/mac-host
+
+      - name: Check the helper for a Mac is there
+        run: test -f build/mac-host/elio-desktop-host.zip || { echo "::error::the helper for a Mac is missing"; exit 1; }
 
       - run: dotnet workload install android
 

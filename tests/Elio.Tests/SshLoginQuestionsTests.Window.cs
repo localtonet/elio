@@ -442,6 +442,50 @@ public sealed partial class SshLoginQuestionsTests
         }
 
         [Theory]
+        [InlineData("Linux")]
+        [InlineData("Darwin")]
+        public void WhereNoRemoteDesktopAnswers_AMacHasItsScreenShownInstead(string system)
+        {
+            using var server = new StandingServer(new Script { Rounds = [AsksForPassword], Accepts = answers => answers is [Password], Runs = _ => system + "\n" });
+            HostEntry host = Alice(server);
+
+            IRdpConnector? before = RdpSupport.Connector;
+            RdpSupport.Connector = new RdpStandIn { Absent = true };
+            try
+            {
+                With(host, server.HostKey, Password, (window, workspace) =>
+                {
+                    AppServices.Vault.Set(DesktopLogin.SecretId(host.Id), new DesktopLogin("bob", New, 3390).Write());
+                    _ = workspace.OpenDesktopAsync(host);
+                    string Said() => string.Join('\n', WindowDriver.Texts(window.Window));
+                    if (system == "Linux")
+                    {
+                        Reconnect(window);
+                        Assert.DoesNotContain("is a Mac", Said());
+                        return;
+                    }
+
+                    window.Until(() => Said().Contains("pretend is a Mac", StringComparison.Ordinal), "word that it is a Mac");
+                    if (!WorkspaceView.MacScreenAvailable)
+                    {
+                        Assert.DoesNotContain(window.All<Button>("pane-action"), button => button.IsEffectivelyVisible);
+                        return;
+                    }
+
+                    // The pane that has nothing to show gives its place to the one that has.
+                    Button instead = window.Find<Button>("pane-action");
+                    Assert.Equal(L.T("Open Mac screen"), instead.Content);
+                    window.Click(instead);
+                    window.Until(() => workspace.Tabs.Count == 1 && workspace.Tabs[0].AllPanes.Single() is RdpPane { MacScreen: true }, "the Mac's screen in its place");
+                });
+            }
+            finally
+            {
+                RdpSupport.Connector = before;
+            }
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void ARemoteDesktopThatSaysNo_LeavesTheSavedLogin_WhichGivesWayToOneThatWorks(bool behindSsh)

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Elio.Connections;
 using Elio.Core;
 using Elio.UI.MacScreen;
@@ -49,13 +50,17 @@ public sealed class MacScreenTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 
-    private static (MacScreenSession Session, Stream FromElio, Stream ToElio) Connect()
+    private static (MacScreenSession Session, Stream FromElio, Stream ToElio) Connect(Action? decoderMade = null)
     {
         var toElio = new System.IO.Pipelines.Pipe();
         var fromElio = new System.IO.Pipelines.Pipe();
         var session = new MacScreenSession(
             new MacScreenLink(new Duplex(toElio.Reader.AsStream(), fromElio.Writer.AsStream()), "secret-token", new Nothing()),
-            (_, _) => new Painter());
+            (_, _) =>
+            {
+                decoderMade?.Invoke();
+                return new Painter();
+            });
         return (session, fromElio.Reader.AsStream(), toElio.Writer.AsStream());
     }
 
@@ -152,6 +157,108 @@ public sealed class MacScreenTests(Xunit.Abstractions.ITestOutputHelper output)
 
         await session.DisposeAsync();
         await session.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task WhileNobodyLooks_TheMacIsToldOfNoPicture_AndGoesOnFromAWholeOneAfterwards()
+    {
+        int decoders = 0;
+        (MacScreenSession session, Stream fromElio, Stream toElio) = Connect(() => Interlocked.Increment(ref decoders));
+        void Picture(byte color, bool whole) => Write(toElio, 2, 0, 0, 0, 0, 0, 0, 0, 1, (byte)(whole ? 1 : 0), color);
+        int Shown()
+        {
+            int shown = -1;
+            session.ReadFrame((pixels, _, _, _) => shown = pixels[0]);
+            return shown;
+        }
+
+        session.Start();
+        Assert.Equal(1, Said(fromElio).Item1);
+        Write(toElio, 1, 0, 4, 0, 2);
+        Picture(1, whole: true);
+        Assert.Equal((9, ""), Said(fromElio));
+
+        // What comes after the pictures shows that they have been read.
+        var read = new TaskCompletionSource();
+        session.ClipboardReceived += _ => read.TrySetResult();
+        session.Paused = true;
+        Picture(2, whole: false);
+        Picture(3, whole: false);
+        Write(toElio, 10, "read"u8.ToArray());
+        await read.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(1, Shown());
+
+        // A whole picture is asked for ahead of the word that there is room for more.
+        session.Paused = false;
+        Assert.Equal(new[] { (8, ""), (9, ""), (9, "") }, new[] { Said(fromElio), Said(fromElio), Said(fromElio) });
+        Picture(4, whole: false);
+        Assert.Equal((9, ""), Said(fromElio));
+        Assert.Equal(-1, Shown());
+
+        var drawn = new TaskCompletionSource();
+        session.FrameChanged += () => drawn.TrySetResult();
+        Picture(5, whole: true);
+        await drawn.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(5, Shown());
+        Assert.Equal(2, decoders);
+        await session.DisposeAsync();
+    }
+
+    [Fact]
+    public void TheHelperIsToldOnlyWhatADeviceAsksFor()
+    {
+        Assert.Equal(string.Empty, MacScreenLauncher.Options(default));
+        Assert.Equal(" --max-width 1600 --fps 30", MacScreenLauncher.Options(new MacScreenWish(1600, 30)));
+    }
+
+    [Fact]
+    public void WhatADecoderHasToKnowFirst_IsFoundAheadOfAWholePicture()
+    {
+        byte[] sequence = [0, 0, 0, 1, 0x67, 1, 0, 0, 3], pictures = [0, 0, 0, 1, 0x68, 2], picture = [0, 0, 0, 1, 0x65, 3, 4, 5];
+        Assert.Equal((9, 15), AnnexB.Split([.. sequence, .. pictures, .. picture]));
+        Assert.Equal(default, AnnexB.Split([0, 0, 0, 1, 0x41, 3, 4, 5]));
+        Assert.Equal(default, AnnexB.Split(picture));
+        Assert.Equal(default, AnnexB.Split([.. sequence, .. pictures]));
+        Assert.Equal(default, AnnexB.Split([.. sequence, .. picture]));
+        Assert.Equal(default, AnnexB.Split([0, 0, 0, 1]));
+        Assert.Equal(default, AnnexB.Split([]));
+    }
+
+    // Devices keep the two halves of the color in one plane, value by value, or in two, and let rows be longer than the picture.
+    [Theory]
+    [InlineData(1, 4, 3)]
+    [InlineData(2, 6, 8)]
+    public void TheColorsOfAVideo_ComeOutAsTheyWentIn(int step, int lumaStride, int chromaStride)
+    {
+        // Four pixels by four, in blocks of four: black, white, red and a blue.
+        (byte Light, byte Blue, byte Red)[] blocks = [(16, 128, 128), (235, 128, 128), (63, 102, 240), (32, 240, 118)];
+        uint[] colors = [0xFF000000, 0xFFFFFFFF, 0xFF0001FF, 0xFFFF0001];
+
+        var luma = new byte[lumaStride * 4];
+        var chroma = new byte[(chromaStride * 2) + (step == 1 ? chromaStride * 2 : 1)];
+        int second = step == 1 ? chromaStride * 2 : 1;
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 4; x++)
+            {
+                (luma[(y * lumaStride) + x], byte blue, byte red) = blocks[(y / 2 * 2) + (x / 2)];
+                chroma[(y / 2 * chromaStride) + (x / 2 * step)] = blue;
+                chroma[second + (y / 2 * chromaStride) + (x / 2 * step)] = red;
+            }
+
+        var rgba = new byte[5 * 4 * 4];
+        GCHandle light = GCHandle.Alloc(luma, GCHandleType.Pinned), color = GCHandle.Alloc(chroma, GCHandleType.Pinned);
+        VideoColors.ToRgba(light.AddrOfPinnedObject(), lumaStride, color.AddrOfPinnedObject(), color.AddrOfPinnedObject() + second, chromaStride, step, 4, 4, rgba, across: 5);
+        light.Free();
+        color.Free();
+
+        for (int y = 0; y < 4; y++)
+            for (int x = 0; x < 5; x++)
+            {
+                uint pixel = BinaryPrimitives.ReadUInt32LittleEndian(rgba.AsSpan(((y * 5) + x) * 4));
+                Assert.Equal(x == 4 ? 0 : colors[(y / 2 * 2) + (x / 2)], pixel);
+            }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => VideoColors.ToRgba(0, 4, 0, 0, 2, 2, 4, 6, rgba, across: 5));
     }
 
     private static (int, string) Said(Stream stream)

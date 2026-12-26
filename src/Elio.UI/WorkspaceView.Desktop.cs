@@ -117,18 +117,42 @@ public partial class WorkspaceView
             // Given up, or the pane was closed.
             Offer(L.T("Connection closed."));
         }
+        catch (RdpNoAnswerException ex) when (tunnel is not null)
+        {
+            if (await tunnel.IsMacAsync(cancel.Token)) OfferMacScreen(pane);
+            else Offer(
+                L.T("Nothing answers Remote Desktop on {0}. On Windows, turn it on under Settings > System > Remote Desktop (Windows Home does not have it). On Linux, install a Remote Desktop server such as xrdp.", host.Name) + "\n" + ErrorText.Of(ex),
+                change: login);
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            Offer(tunnel is not null && ex is RdpNoAnswerException
-                ? L.T("Nothing answers Remote Desktop on {0}. On Windows, turn it on under Settings > System > Remote Desktop (Windows Home does not have it). On Linux, install a Remote Desktop server such as xrdp.", host.Name) + "\n" + ErrorText.Of(ex)
-                : L.T("Could not open: {0}", ErrorText.Of(ex)),
-
-                // Failed before the desktop showed who it is: the port or the login may be what is wrong.
-                change: tunnel is not null && !answered ? login : null);
+            // Failed before the desktop showed who it is: the port or the login may be what is wrong.
+            Offer(L.T("Could not open: {0}", ErrorText.Of(ex)), change: tunnel is not null && !answered ? login : null);
         }
         finally
         {
             tunnel?.Dispose();
+        }
+    }
+
+    // The screen of a Mac is there to be shown, but by Elio's own helper: a Mac has no Remote Desktop that could answer.
+    private static void OfferMacScreen(RdpPane pane)
+    {
+        HostEntry host = pane.Host;
+        if (!MacScreenAvailable)
+        {
+            pane.ShowStatus(L.T("{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.", host.Name));
+            return;
+        }
+
+        pane.ShowStatus(L.T("{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.", host.Name), L.T("Open Mac screen"), () => _ = InsteadAsync());
+
+        async Task InsteadAsync()
+        {
+            WorkspaceView owner = pane.Owner;
+            if (!await owner.EnsureSecretsAsync(host)) return;
+            await owner.OpenMacScreenAsync(host);
+            await owner.ClosePaneAsync(pane.Tab, pane);
         }
     }
 

@@ -384,6 +384,7 @@ public sealed partial class WorkspaceView
     private static void AppMoved(bool toBackground)
     {
         _appInBackground = toBackground;
+        PauseMacScreens(toBackground);
         LookAgainEverywhere();
     }
 

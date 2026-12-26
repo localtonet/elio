@@ -29,7 +29,7 @@ public sealed class RdpPane : ContentPane
     internal CancellationTokenSource? ConnectCancel { get; set; }
 
     /// <summary>The pane shows a Mac's screen, reached over SSH, rather than a Remote Desktop session.</summary>
-    internal bool MacScreen { get; init; }
+    internal bool MacScreen { get; }
 
     /// <summary>The desktop comes over VNC.</summary>
     internal bool Vnc { get; init; }
@@ -55,8 +55,9 @@ public sealed class RdpPane : ContentPane
         _layout.Children.Add(list);
     }
 
-    internal RdpPane(HostEntry host) : base(host)
+    internal RdpPane(HostEntry host, bool macScreen = false) : base(host)
     {
+        MacScreen = macScreen;
         _action.Click += (_, _) => _onAction?.Invoke();
         _status = new Border
         {
@@ -107,7 +108,7 @@ public sealed class RdpPane : ContentPane
             {
                 View.FitAgain();
                 return pad.IsVisible = !pad.IsVisible;
-            });
+            }, macScreen);
             Grid.SetRow(keys, 3);
             layout.Children.Add(pad);
             layout.Children.Add(keys);

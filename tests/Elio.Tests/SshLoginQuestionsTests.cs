@@ -85,6 +85,9 @@ public sealed partial class SshLoginQuestionsTests
         /// <summary>The server is gone without a word once this is done, as every server is when it has waited long enough.</summary>
         public Task? GoneOnce { get; init; }
 
+        /// <summary>What a command it is given says. Null for a server that runs none.</summary>
+        public Func<string, string>? Runs { get; init; }
+
         /// <summary>What the server makes of a Kerberos ticket. Null for one that takes none.</summary>
         public TicketCheck? Tickets { get; init; }
     }
@@ -785,7 +788,14 @@ public sealed partial class SshLoginQuestionsTests
                     case ChannelRequest:
                         uint asking = read.UInt32();
                         string wanted = read.Text();
-                        if (read.Byte() != 0) await wire.SendAsync(new Writer().Byte(wanted is "pty-req" or "shell" ? ChannelSuccess : ChannelFailure).UInt32(asking));
+                        bool answered = read.Byte() != 0;
+                        string? output = wanted == "exec" ? script.Runs?.Invoke(read.Text()) : null;
+                        if (answered) await wire.SendAsync(new Writer().Byte(wanted is "pty-req" or "shell" || output is not null ? ChannelSuccess : ChannelFailure).UInt32(asking));
+                        if (output is null) break;
+
+                        await wire.SendAsync(new Writer().Byte(ChannelData).UInt32(asking).Text(output));
+                        await wire.SendAsync(new Writer().Byte(ChannelRequest).UInt32(asking).Text("exit-status").Flag(false).UInt32(0));
+                        await wire.SendAsync(new Writer().Byte(ChannelClose).UInt32(asking));
                         break;
 
                     case ChannelData:

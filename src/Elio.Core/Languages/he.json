@@ -1631,6 +1631,8 @@
   "Sent to {0}: {1}": "נשלח לשרת {0}: ‎{1}",
   "Follow the terminal's folder: on / off": "מעקב אחר התיקייה של הטרמינל: פועל / כבוי",
   "About Elio": "אודות Elio",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.": "{0} הוא Mac, ומחשבי Mac לא משתמשים בשולחן עבודה מרוחק. Elio מציג מסך של Mac בדרך אחרת.",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.": "{0} הוא Mac, ומחשבי Mac לא משתמשים בשולחן עבודה מרוחק. בינתיים Elio יכול להציג מסך של Mac רק ב-Windows וב-Android.",
   "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "מערכת Windows מקבלת פריסה חדשה בעת הכניסה. תוכניות שהשארתם פתוחות שם שומרות על הקודמת עד שתתנתקו.",
   "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "שולחן עבודה מרוחק צריך את ספריית הקול ALSA, והיא אינה מותקנת. התקינו את החבילה libasound2t64 (במערכות ישנות יותר: libasound2, ב-Fedora וב-Arch Linux: alsa-lib) והתחברו שוב."
 }

@@ -17,9 +17,11 @@ public sealed class RdpKeyRow : UserControl
     private readonly RdpView _view;
     private readonly Button _control;
     private readonly Button _alt;
+    private readonly Button? _option;
 
     /// <param name="touchpad">Opens or closes the touchpad, and says which it now is.</param>
-    public RdpKeyRow(RdpView view, Func<bool> touchpad)
+    /// <param name="mac">The desktop is a Mac's: the key where the others have Alt is Command, and the one with their logo is Option.</param>
+    public RdpKeyRow(RdpView view, Func<bool> touchpad, bool mac = false)
     {
         _view = view;
         var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(4, 3) };
@@ -39,14 +41,25 @@ public sealed class RdpKeyRow : UserControl
         paste.Click += async (_, _) => await _view.PasteAsync();
         keys.Children.Add(paste);
 
-        _control = Toggle("Ctrl", control: true);
-        _alt = Toggle("Alt", control: false);
+        _control = Toggle("Ctrl", () => _view.HoldControl = !_view.HoldControl);
+        _alt = Toggle(mac ? "Cmd" : "Alt", () => _view.HoldAlt = !_view.HoldAlt);
 
         keys.Children.Add(Key("Esc", 0x01));
         keys.Children.Add(Key("Tab", 0x0F));
-        keys.Children.Add(_control);
-        keys.Children.Add(_alt);
-        keys.Children.Add(Key("Win", 0xE05B));
+        if (mac)
+        {
+            _option = Toggle("Option", () => _view.HoldOption = !_view.HoldOption);
+            keys.Children.Add(_alt);
+            keys.Children.Add(_option);
+            keys.Children.Add(_control);
+        }
+        else
+        {
+            keys.Children.Add(_control);
+            keys.Children.Add(_alt);
+            keys.Children.Add(Key("Win", 0xE05B));
+        }
+
         keys.Children.Add(Key("←", 0xE04B));
         keys.Children.Add(Key("↓", 0xE050));
         keys.Children.Add(Key("↑", 0xE048));
@@ -57,9 +70,12 @@ public sealed class RdpKeyRow : UserControl
         keys.Children.Add(Key("PgUp", 0xE049));
         keys.Children.Add(Key("PgDn", 0xE051));
 
-        Button secure = Make("Ctrl+Alt+Del", "key-secure");
-        secure.Click += (_, _) => _view.PressSecureAttention();
-        keys.Children.Add(secure);
+        if (!mac)
+        {
+            Button secure = Make("Ctrl+Alt+Del", "key-secure");
+            secure.Click += (_, _) => _view.PressSecureAttention();
+            keys.Children.Add(secure);
+        }
 
         Content = new Border
         {
@@ -100,14 +116,10 @@ public sealed class RdpKeyRow : UserControl
         return button;
     }
 
-    private Button Toggle(string label, bool control)
+    private static Button Toggle(string label, Action hold)
     {
         Button button = Make(label, "key-" + label);
-        button.Click += (_, _) =>
-        {
-            if (control) _view.HoldControl = !_view.HoldControl;
-            else _view.HoldAlt = !_view.HoldAlt;
-        };
+        button.Click += (_, _) => hold();
         return button;
     }
 
@@ -115,6 +127,7 @@ public sealed class RdpKeyRow : UserControl
     {
         Paint(_control, _view.HoldControl);
         Paint(_alt, _view.HoldAlt);
+        if (_option is not null) Paint(_option, _view.HoldOption);
     }
 
     private static void Paint(Button button, bool held)

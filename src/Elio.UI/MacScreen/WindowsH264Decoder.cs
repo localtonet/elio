@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Elio.Connections;
 using Elio.Core;
 
 namespace Elio.UI.MacScreen;
@@ -193,7 +194,6 @@ internal sealed unsafe class WindowsH264Decoder : IVideoDecoder
         return sample;
     }
 
-    // BT.709 in video range, which is what the Mac encodes.
     private void Convert(byte[] rgba)
     {
         void* buffer;
@@ -205,30 +205,10 @@ internal sealed unsafe class WindowsH264Decoder : IVideoDecoder
             Check(((delegate* unmanaged<void*, byte**, uint*, uint*, int>)Method(buffer, 3))(buffer, &source, null, &length));
             try
             {
-                int width = Math.Min(_width, _stride) & ~1, height = Math.Min(_height, _rows) & ~1;
                 if (length < (long)_stride * _rows * 3 / 2 || rgba.Length < _width * _height * 4) return;
 
                 nint luma = (nint)source, chroma = (nint)(source + ((long)_stride * _rows));
-                int stride = _stride, across = _width;
-                fixed (byte* first = rgba)
-                {
-                    nint target = (nint)first;
-                    Parallel.For(0, height / 2, row =>
-                    {
-                        byte* y0 = (byte*)luma + (2 * row * stride), y1 = y0 + stride;
-                        byte* uv = (byte*)chroma + (row * stride);
-                        uint* out0 = (uint*)target + (2 * row * across), out1 = out0 + across;
-                        for (int x = 0; x < width; x += 2)
-                        {
-                            int u = uv[x] - 128, v = uv[x + 1] - 128;
-                            int red = (459 * v) + 128, green = (-55 * u) - (136 * v) + 128, blue = (541 * u) + 128;
-                            out0[x] = Pixel(y0[x], red, green, blue);
-                            out0[x + 1] = Pixel(y0[x + 1], red, green, blue);
-                            out1[x] = Pixel(y1[x], red, green, blue);
-                            out1[x + 1] = Pixel(y1[x + 1], red, green, blue);
-                        }
-                    });
-                }
+                VideoColors.ToRgba(luma, _stride, chroma, chroma + 1, _stride, 2, Math.Min(_width, _stride), Math.Min(_height, _rows), rgba, _width);
             }
             finally
             {
@@ -239,14 +219,6 @@ internal sealed unsafe class WindowsH264Decoder : IVideoDecoder
         {
             Release(buffer);
         }
-
-        static uint Pixel(byte luma, int red, int green, int blue)
-        {
-            int light = 298 * (luma - 16);
-            return Clamp(light + red) | (Clamp(light + green) << 8) | (Clamp(light + blue) << 16) | 0xFF000000;
-        }
-
-        static uint Clamp(int value) => (uint)Math.Clamp(value >> 8, 0, 255);
     }
 
     public void Dispose()

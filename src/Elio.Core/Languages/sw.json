@@ -1631,6 +1631,8 @@
   "Sent to {0}: {1}": "Imetumwa kwenye seva {0}: {1}",
   "Follow the terminal's folder: on / off": "Fuata folda ya terminal: washa / zima",
   "About Elio": "Kuhusu Elio",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.": "{0} ni Mac, na Mac hazitumii Eneo-kazi la Mbali. Elio huonyesha skrini ya Mac kwa njia nyingine.",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.": "{0} ni Mac, na Mac hazitumii Eneo-kazi la Mbali. Kwa sasa Elio inaweza kuonyesha skrini ya Mac kwenye Windows na Android pekee.",
   "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows huchukua mpangilio mpya unapoingia. Programu ulizoacha wazi huko hubaki na ule wa zamani hadi utakapoondoka.",
   "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "Eneo-kazi la Mbali linahitaji maktaba ya sauti ya ALSA, ambayo haijasakinishwa. Sakinisha kifurushi cha libasound2t64 (libasound2 kwenye mifumo ya zamani, alsa-lib kwenye Fedora na Arch Linux) kisha uunganishe tena."
 }

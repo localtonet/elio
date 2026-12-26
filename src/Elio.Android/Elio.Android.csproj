@@ -7,6 +7,7 @@
     <ApplicationVersion>10</ApplicationVersion>
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- The terminal engine is built for these three only; a package for any other would start and then fail. -->
     <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
     <NativeOut>$(MSBuildThisFileDirectory)..\..\native\out\</NativeOut>

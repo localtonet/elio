@@ -8,10 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Open Mac screen** on Android, where only Elio on Windows had it. A finger moves and clicks the pointer, two fingers enlarge the picture, the touchpad works as on any other desktop, and the row of keys has Cmd and Option.
 - On a Mac, the menu under Elio's name has **About Elio**, **Check for updates** and **Settings**. It was called "Avalonia Application" and told about Avalonia, which Elio is built with.
 
 ### Changed
 
+- **Open remote desktop** on a Mac says that Macs do not use Remote Desktop and has a button that opens the Mac's screen instead. It showed an error that did not say what was wrong.
 - The settings of a Remote Desktop say when Windows takes another keyboard layout: when you sign in, and not in a session that was left open.
 
 ### Fixed

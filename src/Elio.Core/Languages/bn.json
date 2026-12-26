@@ -1631,6 +1631,8 @@
   "Sent to {0}: {1}": "{0} সার্ভারে পাঠানো হয়েছে: {1}",
   "Follow the terminal's folder: on / off": "টার্মিনালের ফোল্ডার অনুসরণ: চালু / বন্ধ",
   "About Elio": "Elio সম্পর্কে",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio shows a Mac's screen in another way.": "{0} একটি Mac, আর Mac রিমোট ডেস্কটপ ব্যবহার করে না। Elio অন্যভাবে Mac-এর স্ক্রিন দেখায়।",
+  "{0} is a Mac, and Macs do not use Remote Desktop. Elio can show a Mac's screen only on Windows and Android, so far.": "{0} একটি Mac, আর Mac রিমোট ডেস্কটপ ব্যবহার করে না। Elio এখন পর্যন্ত শুধু Windows ও Android-এ Mac-এর স্ক্রিন দেখাতে পারে।",
   "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "আপনি সাইন ইন করার সময় Windows নতুন লেআউট নেয়। সেখানে খোলা রেখে আসা প্রোগ্রামগুলো আপনি সাইন আউট না করা পর্যন্ত পুরোনোটাই রাখে।",
   "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "রিমোট ডেস্কটপের জন্য ALSA সাউন্ড লাইব্রেরি দরকার, আর সেটি ইনস্টল করা নেই। libasound2t64 প্যাকেজটি ইনস্টল করুন (পুরোনো সিস্টেমে libasound2, Fedora ও Arch Linux-এ alsa-lib) এবং আবার সংযোগ করুন।"
 }

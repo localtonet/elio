@@ -61,7 +61,7 @@ EOF
 
 codesign --force --sign "${MACOS_SIGN_IDENTITY:--}" "$APP"
 
-# The form Elio carries it in: put it in build/mac-host/ before building Elio for Windows.
+# The form Elio carries it in: put it in build/mac-host/ before building Elio for Windows or Android.
 ditto -c -k --keepParent "$APP" "$OUT/elio-desktop-host.zip"
 echo "$APP"
 echo "$OUT/elio-desktop-host.zip"
