@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Chỉ có thể dán tệp và ảnh vào terminal của máy tính này hoặc của máy chủ được kết nối qua SSH.",
   "Sent to {0}: {1}": "Đã gửi tới {0}: {1}",
   "Follow the terminal's folder: on / off": "Đi theo thư mục của terminal: bật / tắt",
-  "About Elio": "Giới thiệu về Elio"
+  "About Elio": "Giới thiệu về Elio",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows nhận bố cục mới khi bạn đăng nhập. Các chương trình bạn để mở ở đó vẫn giữ bố cục cũ cho đến khi bạn đăng xuất.",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "Máy tính từ xa cần thư viện âm thanh ALSA, nhưng thư viện này chưa được cài đặt. Hãy cài đặt gói libasound2t64 (libasound2 trên các hệ thống cũ hơn, alsa-lib trên Fedora và Arch Linux) rồi kết nối lại."
 }

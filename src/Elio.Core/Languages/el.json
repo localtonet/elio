@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Αρχεία και εικόνες μπορούν να επικολληθούν μόνο σε τερματικό αυτού του υπολογιστή ή διακομιστή με σύνδεση μέσω SSH.",
   "Sent to {0}: {1}": "Στάλθηκε στον διακομιστή {0}: {1}",
   "Follow the terminal's folder: on / off": "Παρακολούθηση του φακέλου του τερματικού: ενεργή / ανενεργή",
-  "About Elio": "Πληροφορίες για το Elio"
+  "About Elio": "Πληροφορίες για το Elio",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Τα Windows παίρνουν μια νέα διάταξη όταν κάνετε είσοδο. Τα προγράμματα που αφήσατε ανοιχτά εκεί κρατούν την παλιά μέχρι να αποσυνδεθείτε.",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "Η απομακρυσμένη επιφάνεια εργασίας χρειάζεται τη βιβλιοθήκη ήχου ALSA, που δεν είναι εγκατεστημένη. Εγκαταστήστε το πακέτο libasound2t64 (libasound2 σε παλαιότερα συστήματα, alsa-lib σε Fedora και Arch Linux) και συνδεθείτε ξανά."
 }

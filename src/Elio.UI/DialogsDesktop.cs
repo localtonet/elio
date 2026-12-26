@@ -90,6 +90,10 @@ public sealed partial class DialogHost
             // An app on a phone has no way yet to play a desktop's sound, or to share its clipboard.
             StackPanel sound = Field(L.T("Sound"), _sound);
             sound.IsVisible = _clipboard.IsVisible = !AppServices.MobileLayout;
+
+            // Nobody would find out why the keys stay as they were.
+            StackPanel keyboard = Field(L.T("Keyboard layout"), _keyboard);
+            keyboard.Children.Add(Label(L.T("Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.")));
             later.IsVisible = open;
 
             View = new StackPanel
@@ -101,7 +105,7 @@ public sealed partial class DialogHost
                     Field(L.T("Size of the desktop"), _size),
                     Field(L.T("Size of letters and windows"), _scale),
                     sound,
-                    Field(L.T("Keyboard layout"), _keyboard),
+                    keyboard,
                     _clipboard,
                     later,
                 },

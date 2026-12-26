@@ -36,6 +36,9 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
         /// <summary>Texts as they came, and "key" with its place for each key that was pressed.</summary>
         public List<string> Typed { get; } = [];
 
+        /// <summary>Each key as it went down and up, such as "+38" and "-38", and "up" where all were let go of.</summary>
+        public List<string> Keys { get; } = [];
+
         /// <summary>The buttons of the mouse as they went down and up, such as "Left down", and "wheel" each time it turned.</summary>
         public List<string> Clicked { get; } = [];
 
@@ -84,14 +87,13 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
 
         public void Key(int scancode, bool pressed)
         {
+            Keys.Add($"{(pressed ? '+' : '-')}{scancode:X2}");
             if (pressed) Typed.Add($"key {scancode:X2}");
         }
 
         public void Text(string text) => Typed.Add(text);
 
-        public void ReleaseAll()
-        {
-        }
+        public void ReleaseAll() => Keys.Add("up");
 
         public void Resize(int width, int height, int scale = 100) => Sizes.Add((width, height, scale));
 

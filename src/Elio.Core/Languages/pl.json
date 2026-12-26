@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Pliki i obrazy można wklejać tylko do terminala tego komputera lub serwera, z którym połączono przez SSH.",
   "Sent to {0}: {1}": "Wysłano na serwer {0}: {1}",
   "Follow the terminal's folder: on / off": "Podążaj za folderem terminala: włącz / wyłącz",
-  "About Elio": "O programie Elio"
+  "About Elio": "O programie Elio",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows przyjmuje nowy układ przy logowaniu. Programy pozostawione tam otwarte zachowują stary, dopóki się nie wylogujesz.",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "Pulpit zdalny wymaga biblioteki dźwiękowej ALSA, która nie jest zainstalowana. Zainstaluj pakiet libasound2t64 (libasound2 w starszych systemach, alsa-lib w systemach Fedora i Arch Linux) i połącz się ponownie."
 }

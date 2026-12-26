@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "文件和图片只能粘贴到此电脑的终端或通过 SSH 连接的服务器的终端中。",
   "Sent to {0}: {1}": "已发送到 {0}：{1}",
   "Follow the terminal's folder: on / off": "跟随终端的文件夹：开 / 关",
-  "About Elio": "关于 Elio"
+  "About Elio": "关于 Elio",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows 会在您登录时采用新的布局。留在那里没有关闭的程序会保持旧布局，直到您注销。",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "远程桌面需要 ALSA 声音库，但尚未安装。请安装 libasound2t64 软件包（在较旧的系统上为 libasound2，在 Fedora 和 Arch Linux 上为 alsa-lib），然后重新连接。"
 }

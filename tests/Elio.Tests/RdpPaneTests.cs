@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Elio.Core;
 using Elio.UI;
 using Elio.UI.Rdp;
@@ -38,6 +40,64 @@ public sealed class RdpPaneTests(WindowFixture app)
             other.KeyTextInput("a\U0001F600\n\tb\U0001F600c\b");
 
             Assert.Equal(["a\U0001F600", "key 1C", "key 0F", "b\U0001F600c", "key 0E"], desktop.Typed);
+        }
+        finally
+        {
+            view.Detach();
+            other.Close();
+        }
+    });
+
+    // Windows takes a key with nothing after it for a tap on that key, and opens its Start menu or a program's menu.
+    [Theory]
+    [InlineData(PhysicalKey.AltLeft, RawInputModifiers.Alt, "38")]
+    [InlineData(PhysicalKey.MetaLeft, RawInputModifiers.Meta, "E05B")]
+    public void AShortcutThatIsNotForTheDesktop_IsNoTapOnTheKeyItBeginsWith(PhysicalKey key, RawInputModifiers held, string code) => app.Run(window =>
+    {
+        var desktop = new RdpStandIn.Desktop();
+        var view = new RdpView();
+        var beside = new Button();
+        var other = new Window { Content = new StackPanel { Children = { beside, view } }, Width = 400, Height = 300 };
+        other.AddHandler(InputElement.KeyDownEvent, (_, e) => e.Handled = e.PhysicalKey == PhysicalKey.T, RoutingStrategies.Tunnel);
+        other.Show(window.Window);
+        try
+        {
+            view.Attach(desktop);
+            List<string> After(Action act)
+            {
+                view.Focus();
+                desktop.Keys.Clear();
+                act();
+                return desktop.Keys;
+            }
+
+            // This computer has taken the other key and shows another window, as with Alt+Tab.
+            Assert.Equal([$"+{code}", "+1D", "-1D", "up"], After(() =>
+            {
+                other.KeyPressQwerty(key, held);
+                beside.Focus();
+            }));
+
+            // Elio has taken it.
+            Assert.Equal([$"+{code}", "+1D", "-1D", $"-{code}"], After(() =>
+            {
+                other.KeyPressQwerty(key, held);
+                other.KeyPressQwerty(PhysicalKey.T, held);
+                other.KeyReleaseQwerty(key, RawInputModifiers.None);
+            }));
+
+            // These are for the desktop.
+            Assert.Equal([$"+{code}", $"-{code}"], After(() =>
+            {
+                other.KeyPressQwerty(key, held);
+                other.KeyReleaseQwerty(key, RawInputModifiers.None);
+            }));
+            Assert.Equal([$"+{code}", "+12", "up"], After(() =>
+            {
+                other.KeyPressQwerty(key, held);
+                other.KeyPressQwerty(PhysicalKey.E, held);
+                beside.Focus();
+            }));
         }
         finally
         {

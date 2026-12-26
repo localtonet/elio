@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Dosyalar ve resimler yalnızca bu bilgisayarın veya SSH ile bağlanılan bir sunucunun terminaline yapıştırılabilir.",
   "Sent to {0}: {1}": "{0} sunucusuna gönderildi: {1}",
   "Follow the terminal's folder: on / off": "Terminalin klasörünü izle: açık / kapalı",
-  "About Elio": "Elio Hakkında"
+  "About Elio": "Elio Hakkında",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows yeni düzeni oturum açtığınızda alır. Orada açık bıraktığınız programlar, oturumu kapatana kadar eski düzende kalır.",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "Uzak Masaüstü için ALSA ses kitaplığı gerekiyor, ancak kurulu değil. libasound2t64 paketini (eski sistemlerde libasound2, Fedora ve Arch Linux'ta alsa-lib) kurun ve yeniden bağlanın."
 }

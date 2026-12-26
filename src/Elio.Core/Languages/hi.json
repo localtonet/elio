@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "फ़ाइलें और तस्वीरें केवल इस कंप्यूटर के टर्मिनल में या SSH से जुड़े सर्वर के टर्मिनल में ही पेस्ट की जा सकती हैं।",
   "Sent to {0}: {1}": "सर्वर {0} पर भेजा गया: {1}",
   "Follow the terminal's folder: on / off": "टर्मिनल के फ़ोल्डर के साथ चलें: चालू / बंद",
-  "About Elio": "Elio के बारे में"
+  "About Elio": "Elio के बारे में",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "Windows नया लेआउट साइन इन करते समय लेता है। वहाँ खुले छोड़े गए प्रोग्राम साइन आउट करने तक पुराना लेआउट ही रखते हैं।",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "रिमोट डेस्कटॉप को ALSA साउंड लाइब्रेरी चाहिए, जो इंस्टॉल नहीं है। libasound2t64 पैकेज इंस्टॉल करें (पुराने सिस्टम पर libasound2, Fedora और Arch Linux पर alsa-lib) और दोबारा कनेक्ट करें।"
 }

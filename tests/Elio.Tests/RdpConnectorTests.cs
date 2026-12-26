@@ -135,6 +135,24 @@ public sealed class RdpConnectorTests
         Assert.Equal(allowed, (await offered & Tls) != 0);
         Assert.NotEqual(0, await offered & Nla);
         Assert.IsType<RdpNoAnswerException>(failure);
+        Assert.Equal(L.T("The other side closed the connection."), failure.Message);
+    }
+
+    [Fact]
+    public void ALinuxWithoutTheSoundLibrary_HearsWhichPackageIsMissing()
+    {
+        var system = new DllNotFoundException("""
+            Unable to load shared library 'DevolutionsIronRdp' or one of its dependencies.
+            /opt/elio/DevolutionsIronRdp.so: cannot open shared object file: No such file or directory
+            libasound.so.2: cannot open shared object file: No such file or directory
+            """);
+        Exception said = LibraryErrors.InWords(system);
+        Assert.Contains("libasound2t64", said.Message, StringComparison.Ordinal);
+        Assert.Same(system, said.InnerException);
+
+        // Anything else that is missing has no words of its own.
+        var other = new DllNotFoundException("libz.so.1: cannot open shared object file: No such file or directory");
+        Assert.Same(other, LibraryErrors.InWords(other));
     }
 
     [Fact]

@@ -16,6 +16,18 @@ public sealed class IronRdpConnector : IRdpConnector
 {
     public async Task<IRdpSession> ConnectAsync(RdpTarget target, Func<string, Task<bool>> trust, CancellationToken cancellation)
     {
+        try
+        {
+            return await OpenAsync(target, trust, cancellation);
+        }
+        catch (Exception ex) when (LibraryErrors.InWords(ex) is var said && said != ex)
+        {
+            throw said;
+        }
+    }
+
+    private static async Task<IRdpSession> OpenAsync(RdpTarget target, Func<string, Task<bool>> trust, CancellationToken cancellation)
+    {
         // Before anything is waited for, while still on the thread the caller came on.
         SharedClipboard? clipboard = target.Clipboard ? SharedClipboard.Create() : null;
         uint keyboard = target.KeyboardLayout ?? ThisKeyboard.Layout();
@@ -44,7 +56,7 @@ public sealed class IronRdpConnector : IRdpConnector
             catch (Exception ex) when (ex is not (IronRdpException or OperationCanceledException or OutOfMemoryException))
             {
                 // What the server answered and was not liked comes from the library. Anything else is no answer at all.
-                throw new RdpNoAnswerException(ex);
+                throw new RdpNoAnswerException(LibraryErrors.InWords(ex));
             }
 
             byte[]? certificate = null;
@@ -139,6 +151,7 @@ public sealed class IronRdpConnector : IRdpConnector
     private static NativeAudio? Speakers()
     {
         if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) return null;
+        if (OperatingSystem.IsLinux() && !LinuxSound.Works()) return null;
 
         try
         {

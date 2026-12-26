@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - On a Mac, the menu under Elio's name has **About Elio**, **Check for updates** and **Settings**. It was called "Avalonia Application" and told about Avalonia, which Elio is built with.
 
+### Changed
+
+- The settings of a Remote Desktop say when Windows takes another keyboard layout: when you sign in, and not in a session that was left open.
+
 ### Fixed
 
 - Cancelling a command in the very moment it ended by itself, or resizing a terminal just as its shell ended, could make the server close the whole connection, with every terminal and file panel that shared it.
@@ -20,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The form that asks for the vault's password stays up until the vault is open. A slow phone needs ten seconds for that, and a server that was opened meanwhile asked for the password that was saved for it.
 - Android 8 and older were offered the phone's own shell, which Elio can only start on Android 9 and newer.
 - On a Mac, a shell of the computer itself was not told the language when Elio was opened from the Dock. Letters such as ğ, ü and ş disappeared as they were typed in bash.
+- In a Remote Desktop, a shortcut that Elio or this computer takes for itself, such as `Alt+Tab`, or `Cmd+Q` on a Mac, opened the Start menu or a program's menu there as well.
 - On a Mac and on a phone, files could not be listed or copied over FTPS with servers that want each connection for a file to go on with the session of the login. vsftpd, ProFTPD and FileZilla Server want that unless they are told otherwise.
 - Such a server forgets a session after a while, or when a copy is stopped halfway. Elio took it for one that it cannot work with, and logs in again now.
 - Names on an FTP server were wrong, or not accepted, when its greeting or its messages were written in another character set than the names.
@@ -27,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Some FTP servers have a size for folders too, and Elio took those folders for files.
 - A copy to another server that was cut short could not be taken up again where it came from an FTP server that only sends whole files.
 - The menu of a file on an FTP server had two lines on top of each other.
+- On a Linux without the ALSA sound library, a Remote Desktop did not open and showed a long message about files that cannot be loaded. It says which package is missing now, and the `.deb` recommends that package.
+- On a Linux whose sound settings cannot be read, opening a Remote Desktop closed Elio. The desktop opens without sound now.
+- A Remote Desktop that the other side closed said "stream ended before the PDU was complete". It says that the other side closed the connection.
 
 ## [0.5.0] - 2026-12-26
 

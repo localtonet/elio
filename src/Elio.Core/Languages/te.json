@@ -1630,5 +1630,7 @@
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "ఫైళ్లు, చిత్రాలను ఈ కంప్యూటర్ టెర్మినల్‌లో లేదా SSH ద్వారా చేరుకున్న సర్వర్ టెర్మినల్‌లో మాత్రమే అతికించగలరు.",
   "Sent to {0}: {1}": "{0} సర్వర్‌కు పంపబడింది: {1}",
   "Follow the terminal's folder: on / off": "టెర్మినల్ ఫోల్డర్‌ను అనుసరించు: ఆన్ / ఆఫ్",
-  "About Elio": "Elio గురించి"
+  "About Elio": "Elio గురించి",
+  "Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.": "మీరు సైన్ ఇన్ చేసినప్పుడు Windows కొత్త లేఅవుట్‌ను తీసుకుంటుంది. అక్కడ తెరిచి ఉంచిన ప్రోగ్రామ్‌లు మీరు సైన్ అవుట్ చేసే వరకు పాతదాన్నే ఉంచుకుంటాయి.",
+  "Remote Desktop needs the ALSA sound library, which is not installed. Install the libasound2t64 package (libasound2 on older systems, alsa-lib on Fedora and Arch Linux) and connect again.": "రిమోట్ డెస్క్‌టాప్‌కు ALSA సౌండ్ లైబ్రరీ కావాలి, అది ఇన్‌స్టాల్ చేయబడలేదు. libasound2t64 ప్యాకేజీని (పాత సిస్టమ్‌లలో libasound2, Fedora మరియు Arch Linuxలో alsa-lib) ఇన్‌స్టాల్ చేసి, మళ్లీ కనెక్ట్ చేయండి."
 }

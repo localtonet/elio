@@ -12,7 +12,7 @@
 # They are kept in native/downloads, beside the engine's. appimagetool is itself an AppImage; it is unpacked and run
 # from there, so building needs no FUSE. Needs curl and sha256sum.
 #
-# Like the tar.gz, the image brings .NET with it but uses the libraries every desktop has: ICU, fontconfig and X11.
+# Like the tar.gz, the image brings .NET with it but uses the libraries every desktop has: ICU, fontconfig, X11 and ALSA.
 # A copy started from an AppImage does not replace itself (src/Elio.Core/UpdateTarget.cs): it is told about a new
 # release, and the new AppImage is downloaded like the first one.
 set -eu

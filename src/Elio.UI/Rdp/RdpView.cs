@@ -29,7 +29,10 @@ public sealed class RdpView : Control
     private DesktopSettings? _settings;
     private int _pullPosted;
 
-    private const int EndKey = 0xE04F, DeleteKey = 0xE053, BackspaceKey = 0x0E, LeftKey = 0xE04B, RightKey = 0xE04D;
+    private const int EndKey = 0xE04F, DeleteKey = 0xE053, BackspaceKey = 0x0E, LeftKey = 0xE04B, RightKey = 0xE04D, ControlKey = 0x1D;
+
+    // The key with the logo or Alt, while it is held and no other has been sent after it.
+    private int? _alone;
 
     // A phone: the desktop is larger than the screen can show at its own size, fingers stand in for the mouse and the
     // keyboard is on the screen.
@@ -86,6 +89,9 @@ public sealed class RdpView : Control
                 if (_typing) e.Client = _keyboard;
             });
         }
+
+        // A shortcut of Elio's own is taken before it gets here, but the key it begins with has been sent.
+        AddHandler(KeyDownEvent, (_, e) => { if (e.Handled) NotAlone(); }, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         // The picture comes laid out from the other computer. In a window that reads from right to left it would be drawn
         // as its mirror image, letters and all.
@@ -623,7 +629,20 @@ public sealed class RdpView : Control
         string? types = _session is VncSession ? KeySymbols.Of(e, code) : null;
         if (KeySymbols.ComesAsText(types, e.KeyModifiers, ref _leftToText)) return;
         _session.Key(code, types, pressed: true);
+        _alone = code is 0x38 or 0xE038 or 0xE05B or 0xE05C ? code : null;
         e.Handled = true;
+    }
+
+    // Windows opens its Start menu when the key with the logo goes down and up again and no other in between, and a program
+    // the menu it has with Alt. Somebody who changes to another window with Alt+Tab, or uses a shortcut of Elio's, does not
+    // want that. Ctrl in between keeps both from happening, and does nothing by itself.
+    private void NotAlone()
+    {
+        if (_alone is null) return;
+        _alone = null;
+        if (_session is null or MacScreenSession) return;
+        _session.Key(ControlKey, pressed: true);
+        _session.Key(ControlKey, pressed: false);
     }
 
     // A phone's keyboard names the key and not its place.
@@ -695,12 +714,14 @@ public sealed class RdpView : Control
         base.OnKeyUp(e);
         if (_session is null || Code(e) is not { } code) return;
         _session.Key(code, pressed: false);
+        if (code == _alone) _alone = null;
         e.Handled = true;
     }
 
     protected override void OnLostFocus(FocusChangedEventArgs e)
     {
         base.OnLostFocus(e);
+        NotAlone();
         _session?.ReleaseAll();
     }
 

@@ -239,7 +239,7 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 - **Size of the desktop**: the size of its pane, or a fixed one, which is made smaller here where the pane has less room. An open desktop takes its new size at once.
 - **Size of letters and windows**: as on this device, or between 100% and 300%. On a display that enlarges everything, the desktop has as many pixels as its pane has there, so it is sharp, and Windows itself draws its letters and windows that much larger. Windows can do that since 8.1 and Server 2012 R2. xrdp cannot, and its picture is enlarged here.
 - **Sound** plays here, on the other computer, or not at all.
-- **Keyboard layout**: the one of this device, or another that Windows knows.
+- **Keyboard layout**: the one of this device, or another that Windows knows. Windows takes a new layout when you sign in. Programs you left open there keep the old one until you sign out.
 - **Copy and paste between this computer and the desktop** can be turned off.
 
 **Ctrl+Alt+Del** never reaches a program, because this computer keeps it for itself. **Send Ctrl+Alt+Del** in the right-click menu of the tab sends it, and so does `Ctrl+Alt+End`, as in Windows' own Remote Desktop.
@@ -615,7 +615,7 @@ A single file that runs without .NET installed, with the terminal engine inside 
 dotnet publish src/Elio.Desktop -c Release -r win-x64 -o publish/elio
 ```
 
-On Linux the file needs the libraries a desktop already has: ICU (`libicu`), fontconfig and X11.
+On Linux the file needs the libraries a desktop already has: ICU (`libicu`), fontconfig and X11, and for Remote Desktop also ALSA (`libasound2`).
 
 `build/package-deb.sh` and `build/package-appimage.sh` turn that file into a .deb and an AppImage. The AppImage script downloads appimagetool and the AppImage runtime at pinned versions and checks each against its SHA-256:
 

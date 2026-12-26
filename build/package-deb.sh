@@ -54,7 +54,9 @@ EOF
 # secret-tool is how the vault reaches the desktop's keyring. It is recommended and not required: Elio runs
 # without it, and then cannot save a password, so apt brings it along unless it is told not to. notify-send,
 # from libnotify-bin, is how a tab shows a notification of the desktop, and Elio runs without that as well.
-# The Kerberos library is only suggested: it takes a domain to have a ticket, and whoever has one has the library.
+# Remote Desktop plays sound through ALSA and does not open without that library. A desktop has it, a Linux inside
+# Windows often not. The Kerberos library is only suggested: it takes a domain to have a ticket, and whoever has one
+# has the library.
 cat > "$PKG/DEBIAN/control" <<EOF
 Package: elio
 Version: $DEB_VERSION
@@ -65,7 +67,7 @@ Priority: optional
 Homepage: https://elio.sh
 Installed-Size: $(du -sk "$PKG/usr" | cut -f1)
 Depends: libc6, libgcc-s1, libstdc++6, libfontconfig1, libx11-6, libice6, libsm6, libicu78 | libicu76 | libicu74 | libicu72 | libicu71 | libicu70 | libicu67 | libicu66
-Recommends: libsecret-tools, libnotify-bin
+Recommends: libsecret-tools, libnotify-bin, libasound2t64 | libasound2
 Suggests: libgssapi-krb5-2
 Description: Terminal and SSH client
  Elio is a terminal and SSH client with tabs and split panes, SFTP, port

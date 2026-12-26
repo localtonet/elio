@@ -186,7 +186,7 @@ internal sealed class IronRdpSession : IRdpSession
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _completion.TrySetException(ex);
+            _completion.TrySetException(LibraryErrors.InWords(ex));
         }
     }
 
