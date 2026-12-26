@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{1} సర్వర్‌లో తాత్కాలిక ఫైళ్ల కోసం ఉన్న ఫోల్డర్‌కు {0} పంపబడుతుంది.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "ఫైళ్లు, చిత్రాలను ఈ కంప్యూటర్ టెర్మినల్‌లో లేదా SSH ద్వారా చేరుకున్న సర్వర్ టెర్మినల్‌లో మాత్రమే అతికించగలరు.",
   "Sent to {0}: {1}": "{0} సర్వర్‌కు పంపబడింది: {1}",
-  "Follow the terminal's folder: on / off": "టెర్మినల్ ఫోల్డర్‌ను అనుసరించు: ఆన్ / ఆఫ్"
+  "Follow the terminal's folder: on / off": "టెర్మినల్ ఫోల్డర్‌ను అనుసరించు: ఆన్ / ఆఫ్",
+  "About Elio": "Elio గురించి"
 }

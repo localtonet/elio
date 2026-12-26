@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} seront envoyés vers {1}, dans un dossier pour les fichiers temporaires.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Les fichiers et les images ne peuvent être collés que dans un terminal de cet ordinateur ou d'un serveur joint via SSH.",
   "Sent to {0}: {1}": "Envoyé vers {0} : {1}",
-  "Follow the terminal's folder: on / off": "Suivre le dossier du terminal : activé / désactivé"
+  "Follow the terminal's folder: on / off": "Suivre le dossier du terminal : activé / désactivé",
+  "About Elio": "À propos d'Elio"
 }

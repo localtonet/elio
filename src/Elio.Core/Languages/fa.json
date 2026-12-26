@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} به سرور {1}، در پوشه‌ای برای فایل‌های موقت، فرستاده می‌شود.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "فایل‌ها و تصویرها را فقط می‌توان در ترمینال این رایانه یا ترمینال سروری که با SSH به آن وصل شده‌اید چسباند.",
   "Sent to {0}: {1}": "به سرور {0} فرستاده شد: ‎{1}",
-  "Follow the terminal's folder: on / off": "دنبال کردن پوشهٔ ترمینال: روشن / خاموش"
+  "Follow the terminal's folder: on / off": "دنبال کردن پوشهٔ ترمینال: روشن / خاموش",
+  "About Elio": "دربارهٔ Elio"
 }

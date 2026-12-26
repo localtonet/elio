@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{1} சேவையகத்தில் தற்காலிகக் கோப்புகளுக்கான ஒரு கோப்புறைக்கு {0} அனுப்பப்படும்.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "கோப்புகளையும் படங்களையும் இந்தக் கணினியின் டெர்மினலில் அல்லது SSH வழியாக அணுகப்படும் சேவையகத்தின் டெர்மினலில் மட்டுமே ஒட்ட முடியும்.",
   "Sent to {0}: {1}": "{0} சேவையகத்துக்கு அனுப்பப்பட்டது: {1}",
-  "Follow the terminal's folder: on / off": "டெர்மினலின் கோப்புறையைப் பின்தொடர்: இயக்கம் / அணைப்பு"
+  "Follow the terminal's folder: on / off": "டெர்மினலின் கோப்புறையைப் பின்தொடர்: இயக்கம் / அணைப்பு",
+  "About Elio": "Elio பற்றி"
 }

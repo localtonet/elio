@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "سرور {1} پر عارضی فائلوں کے ایک فولڈر میں {0} بھیجا جائے گا۔",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "فائلیں اور تصویریں صرف اس کمپیوٹر کے ٹرمینل میں یا SSH کے ذریعے جڑے سرور کے ٹرمینل میں پیسٹ کی جا سکتی ہیں۔",
   "Sent to {0}: {1}": "سرور {0} کو بھیج دیا گیا: ‎{1}",
-  "Follow the terminal's folder: on / off": "ٹرمینل کے فولڈر کے ساتھ چلیں: آن / آف"
+  "Follow the terminal's folder: on / off": "ٹرمینل کے فولڈر کے ساتھ چلیں: آن / آف",
+  "About Elio": "Elio کے بارے میں"
 }

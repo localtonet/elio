@@ -6,9 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- On a Mac, the menu under Elio's name has **About Elio**, **Check for updates** and **Settings**. It was called "Avalonia Application" and told about Avalonia, which Elio is built with.
+
 ### Fixed
 
 - Cancelling a command in the very moment it ended by itself, or resizing a terminal just as its shell ended, could make the server close the whole connection, with every terminal and file panel that shared it.
+- On a Mac, a shell of the computer itself was not told the language when Elio was opened from the Dock. Letters such as ğ, ü and ş disappeared as they were typed in bash.
 - On a Mac and on a phone, files could not be listed or copied over FTPS with servers that want each connection for a file to go on with the session of the login. vsftpd, ProFTPD and FileZilla Server want that unless they are told otherwise.
 - Such a server forgets a session after a while, or when a copy is stopped halfway. Elio took it for one that it cannot work with, and logs in again now.
 - Names on an FTP server were wrong, or not accepted, when its greeting or its messages were written in another character set than the names.

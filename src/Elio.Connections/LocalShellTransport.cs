@@ -693,6 +693,7 @@ internal sealed unsafe partial class UnixPty : IPty
         variables["TERM"] = "xterm-256color";
         variables["COLORTERM"] = "truecolor";
         foreach (var (name, value) in extra) variables[name] = value;
+        if (Mac && MacLocale.Missing(variables) is { } locale) variables[locale.Name] = locale.Value;
         return variables.Select(v => $"{v.Key}={v.Value}").ToList();
     }
 

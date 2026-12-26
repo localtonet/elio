@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "На сервер {1} буде надіслано {0}, у папку для тимчасових файлів.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Файли та зображення можна вставляти лише в термінал цього комп'ютера або сервера, підключеного через SSH.",
   "Sent to {0}: {1}": "Надіслано на сервер {0}: {1}",
-  "Follow the terminal's folder: on / off": "Стежити за папкою термінала: увімкнути / вимкнути"
+  "Follow the terminal's folder: on / off": "Стежити за папкою термінала: увімкнути / вимкнути",
+  "About Elio": "Про Elio"
 }

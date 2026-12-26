@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Elio.Connections;
 using Elio.Terminal;
 
 namespace Elio.Tests;
@@ -127,6 +128,11 @@ public sealed class ReportedDirectoryTests : IDisposable
                 StandardOutputEncoding = Encoding.UTF8,
             },
         };
+
+        // In the language a terminal of Elio's would have it start in.
+        if (OperatingSystem.IsMacOS() && MacLocale.Missing(process.StartInfo.Environment.ToDictionary(v => v.Key, v => v.Value ?? string.Empty)) is { } locale)
+            process.StartInfo.Environment[locale.Name] = locale.Value;
+
         process.Start();
         _ = process.StandardError.ReadToEndAsync();
         Task<string> output = process.StandardOutput.ReadToEndAsync();

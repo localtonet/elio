@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} itatumwa kwenye seva {1}, ndani ya folda ya faili za muda.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Faili na picha zinaweza kubandikwa tu kwenye terminal ya kompyuta hii au ya seva inayofikiwa kupitia SSH.",
   "Sent to {0}: {1}": "Imetumwa kwenye seva {0}: {1}",
-  "Follow the terminal's folder: on / off": "Fuata folda ya terminal: washa / zima"
+  "Follow the terminal's folder: on / off": "Fuata folda ya terminal: washa / zima",
+  "About Elio": "Kuhusu Elio"
 }

@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} sẽ được gửi tới {1}, vào một thư mục dành cho tệp tạm.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Chỉ có thể dán tệp và ảnh vào terminal của máy tính này hoặc của máy chủ được kết nối qua SSH.",
   "Sent to {0}: {1}": "Đã gửi tới {0}: {1}",
-  "Follow the terminal's folder: on / off": "Đi theo thư mục của terminal: bật / tắt"
+  "Follow the terminal's folder: on / off": "Đi theo thư mục của terminal: bật / tắt",
+  "About Elio": "Giới thiệu về Elio"
 }

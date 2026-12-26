@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "Θα σταλούν {0} στον διακομιστή {1}, σε έναν φάκελο για προσωρινά αρχεία.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Αρχεία και εικόνες μπορούν να επικολληθούν μόνο σε τερματικό αυτού του υπολογιστή ή διακομιστή με σύνδεση μέσω SSH.",
   "Sent to {0}: {1}": "Στάλθηκε στον διακομιστή {0}: {1}",
-  "Follow the terminal's folder: on / off": "Παρακολούθηση του φακέλου του τερματικού: ενεργή / ανενεργή"
+  "Follow the terminal's folder: on / off": "Παρακολούθηση του φακέλου του τερματικού: ενεργή / ανενεργή",
+  "About Elio": "Πληροφορίες για το Elio"
 }

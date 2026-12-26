@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} יישלחו לשרת {1}, לתוך תיקייה לקבצים זמניים.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "ניתן להדביק קבצים ותמונות רק בטרמינל של מחשב זה או של שרת שמחוברים אליו דרך SSH.",
   "Sent to {0}: {1}": "נשלח לשרת {0}: ‎{1}",
-  "Follow the terminal's folder: on / off": "מעקב אחר התיקייה של הטרמינל: פועל / כבוי"
+  "Follow the terminal's folder: on / off": "מעקב אחר התיקייה של הטרמינל: פועל / כבוי",
+  "About Elio": "אודות Elio"
 }

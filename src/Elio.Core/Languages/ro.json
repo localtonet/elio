@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "Vor fi trimiși {0} pe serverul {1}, într-un dosar pentru fișiere temporare.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Fișierele și imaginile pot fi lipite doar într-un terminal de pe acest computer sau de pe un server accesat prin SSH.",
   "Sent to {0}: {1}": "Trimis pe serverul {0}: {1}",
-  "Follow the terminal's folder: on / off": "Urmăriți dosarul terminalului: activat / dezactivat"
+  "Follow the terminal's folder: on / off": "Urmăriți dosarul terminalului: activat / dezactivat",
+  "About Elio": "Despre Elio"
 }

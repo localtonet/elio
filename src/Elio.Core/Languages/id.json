@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} akan dikirim ke server {1}, ke dalam folder untuk file sementara.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "File dan gambar hanya dapat ditempel ke terminal komputer ini atau terminal server yang diakses melalui SSH.",
   "Sent to {0}: {1}": "Terkirim ke server {0}: {1}",
-  "Follow the terminal's folder: on / off": "Ikuti folder terminal: aktif / nonaktif"
+  "Follow the terminal's folder: on / off": "Ikuti folder terminal: aktif / nonaktif",
+  "About Elio": "Tentang Elio"
 }

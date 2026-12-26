@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "Na server {1} se odešle {0}, do složky pro dočasné soubory.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Soubory a obrázky lze vkládat jen do terminálu tohoto počítače nebo serveru připojeného přes SSH.",
   "Sent to {0}: {1}": "Odesláno na server {0}: {1}",
-  "Follow the terminal's folder: on / off": "Sledovat složku terminálu: zap. / vyp."
+  "Follow the terminal's folder: on / off": "Sledovat složku terminálu: zap. / vyp.",
+  "About Elio": "O aplikaci Elio"
 }

@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "سيُرسل {0} إلى الخادم {1}، في مجلد للملفات المؤقتة.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "لا يمكن لصق الملفات والصور إلا في طرفية على هذا الحاسوب أو على خادم متصل عبر SSH.",
   "Sent to {0}: {1}": "أُرسل إلى الخادم {0}: ‎{1}",
-  "Follow the terminal's folder: on / off": "تتبّع مجلد الطرفية: تشغيل / إيقاف"
+  "Follow the terminal's folder: on / off": "تتبّع مجلد الطرفية: تشغيل / إيقاف",
+  "About Elio": "حول Elio"
 }

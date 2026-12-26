@@ -23,6 +23,10 @@ public sealed class AiPanelTests : TempDataDirectoryTest
 {
     private const string PasteStart = "\u001b[200~", PasteEnd = "\u001b[201~";
 
+    // A Mac has Cmd where the others have Ctrl, and goes from pane to pane without Shift.
+    private static readonly RawInputModifiers WithShift = (OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control) | RawInputModifiers.Shift;
+    private static readonly RawInputModifiers ToAnotherPane = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : WithShift;
+
     private readonly WindowFixture _app;
 
     public AiPanelTests(WindowFixture app) => _app = app;
@@ -455,7 +459,7 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         Task<(string, bool)> one = first.CallAsync("read_terminal"), two = second.CallAsync("read_terminal");
         window.Until(() => window.All<TextBlock>("ai-question-others").Count == 1, "both questions");
 
-        window.Press(PhysicalKey.A, RawInputModifiers.Control | RawInputModifiers.Shift);
+        window.Press(PhysicalKey.A, WithShift);
         Assert.True(window.Find<Button>("ai-no").IsFocused);
         window.Press(PhysicalKey.Tab);
         Assert.True(window.Find<Button>("ai-once").IsFocused);
@@ -481,7 +485,7 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         using var server = new GreetingServer();
         TerminalPane pane = OpenTerminal(window, server);
         pane.View.Focus();
-        void Shortcut() => window.Press(PhysicalKey.A, RawInputModifiers.Control | RawInputModifiers.Shift);
+        void Shortcut() => window.Press(PhysicalKey.A, WithShift);
 
         Shortcut();
         Assert.True(window.Find<Button>("ai-start-claude").IsFocused);
@@ -498,9 +502,9 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         Assert.True(view.IsFocused);
 
         // Round the panes, of which there is one, and the tool.
-        window.Press(PhysicalKey.BracketRight, RawInputModifiers.Control | RawInputModifiers.Shift);
+        window.Press(PhysicalKey.BracketRight, ToAnotherPane);
         Assert.True(pane.View.IsFocused);
-        window.Press(PhysicalKey.BracketLeft, RawInputModifiers.Control | RawInputModifiers.Shift);
+        window.Press(PhysicalKey.BracketLeft, ToAnotherPane);
         Assert.True(view.IsFocused);
     });
 
@@ -512,12 +516,12 @@ public sealed class AiPanelTests : TempDataDirectoryTest
         Start(window, tools);
         WorkspaceTab tab = window.View.Workspace.Tabs[0];
 
-        foreach (PhysicalKey key in (PhysicalKey[])[PhysicalKey.D, PhysicalKey.E, PhysicalKey.F, PhysicalKey.M, PhysicalKey.B]) window.Press(key, RawInputModifiers.Control | RawInputModifiers.Shift);
+        foreach (PhysicalKey key in (PhysicalKey[])[PhysicalKey.D, PhysicalKey.E, PhysicalKey.F, PhysicalKey.M, PhysicalKey.B]) window.Press(key, WithShift);
         window.Settle();
         Assert.Equal([pane], tab.AllPanes);
         Assert.Null(tab.Zoomed);
 
-        window.Press(PhysicalKey.W, RawInputModifiers.Control | RawInputModifiers.Shift);
+        window.Press(PhysicalKey.W, WithShift);
         Assert.False(window.View.Workspace.AiPanelOpen);
         Assert.Equal([tab], window.View.Workspace.Tabs);
         Assert.True(window.View.Workspace.Ai!.ToolRuns);

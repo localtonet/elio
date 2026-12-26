@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{1} sunucusuna, geçici dosyalar için bir klasöre {0} gönderilecek.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Dosyalar ve resimler yalnızca bu bilgisayarın veya SSH ile bağlanılan bir sunucunun terminaline yapıştırılabilir.",
   "Sent to {0}: {1}": "{0} sunucusuna gönderildi: {1}",
-  "Follow the terminal's folder: on / off": "Terminalin klasörünü izle: açık / kapalı"
+  "Follow the terminal's folder: on / off": "Terminalin klasörünü izle: açık / kapalı",
+  "About Elio": "Elio Hakkında"
 }

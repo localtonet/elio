@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="Elio.UI.App">
+             x:Class="Elio.UI.App"
+             Name="Elio">
   <!--
     The brushes named Elio* and the theme's own color keys are filled in by ElioStyle.Apply as the app
     starts, from the one palette in ElioColors. What is here is shape and behavior: sizes, corners, and what

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using static Elio.UI.ObjectiveC;
 
 namespace Elio.UI;
 
@@ -9,8 +10,6 @@ namespace Elio.UI;
 /// </summary>
 internal static class MacKeyRepeat
 {
-    private const string ObjectiveC = "/usr/lib/libobjc.dylib";
-
     public static void TurnOn()
     {
         nint no = Send(Class("NSNumber"), Selector("numberWithBool:"), 0);
@@ -26,19 +25,4 @@ internal static class MacKeyRepeat
             Marshal.FreeCoTaskMem(name);
         }
     }
-
-    [DllImport(ObjectiveC, EntryPoint = "objc_getClass")]
-    private static extern nint Class([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
-
-    [DllImport(ObjectiveC, EntryPoint = "sel_registerName")]
-    private static extern nint Selector([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
-
-    [DllImport(ObjectiveC, EntryPoint = "objc_msgSend")]
-    private static extern nint Send(nint target, nint selector);
-
-    [DllImport(ObjectiveC, EntryPoint = "objc_msgSend")]
-    private static extern nint Send(nint target, nint selector, nint argument);
-
-    [DllImport(ObjectiveC, EntryPoint = "objc_msgSend")]
-    private static extern nint Send(nint target, nint selector, nint first, nint second);
 }

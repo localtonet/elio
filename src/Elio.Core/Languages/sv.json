@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} skickas till {1}, till en mapp för tillfälliga filer.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Filer och bilder kan bara klistras in i en terminal på den här datorn eller på en server som nås via SSH.",
   "Sent to {0}: {1}": "Skickat till {0}: {1}",
-  "Follow the terminal's folder: on / off": "Följ terminalens mapp: på / av"
+  "Follow the terminal's folder: on / off": "Följ terminalens mapp: på / av",
+  "About Elio": "Om Elio"
 }

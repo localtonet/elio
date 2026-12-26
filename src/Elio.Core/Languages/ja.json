@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{1} の一時ファイル用フォルダーに {0} を送信します。",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "ファイルと画像を貼り付けられるのは、このコンピューターのターミナルか、SSH で接続したサーバーのターミナルだけです。",
   "Sent to {0}: {1}": "{0} に送信しました: {1}",
-  "Follow the terminal's folder: on / off": "ターミナルのフォルダーに追従: オン / オフ"
+  "Follow the terminal's folder: on / off": "ターミナルのフォルダーに追従: オン / オフ",
+  "About Elio": "Elio について"
 }

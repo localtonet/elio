@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "{0} wordt verzonden naar {1}, in een map voor tijdelijke bestanden.",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "Bestanden en afbeeldingen kunnen alleen worden geplakt in een terminal van deze computer of van een server die via SSH is verbonden.",
   "Sent to {0}: {1}": "Verzonden naar {0}: {1}",
-  "Follow the terminal's folder: on / off": "De map van de terminal volgen: aan / uit"
+  "Follow the terminal's folder: on / off": "De map van de terminal volgen: aan / uit",
+  "About Elio": "Over Elio"
 }

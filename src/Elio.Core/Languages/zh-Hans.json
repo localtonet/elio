@@ -1629,5 +1629,6 @@
   "{0} will be sent to {1}, into a folder for temporary files.": "将向 {1} 上存放临时文件的文件夹发送 {0}。",
   "Files and pictures can only be pasted into a terminal of this computer or of a server reached over SSH.": "文件和图片只能粘贴到此电脑的终端或通过 SSH 连接的服务器的终端中。",
   "Sent to {0}: {1}": "已发送到 {0}：{1}",
-  "Follow the terminal's folder: on / off": "跟随终端的文件夹：开 / 关"
+  "Follow the terminal's folder: on / off": "跟随终端的文件夹：开 / 关",
+  "About Elio": "关于 Elio"
 }
