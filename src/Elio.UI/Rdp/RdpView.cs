@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
@@ -28,15 +29,15 @@ public sealed class RdpView : Control
     private DesktopSettings? _settings;
     private int _pullPosted;
 
-    private const int EndKey = 0xE04F, DeleteKey = 0xE053;
+    private const int EndKey = 0xE04F, DeleteKey = 0xE053, BackspaceKey = 0x0E, LeftKey = 0xE04B, RightKey = 0xE04D;
 
     // A phone: the desktop is larger than the screen can show at its own size, fingers stand in for the mouse and the
     // keyboard is on the screen.
-    private readonly bool _phone = AppServices.MobileLayout;
+    private readonly bool _phone;
     private const double SmallestDesktopSide = 720;
     private readonly DispatcherTimer _hold = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly RdpTouch _touch;
-    private KeyboardClient? _keyboard;
+    private readonly PhoneKeyboard? _keyboard;
     private bool _typing;
     private bool _holdControl;
     private bool _holdAlt;
@@ -51,12 +52,22 @@ public sealed class RdpView : Control
     private Point _looked;
     private double _scrolled;
 
-    public RdpView()
+    public RdpView() : this(AppServices.MobileLayout)
     {
+    }
+
+    internal RdpView(bool phone)
+    {
+        _phone = phone;
         _touch = new RdpTouch
         {
             Move = PointAt,
-            Button = (button, pressed) => _session?.MouseButton(button, pressed),
+            Button = (button, pressed) =>
+            {
+                // Typing goes on wherever this click has put the cursor.
+                _keyboard?.Break();
+                _session?.MouseButton(button, pressed);
+            },
             Scroll = ScrollWithFingers,
             Pinch = PinchWithFingers,
         };
@@ -68,7 +79,7 @@ public sealed class RdpView : Control
 
         if (_phone)
         {
-            _keyboard = new KeyboardClient(this);
+            _keyboard = new PhoneKeyboard(this, EnterText, Tap);
             AddHandler(TextInputMethodClientRequestedEvent, (_, e) =>
             {
                 // Only once asked for: a tap on the desktop is a click, not a wish to type.
@@ -173,8 +184,19 @@ public sealed class RdpView : Control
         }
     }
 
-    /// <summary>Presses and lets go of a key, with Ctrl and Alt if they are held for it.</summary>
+    /// <summary>Presses and lets go of a key that is on the screen, with those that are held for it.</summary>
     public void PressKey(int scancode)
+    {
+        _keyboard?.Break();
+        Tap(scancode);
+    }
+
+    private void Tap(Key key, int times)
+    {
+        for (int i = 0; i < times; i++) Tap(key switch { Key.Back => BackspaceKey, Key.Left => LeftKey, _ => RightKey });
+    }
+
+    private void Tap(int scancode)
     {
         if (_session is not { } session) return;
 
@@ -199,7 +221,7 @@ public sealed class RdpView : Control
     {
         if (_keyboard is null || TopLevel.GetTopLevel(this) is not { } top) return;
 
-        bool up = IsFocused && top.InputPane?.State == Avalonia.Controls.Platform.InputPaneState.Open;
+        bool up = IsFocused && top.InputPane?.State == InputPaneState.Open;
         _typing = !up;
 
         // The keyboard is asked for as the focus arrives, so it has to leave first.
@@ -383,6 +405,7 @@ public sealed class RdpView : Control
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this);
         if (_window is not null) _window.ScalingChanged += OnDisplayChanged;
+        if (_phone && _window?.InputPane is { } keyboard) keyboard.StateChanged += OnKeyboardChanged;
         OnDisplayChanged(this, e);
     }
 
@@ -390,7 +413,19 @@ public sealed class RdpView : Control
     {
         base.OnDetachedFromVisualTree(e);
         if (_window is not null) _window.ScalingChanged -= OnDisplayChanged;
+        if (_window?.InputPane is { } keyboard) keyboard.StateChanged -= OnKeyboardChanged;
         _window = null;
+    }
+
+    private void OnKeyboardChanged(object? sender, InputPaneStateEventArgs e) => KeyboardChanged(e.NewState);
+
+    /// <summary>
+    /// A keyboard that was put away with the phone's own key stays away until it is asked for again. The next tap on the
+    /// desktop would otherwise bring it back.
+    /// </summary>
+    internal void KeyboardChanged(InputPaneState state)
+    {
+        if (IsFocused) _typing = state == InputPaneState.Open;
     }
 
     // A phone's desktop goes by the width of its screen, and its keyboard may be up just now.
@@ -562,6 +597,12 @@ public sealed class RdpView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (_keyboard?.Takes(e) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_session is null) return;
 
         // What a phone's keyboard types comes as text, which keeps the letters it really has.
@@ -588,13 +629,13 @@ public sealed class RdpView : Control
     // A phone's keyboard names the key and not its place.
     private static int? Code(KeyEventArgs e) => RdpKeys.Scancode(e.PhysicalKey) ?? e.Key switch
     {
-        Key.Back => 0x0E,
+        Key.Back => BackspaceKey,
         Key.Enter => 0x1C,
         Key.Tab => 0x0F,
         Key.Escape => 0x01,
         Key.Delete => DeleteKey,
-        Key.Left => 0xE04B,
-        Key.Right => 0xE04D,
+        Key.Left => LeftKey,
+        Key.Right => RightKey,
         Key.Up => 0xE048,
         Key.Down => 0xE050,
         _ => null,
@@ -603,21 +644,28 @@ public sealed class RdpView : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
-        if (_session is not { } session || string.IsNullOrEmpty(e.Text)) return;
+        if (_keyboard is not null) _keyboard.Enter(e.Text ?? string.Empty);
+        else if (_session is null || string.IsNullOrEmpty(e.Text)) return;
+        else EnterText(e.Text);
         e.Handled = true;
+    }
+
+    private void EnterText(string text)
+    {
+        if (_session is not { } session) return;
 
         // Ctrl or Alt held for a letter or a digit is a shortcut, which the server knows by the key.
-        if ((_holdControl || _holdAlt) && e.Text.Length == 1 && char.IsAsciiLetterOrDigit(e.Text[0]))
+        if ((_holdControl || _holdAlt) && text.Length == 1 && char.IsAsciiLetterOrDigit(text[0]))
         {
-            string name = char.IsAsciiDigit(e.Text[0]) ? "Digit" + e.Text : e.Text.ToUpperInvariant();
+            string name = char.IsAsciiDigit(text[0]) ? "Digit" + text : text.ToUpperInvariant();
             if (Enum.TryParse(name, out PhysicalKey key) && RdpKeys.Scancode(key) is { } code)
             {
-                PressKey(code);
+                Tap(code);
                 return;
             }
         }
 
-        TypeText(session, e.Text);
+        TypeText(session, text);
     }
 
     /// <summary>Types what is on this device's clipboard into the desktop, for where the two clipboards are not shared.</summary>
@@ -625,6 +673,7 @@ public sealed class RdpView : Control
     {
         if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
         string? text = await clipboard.TryGetTextAsync();
+        _keyboard?.Break();
         if (_session is { } session && !string.IsNullOrEmpty(text)) TypeText(session, text.Replace("\r\n", "\n").Replace('\r', '\n'));
     }
 
@@ -634,9 +683,9 @@ public sealed class RdpView : Control
     {
         foreach (string part in Regex.Split(text, "([\n\b\t])"))
         {
-            if (part == "\n") PressKey(0x1C);
-            else if (part == "\b") PressKey(0x0E);
-            else if (part == "\t") PressKey(0x0F);
+            if (part == "\n") Tap(0x1C);
+            else if (part == "\b") Tap(BackspaceKey);
+            else if (part == "\t") Tap(0x0F);
             else if (part.Length > 0) session.Text(part);
         }
     }
@@ -653,28 +702,6 @@ public sealed class RdpView : Control
     {
         base.OnLostFocus(e);
         _session?.ReleaseAll();
-    }
-
-    /// <summary>Tells the on-screen keyboard that this is somewhere to type, with no text of its own to correct.</summary>
-    private sealed class KeyboardClient(RdpView owner) : TextInputMethodClient
-    {
-        public override Visual TextViewVisual => owner;
-
-        public void Show() => RaiseInputPaneActivationRequested();
-
-        public override bool SupportsPreedit => false;
-
-        public override bool SupportsSurroundingText => false;
-
-        public override string SurroundingText => string.Empty;
-
-        public override Rect CursorRectangle => new(0, Math.Max(0, owner.Bounds.Height - 1), 1, 1);
-
-        public override TextSelection Selection
-        {
-            get => default;
-            set { }
-        }
     }
 
     private void OnCursorChanged(RdpCursorKind kind, RdpCursor? picture) => Dispatcher.UIThread.Post(() =>

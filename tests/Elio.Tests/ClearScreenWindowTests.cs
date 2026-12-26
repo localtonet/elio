@@ -17,9 +17,11 @@ public sealed class ClearScreenWindowTests(WindowFixture app)
     private const string Prompt = @"C:\Users\me>";
 
     // A terminal in a window of its own that has the keyboard, connected to what the test gives it.
-    private static void WithTerminal(WindowDriver window, ITerminalTransport transport, Action<TerminalView, Window> test)
+    private static void WithTerminal(WindowDriver window, ITerminalTransport transport, Action<TerminalView, Window> test) =>
+        WithTerminal(window, transport, new TerminalView(), test);
+
+    internal static void WithTerminal(WindowDriver window, ITerminalTransport transport, TerminalView view, Action<TerminalView, Window> test)
     {
-        var view = new TerminalView();
         var own = new Window { Content = view, Width = 700, Height = 300 };
         own.Show();
         try
@@ -44,7 +46,7 @@ public sealed class ClearScreenWindowTests(WindowFixture app)
     private static long History(TerminalView view) => view.Session!.ScrollPosition.Total - view.Session.ScrollPosition.Visible;
 
     // What the terminal sent up to now, by the answer to a question it is asked.
-    private static string Sent(WindowDriver window, ScriptedTransport transport)
+    internal static string Sent(WindowDriver window, ScriptedTransport transport)
     {
         const string Answer = "\u001b[0n";
         transport.Say("\u001b[5n");

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -248,12 +249,20 @@ public sealed partial class DialogHost : Panel
 
     private static TextBlock Paragraph(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ElioColors.Text, LineHeight = 19 };
 
-    private static TextBox Input(string? value = null, bool secret = false, string? tag = null) => new()
+    private static TextBox Input(string? value = null, bool secret = false, string? tag = null)
     {
-        Text = value,
-        PasswordChar = secret ? '•' : default,
-        Tag = tag,
-    };
+        var box = new TextBox { Text = value, Tag = tag };
+        if (secret)
+        {
+            box.PasswordChar = '•';
+
+            // The dots are only what this window shows. A phone's keyboard shows the word above its keys, and learns it.
+            TextInputOptions.SetContentType(box, TextInputContentType.Password);
+            TextInputOptions.SetIsSensitive(box, true);
+        }
+
+        return box;
+    }
 
     private static TextBox MultiLine(string? value, string tag) => new()
     {

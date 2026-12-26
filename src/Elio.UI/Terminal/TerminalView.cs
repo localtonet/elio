@@ -280,18 +280,25 @@ public sealed class TerminalView : Control
     {
         TerminalMods mods = StickyMods;
         StickyMods = TerminalMods.None;
-        if (!TakeSuggestion(key, mods))
-        {
-            bool sent = false;
-            if (key is TerminalKey.Enter or TerminalKey.NumPadEnter) TrackKey(key, mods);
-            ForEachTarget(session => sent |= session.SendKey(key, mods, 0, null));
-            if (sent && key is not (TerminalKey.Enter or TerminalKey.NumPadEnter)) TrackKey(key, mods);
-
-            // A key on screen is let go as soon as it is tapped, which a program that asked for releases is told.
-            ForEachTarget(session => session.SendKey(key, mods, 0, null, TerminalKeyAction.Release));
-        }
-
+        _keyboard?.Break();
+        if (!TakeSuggestion(key, mods)) Tap(key, mods);
         Focus();
+    }
+
+    private void Tap(TerminalKey key, TerminalMods mods)
+    {
+        bool sent = false;
+        if (key is TerminalKey.Enter or TerminalKey.NumPadEnter) TrackKey(key, mods);
+        ForEachTarget(session => sent |= session.SendKey(key, mods, 0, null));
+        if (sent && key is not (TerminalKey.Enter or TerminalKey.NumPadEnter)) TrackKey(key, mods);
+
+        // A key on screen is let go as soon as it is tapped, which a program that asked for releases is told.
+        ForEachTarget(session => session.SendKey(key, mods, 0, null, TerminalKeyAction.Release));
+    }
+
+    private void Tap(Key key, int times)
+    {
+        for (int i = 0; i < times; i++) Tap(key switch { Key.Back => TerminalKey.Backspace, Key.Left => TerminalKey.ArrowLeft, _ => TerminalKey.ArrowRight }, TerminalMods.None);
     }
 
     /// <summary>
@@ -462,6 +469,7 @@ public sealed class TerminalView : Control
     /// <summary>Follows pasted text. A new line in it is not Enter: the shell may be holding the whole paste for editing.</summary>
     private void TrackPaste(string text)
     {
+        _keyboard?.Break();
         if (_session?.AlternateScreen != false)
         {
             _typed.Invalidate();
@@ -526,8 +534,15 @@ public sealed class TerminalView : Control
         if (TypedLine.Echoed(line, session.TextBeforeCursor(), settled: false)) history.Add(line, HistoryScope);
     }
 
-    /// <summary>Sends typed text, turning it into the control or escape sequence a waiting Ctrl or Alt asks for.</summary>
-    public void TypeWithSticky(string text)
+    /// <summary>Types a character that has a key of its own on the screen.</summary>
+    public void TapText(string text)
+    {
+        _keyboard?.Break();
+        EnterText(text);
+    }
+
+    // Sends typed text, turning it into the control or escape sequence a waiting Ctrl or Alt asks for.
+    private void TypeWithSticky(string text)
     {
         TerminalMods mods = StickyMods;
         StickyMods = TerminalMods.None;
@@ -563,7 +578,11 @@ public sealed class TerminalView : Control
     /// <summary>Takes a picture that was on the clipboard. A terminal has no way to be given one other than as a file.</summary>
     internal Func<Bitmap, Task>? PicturePasted { get; set; }
 
-    public TerminalView()
+    public TerminalView() : this(AppServices.MobileLayout)
+    {
+    }
+
+    internal TerminalView(bool phone)
     {
         // A terminal grid runs left to right whatever language the rest of the app is in.
         FlowDirection = FlowDirection.LeftToRight;
@@ -582,9 +601,9 @@ public sealed class TerminalView : Control
         SeeThrough.Follow(this, MatchBackgroundToWindow);
 
         // What makes a phone bring its keyboard up when the terminal is tapped.
-        if (AppServices.MobileLayout)
+        if (phone)
         {
-            var client = _keyboard = new KeyboardClient(this);
+            var client = _keyboard = new PhoneKeyboard(this, EnterFromKeyboard, Tap);
             AddHandler(TextInputMethodClientRequestedEvent, (_, e) => e.Client = client);
         }
         else
@@ -757,32 +776,6 @@ public sealed class TerminalView : Control
 
     public override void Render(DrawingContext context) =>
         context.Custom(new DrawOperation(this, new Rect(Bounds.Size), IsFocused, _cursorOn, IsFocused && _composition is null ? SuggestedRest() : NoSuggestion(), CurrentInput(), _session?.TypingAtPrompt == true, _composition, Gutter));
-
-    /// <summary>
-    /// Tells the on-screen keyboard that this is somewhere to type. A terminal has no text of its own to
-    /// offer for prediction or correction, so the keyboard is given none and what is typed goes straight through.
-    /// </summary>
-    private sealed class KeyboardClient(TerminalView owner) : TextInputMethodClient
-    {
-        public override Visual TextViewVisual => owner;
-
-        /// <summary>Asks the system to bring the on-screen keyboard up.</summary>
-        public void Show() => RaiseInputPaneActivationRequested();
-
-        public override bool SupportsPreedit => false;
-
-        public override bool SupportsSurroundingText => false;
-
-        public override string SurroundingText => string.Empty;
-
-        public override Rect CursorRectangle => new(0, Math.Max(0, owner.Bounds.Height - 1), 1, 1);
-
-        public override TextSelection Selection
-        {
-            get => default;
-            set { }
-        }
-    }
 
     /// <summary>
     /// What lets an input method for Chinese, Japanese or Korean write into the terminal. It says where the cursor is,
@@ -1034,7 +1027,7 @@ public sealed class TerminalView : Control
         _ => MouseButton.None,
     };
 
-    private KeyboardClient? _keyboard;
+    private readonly PhoneKeyboard? _keyboard;
 
     /// <summary>Whether this is a phone, where typing needs the on-screen keyboard brought up.</summary>
     public bool HasScreenKeyboard => _keyboard is not null;
@@ -1268,6 +1261,7 @@ public sealed class TerminalView : Control
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
+        _keyboard?.Clear();
         _cursorOn = true;
         _blinkTimer.Start();
         InvalidateVisual();
@@ -1385,6 +1379,7 @@ public sealed class TerminalView : Control
     public void Type(string text)
     {
         RestartBlink();
+        _keyboard?.Break();
         TrackText(text);
         ForEachTarget(session => session.SendText(text));
     }
@@ -1411,6 +1406,12 @@ public sealed class TerminalView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (_keyboard?.Takes(e) == true)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_session is null) return;
 
         // The input method has taken this key for what it is composing: Backspace takes a letter off that, and Enter
@@ -1573,12 +1574,29 @@ public sealed class TerminalView : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
+        if (_keyboard is not null)
+        {
+            _keyboard.Enter(e.Text ?? string.Empty);
+            e.Handled = true;
+            return;
+        }
+
         if (_session is null || string.IsNullOrEmpty(e.Text)) return;
         EnterText(e.Text);
         e.Handled = true;
 
         // The text the keys were waiting for.
         if (_waitingKeys.Count > 0) SendWaitingKeys();
+    }
+
+    // Some keyboards send Enter as text. More than one line at once is something they had on their own clipboard.
+    private void EnterFromKeyboard(string text)
+    {
+        if (_session is null) return;
+
+        if (text == "\n") Tap(TerminalKey.Enter, TerminalMods.None);
+        else if (text.Contains('\n')) _ = PasteTextAsync(text);
+        else EnterText(text);
     }
 
     private void EnterText(string typed)

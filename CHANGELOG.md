@@ -13,6 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Cancelling a command in the very moment it ended by itself, or resizing a terminal just as its shell ended, could make the server close the whole connection, with every terminal and file panel that shared it.
+- On Android, letters typed in a terminal or on a remote desktop came more than once with some keyboards: "az" arrived as "aazaz". Keyboards there write the whole word again with every letter, and Elio sends only what is new in it now.
+- Enter on a phone's keyboard put the keyboard away after each command.
+- On Android, the keyboard offered the passwords typed in Elio's own forms as words to choose from.
+- On Android, a keyboard that was put away on a remote desktop came back with the next tap.
+- The form that asks for the vault's password stays up until the vault is open. A slow phone needs ten seconds for that, and a server that was opened meanwhile asked for the password that was saved for it.
+- Android 8 and older were offered the phone's own shell, which Elio can only start on Android 9 and newer.
 - On a Mac, a shell of the computer itself was not told the language when Elio was opened from the Dock. Letters such as ğ, ü and ş disappeared as they were typed in bash.
 - On a Mac and on a phone, files could not be listed or copied over FTPS with servers that want each connection for a file to go on with the session of the login. vsftpd, ProFTPD and FileZilla Server want that unless they are told otherwise.
 - Such a server forgets a session after a while, or when a copy is stopped halfway. Elio took it for one that it cannot work with, and logs in again now.

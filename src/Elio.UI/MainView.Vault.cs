@@ -54,36 +54,34 @@ public partial class MainView
         }
 
         string title = L.T("Unlock the vault");
-        string note = L.T("The passwords and keys saved for your servers are locked with the vault's password. Without it, servers ask for their passwords as if none were saved.");
-        while (true)
+        try
         {
-            CredentialAnswer? answer = await Dialogs.AskCredentialsAsync(
+            await Dialogs.AskCredentialsAsync(
                 title,
-                note,
+                L.T("The passwords and keys saved for your servers are locked with the vault's password. Without it, servers ask for their passwords as if none were saved."),
                 [new CredentialField(L.T("Vault password"), Secret: true)],
                 offerRemember: false,
                 remembered: false,
-                confirm: L.T("Unlock"));
-            if (answer is null) return false;
-
-            string typed = answer.Values[0];
-            try
-            {
-                // Making the key from the password is meant to take a while, and must not hold the window up meanwhile.
-                if (await Task.Run(() => vault.UnlockWithPassword(typed)))
+                confirm: L.T("Unlock"),
+                check: async typed =>
                 {
-                    AppServices.VaultWasOpened();
-                    return true;
-                }
-            }
-            catch (VaultLockedException ex)
-            {
-                await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
-                return false;
-            }
+                    // Making the key from the password is meant to take a while, ten seconds on an old phone, and must not
+                    // hold the window up meanwhile. The question stays: a server opened before the vault is would ask for
+                    // the password that is saved for it.
+                    string password = typed[0];
+                    if (!await Task.Run(() => vault.UnlockWithPassword(password)))
+                        return L.T("That is not the vault's password.") + " " + L.T("If the password is lost, \"{0}\" in the command palette begins again without what was saved.", L.T("Start an empty vault"));
 
-            note = L.T("That is not the vault's password.") + " " + L.T("If the password is lost, \"{0}\" in the command palette begins again without what was saved.", L.T("Start an empty vault"));
+                    AppServices.VaultWasOpened();
+                    return null;
+                });
         }
+        catch (VaultLockedException ex)
+        {
+            await Dialogs.ShowMessageAsync(title, ErrorText.Of(ex));
+        }
+
+        return !vault.IsLocked;
     }
 
     /// <summary>Asks for a password and puts the vault's key behind it, or changes the password the vault has.</summary>

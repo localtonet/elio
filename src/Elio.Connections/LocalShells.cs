@@ -28,8 +28,8 @@ public static class LocalShells
         if (OperatingSystem.IsWindows()) AddWindowsShells(Add);
         else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) AddUnixShells(Add);
 
-        // A phone has one shell, and it is not listed anywhere.
-        else if (OperatingSystem.IsAndroid() && File.Exists(AndroidShell)) Add("sh", AndroidShell);
+        // A phone has one shell, and it is not listed anywhere. What it is started with came with Android 9.
+        else if (OperatingSystem.IsAndroidVersionAtLeast(28) && File.Exists(AndroidShell)) Add("sh", AndroidShell);
         return found;
     }
 

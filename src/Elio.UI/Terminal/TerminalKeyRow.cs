@@ -94,7 +94,7 @@ public sealed class TerminalKeyRow : UserControl
     private Button Text(string symbol)
     {
         Button button = Make(symbol, "key-text");
-        button.Click += (_, _) => _terminal.TypeWithSticky(symbol);
+        button.Click += (_, _) => _terminal.TapText(symbol);
         return button;
     }
 

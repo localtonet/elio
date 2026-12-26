@@ -23,10 +23,15 @@ public sealed partial class DialogHost
     /// <param name="offerRemember">Whether there is a vault to keep them in.</param>
     /// <param name="remembered">Whether what the boxes hold came from the vault, so the box that keeps them starts ticked.</param>
     /// <param name="more">What else can be chosen there, shown under everything else.</param>
+    /// <param name="check">
+    /// Tries what was typed while the form stays up. What it returns says what was wrong, in the place of
+    /// <paramref name="note"/>, and the user can type again. Null takes it.
+    /// </param>
     /// <returns>What was entered, or null if cancelled.</returns>
-    public Task<CredentialAnswer?> AskCredentialsAsync(string title, string note, IReadOnlyList<CredentialField> fields, bool offerRemember, bool remembered, string? confirm = null, Control? more = null) => Enqueue<CredentialAnswer?>(null, result =>
+    public Task<CredentialAnswer?> AskCredentialsAsync(string title, string note, IReadOnlyList<CredentialField> fields, bool offerRemember, bool remembered, string? confirm = null, Control? more = null, Func<IReadOnlyList<string>, Task<string?>>? check = null) => Enqueue<CredentialAnswer?>(null, result =>
     {
-        var body = new StackPanel { Spacing = 12, Children = { Paragraph(note) } };
+        TextBlock said = Paragraph(note);
+        var body = new StackPanel { Spacing = 12, Children = { said } };
         var inputs = new List<TextBox>();
         foreach (CredentialField field in fields)
         {
@@ -41,11 +46,17 @@ public sealed partial class DialogHost
         body.Children.Add(remember);
         if (more is not null) body.Children.Add(more);
 
+        // It has its place from the start, or the form would jump when it comes.
+        var working = new ProgressBar { Height = 3, MinHeight = 3, CornerRadius = new Avalonia.CornerRadius(1.5), Opacity = 0 };
+        if (check is not null) body.Children.Add(working);
+
         Button ok = MakeButton(confirm ?? L.T("Import"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        void Submit()
+        async Task SubmitAsync()
         {
+            if (!ok.IsEnabled) return;
+
             List<string> values = inputs.Select(input => input.Text?.Trim() ?? string.Empty).ToList();
 
             // Left empty where something is needed, the form stays up with the keyboard in the box that wants filling.
@@ -56,12 +67,40 @@ public sealed partial class DialogHost
                 return;
             }
 
+            if (check is not null)
+            {
+                // A button that is held has no use for the keyboard, and with nothing that has it Escape closes no form.
+                ok.IsEnabled = false;
+                (working.IsIndeterminate, working.Opacity) = (true, 1);
+                Focus();
+                try
+                {
+                    if (await check(values) is { } wrong)
+                    {
+                        (said.Text, said.Foreground) = (wrong, ElioColors.Danger);
+                        inputs[0].Focus();
+                        inputs[0].SelectAll();
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    result.TrySetException(ex);
+                    return;
+                }
+                finally
+                {
+                    ok.IsEnabled = true;
+                    (working.IsIndeterminate, working.Opacity) = (false, 0);
+                }
+            }
+
             result.TrySetResult(new CredentialAnswer(values, offerRemember && remember.IsChecked == true));
         }
 
-        ok.Click += (_, _) => Submit();
+        ok.Click += (_, _) => _ = SubmitAsync();
         cancel.Click += (_, _) => result.TrySetResult(null);
-        foreach (TextBox input in inputs) SubmitOnEnter(input, Submit);
+        foreach (TextBox input in inputs) SubmitOnEnter(input, () => _ = SubmitAsync());
         if (inputs.Count > 0)
         {
             FocusWhenShown(inputs[0]);

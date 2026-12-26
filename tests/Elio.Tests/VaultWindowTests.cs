@@ -185,6 +185,57 @@ public sealed class VaultWindowTests : IDisposable
     });
 
     /// <summary>
+    /// A phone can need ten seconds to make the key from the password. With the form gone meanwhile it looked as if the
+    /// vault were open, and a server opened then asked for the password that was saved for it.
+    /// </summary>
+    [Fact]
+    public void WhileThePasswordIsTried_TheFormStaysUp() => _app.Run(window =>
+    {
+        var tries = new List<(string Typed, TaskCompletionSource<string?> Verdict)>();
+        Task<CredentialAnswer?> Ask() => window.Dialogs.AskCredentialsAsync("Title", "Note", [new CredentialField("Password", Secret: true)], false, false, "Go", check: typed =>
+        {
+            tries.Add((typed[0], new TaskCompletionSource<string?>()));
+            return tries[^1].Verdict.Task;
+        });
+        Button Go() => window.Find<Button>("primary", window.Dialogs);
+
+        Task<CredentialAnswer?> answer = Ask();
+        window.Settle();
+        Answer(window, "one");
+        Assert.False(Go().IsEnabled);
+        window.Find<TextBox>("credential-0", window.Dialogs).Focus();
+        window.Press(PhysicalKey.Enter);
+        Assert.Equal("one", Assert.Single(tries).Typed);
+        Assert.False(answer.IsCompleted);
+
+        // Wrong: it says so, and what is typed next takes the place of what was typed before.
+        tries[0].Verdict.SetResult("That was wrong.");
+        window.Settle();
+        Assert.Contains("That was wrong.", WindowDriver.Texts(window.Dialogs));
+        Assert.DoesNotContain("Note", WindowDriver.Texts(window.Dialogs));
+        TextBox box = window.Find<TextBox>("credential-0", window.Dialogs);
+        Assert.True(Go().IsEnabled && box.IsFocused);
+        Assert.Equal("one", box.SelectedText);
+
+        Answer(window, "two");
+        tries[1].Verdict.SetResult(null);
+        window.Until(() => answer.IsCompleted, "the answer");
+        Assert.Equal("two", Assert.Single(answer.Result!.Values));
+        Assert.False(window.Dialogs.IsVisible);
+
+        // Nobody has to wait for it.
+        answer = Ask();
+        window.Settle();
+        Answer(window, "three");
+        window.Press(PhysicalKey.Escape);
+        window.Until(() => answer.IsCompleted, "the form to go");
+        Assert.Null(answer.Result);
+        tries[2].Verdict.SetResult(null);
+        window.Settle();
+        Assert.False(window.Dialogs.IsVisible);
+    });
+
+    /// <summary>
     /// The settings name the folder, and lead to a password that opens the vault wherever that folder is taken. Only
     /// Windows binds a key that has a password to the computer as well, so only there is something to choose.
     /// </summary>
