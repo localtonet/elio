@@ -105,6 +105,9 @@ internal static unsafe partial class Ghostty
     public const int KeyActionPress = 1;
     public const int KeyActionRepeat = 2;
 
+    // GhosttyKeyEncoderOption
+    public const int KeyEncoderOptKittyFlags = 6;
+
     // GhosttyTerminalOption and GhosttyTerminalData: what the engine asks of the app when a program asks it
     public const int TerminalOptSize = 7;
     public const int TerminalOptDeviceAttributes = 9;
@@ -595,6 +598,9 @@ internal static unsafe partial class Ghostty
 
     [LibraryImport(Library, EntryPoint = "ghostty_key_encoder_free")]
     public static partial void KeyEncoderFree(nint encoder);
+
+    [LibraryImport(Library, EntryPoint = "ghostty_key_encoder_set")]
+    public static partial int KeyEncoderSet(nint encoder, int option, void* value);
 
     [LibraryImport(Library, EntryPoint = "ghostty_key_encoder_set_from_terminal")]
     public static partial int KeyEncoderSetFromTerminal(nint encoder, nint terminal);

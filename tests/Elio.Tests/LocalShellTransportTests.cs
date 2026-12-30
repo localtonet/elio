@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Elio.Connections;
+using Elio.Terminal;
 
 namespace Elio.Tests;
 
@@ -158,5 +159,45 @@ public sealed class LocalShellTransportTests
 
         // The program behind it is not run by cmd.exe.
         Assert.NotEmpty(CommandLine.ForWindows(@"C:\tools\tool.exe", [argument]));
+    }
+
+    [Fact]
+    public async Task PlainKeyboard_MatchesWhetherTheLocalShellRunsOnWindows()
+    {
+        await using LocalShellTransport shell = LocalShellTransport.Start(OperatingSystem.IsWindows() ? "cmd.exe /d /c echo ok" : "echo ok", 80, 25);
+        Assert.Equal(OperatingSystem.IsWindows(), shell.PlainKeyboard);
+    }
+
+    [WindowsFact]
+    public async Task Escape_ReachesAProgramOnWindowsConPty_EvenAfterKittyKeyboardModeIsRequested()
+    {
+        if (!Engine.IsAvailable) return;
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ready = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var received = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        LocalShellTransport shell = LocalShellTransport.StartProgram(
+            ProgramStandIn.DotnetHost(),
+            [ProgramStandIn.Start[0], "fake-plugin", "kitty-escape"],
+            80,
+            25);
+
+        await using var session = new TerminalSession(shell, 80, 25);
+        session.Printed += () =>
+        {
+            var text = new StringBuilder();
+            for (int row = 0; row < 25; row++) text.AppendLine(string.Concat(session.RowCells(row) ?? []));
+            string screen = text.ToString();
+            if (screen.Contains("READY", StringComparison.Ordinal)) ready.TrySetResult(screen);
+            if (screen.Contains("GOT:27;", StringComparison.Ordinal)) received.TrySetResult();
+        };
+        session.Start();
+
+        string readyScreen = await ready.Task.WaitAsync(limit.Token);
+        Assert.DoesNotContain("[>1u", readyScreen, StringComparison.Ordinal);
+        Assert.Equal(KittyKeyboardFlags.None, session.KeyboardFlags);
+        Assert.True(session.SendKey(TerminalKey.Escape, TerminalMods.None, 0, null));
+        await received.Task.WaitAsync(limit.Token);
     }
 }

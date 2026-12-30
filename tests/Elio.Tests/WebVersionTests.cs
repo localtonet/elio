@@ -366,6 +366,7 @@ public sealed class WebVersionTests : IAsyncLifetime
         Assert.Equal("123456", _connector.Code);
         Assert.Equal(["server.example SHA256:abc"], asked);
         Assert.Equal("fake", terminal.Description);
+        Assert.True(terminal.PlainKeyboard);
 
         await terminal.WriteAsync("ls\r"u8.ToArray(), CancellationToken.None);
         await terminal.ResizeAsync(100, 30, CancellationToken.None);
@@ -859,6 +860,7 @@ public sealed class WebVersionTests : IAsyncLifetime
 
         public (int, int) Size { get; private set; }
         public string? Description => "fake";
+        public bool PlainKeyboard => true;
         public IReadOnlyList<string> ForwardProblems => [];
 
         public void End() => _output.Writer.TryComplete();

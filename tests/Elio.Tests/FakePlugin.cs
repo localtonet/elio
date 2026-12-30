@@ -13,6 +13,15 @@ internal static class TestProgram
     public static int Main(string[] args)
     {
         if (args.Length < 2 || args[0] != "fake-plugin") return 0;
+        if (args[1] == "kitty-escape")
+        {
+            Console.Out.Write("\u001b[>1uREADY\r\n");
+            Console.Out.Flush();
+            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
+            Console.Out.WriteLine($"GOT:{(int)key.KeyChar};");
+            Console.Out.Flush();
+            return 0;
+        }
         if (args[1] != "say-how") return FakePlugin.Run(args[1]);
 
         // In letters that no terminal and no character set changes on the way.
