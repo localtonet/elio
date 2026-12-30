@@ -156,6 +156,7 @@
               <li><strong>Remote Desktop (RDP) and VNC servers</strong> can be added and connected to directly, too. VNC itself is not encrypted, so where the computer has SSH, open its desktop through that.</li>
               <li>For each Remote Desktop, choose the <strong>quality of its picture</strong>, down to what a slow connection can take, its size, its sound, its keyboard layout and whether it shares the clipboard. On a display that enlarges everything, a Windows desktop is sharp.</li>
               <li>Copied text goes both ways, and so do <strong>copied files</strong> on a Linux desktop with X11 that you open over VNC through SSH. On Windows, a Windows or <code>xrdp</code> desktop can also be opened with <strong>Windows' own Remote Desktop</strong>, which takes video.</li>
+              <li><strong>Drop files</strong> onto a desktop to get them there. A Remote Desktop opened from Windows shows them in a drive named Elio.</li>
               <li>On Android a finger moves the pointer, with a touchpad and a key row when you want them.</li>
             </ul>
           </div>
@@ -257,6 +258,7 @@
               <li>Any number of <strong>jump hosts</strong>, each verified on its own, a SOCKS5 or HTTP <strong>proxy</strong>, or a command such as <code>cloudflared</code> to connect through.</li>
               <li><strong>Passwords from 1Password or Bitwarden</strong>, fetched when you connect, and one connection shared by every terminal you open to a server.</li>
               <li>A <strong>keychain</strong> of identities: a user name with a password or a key, saved once and used on any number of servers. Generate a key and install it on your servers from the same window.</li>
+              <li>A saved password can be read back: the eye in a password box shows it, to whoever has Elio open with the vault unlocked.</li>
               <li><strong>Groups</strong>, inside each other if you like: drag servers into one, several at a time, or move them from their menu. A group can say what its servers connect with, and a server uses that wherever it sets nothing of its own.</li>
               <li><strong>Import</strong> from OpenSSH config, PuTTY, WinSCP, FileZilla, mRemoteNG, MobaXterm, Xshell, SecureCRT, WindTerm, FinalShell, Electerm, Tabby, <code>.rdp</code> files, an Ansible inventory or a CSV file, and from AWS, Azure, Google Cloud, DigitalOcean, Hetzner, Linode, Vultr, Proxmox VE and Tailscale. Passwords are never read from another program's file. Export your servers as an OpenSSH config too.</li>
               <li>Local, remote and dynamic (SOCKS5) <strong>port forwarding</strong>, <strong>agent forwarding</strong> and <strong>X11 forwarding</strong>.</li>
@@ -301,6 +303,16 @@
                        alt="The question a server asks while logging in: Verification code, with a field to type it in.">
                 </picture>
                 <figcaption>A server asking for a one-time code.</figcaption>
+              </figure>
+            </div>
+            <div>
+              <figure class="shot narrow">
+                <picture>
+                  <source srcset="img/saved-password-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                  <img src="img/saved-password-dark.webp" width="480" height="666" loading="lazy" decoding="async"
+                       alt="The Edit server window of web-1. The eye in the password box has been clicked and the saved password shows.">
+                </picture>
+                <figcaption>A saved password, read back.</figcaption>
               </figure>
             </div>
             <div>
@@ -371,6 +383,7 @@
               <li>Interrupted transfers continue where they stopped, and a half-written file never replaces a good one.</li>
               <li>Copy from one server straight to another.</li>
               <li>Drag and drop of files and folders, and editing a remote file in place.</li>
+              <li>With one setting the files are there beside every new SSH terminal, and a double click on a server's file downloads, edits or opens it, as you choose.</li>
               <li>Work <strong>as root or another user</strong> through <code>sudo</code>, and on servers without SFTP: browse, edit, upload and download. Transfers there cannot be paused or resumed.</li>
               <li><strong>Compare two folders</strong> and synchronise them after a preview of what would be copied. Nothing is ever deleted.</li>
               <li>Permissions on a folder and everything in it, and a speed limit for transfers.</li>
@@ -385,6 +398,14 @@
                      alt="A terminal on web-1 in /var/www/shop. Beside it are the files of this computer above those of the server, whose list shows the same folder. The button that has it follow the terminal is lit.">
               </picture>
               <figcaption>The server's files, following the terminal beside them.</figcaption>
+            </figure>
+            <figure class="shot">
+              <picture>
+                <source srcset="img/files-beside-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/files-beside-dark.webp" width="1200" height="760" loading="lazy" decoding="async"
+                     alt="A terminal on web-1 with the file panel that opened with it: a folder of this computer on top, the home folder of the server below.">
+              </picture>
+              <figcaption>The files that opened with the terminal.</figcaption>
             </figure>
             <figure class="shot">
               <picture>
@@ -573,8 +594,10 @@
         <article class="feature flip" id="platforms">
           <div class="feature-text">
             <h3><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg>Languages and platforms</h3>
-            <p class="feature-lead">Thirty languages, five platforms, one app.</p>
+            <p class="feature-lead">Thirty languages, five platforms and the browser, one app.</p>
             <ul class="ticks">
+              <li><strong>In a web browser</strong>: a running Elio can serve the same window to a browser behind a password, turned on in Settings or with <code>elio --web</code> on a server. Connections, keys and saved passwords stay with the Elio that serves it. <a href="https://github.com/localtonet/elio/blob/main/docs/web.md">How to set it up</a>.</li>
+              <li>An <strong>API</strong> lets your own programs list, add, change and delete the saved servers, and run commands on them if you allow it.</li>
               <li>Elio follows the language of the operating system, and it can be changed in Settings.</li>
               <li>On Android and iOS the layout is made for a small screen: the terminal fills it, the server list slides in from the side, and a row of keys above the keyboard adds Esc, Tab, Ctrl, Alt, the arrows and the symbols a shell needs.</li>
               <li>On a phone Elio can be locked behind the device's fingerprint, face or passcode, and its camera reads the QR code that adds it to sync. On Android, connections stay open while another app is in front or the screen is off.</li>
@@ -582,6 +605,14 @@
             </ul>
           </div>
           <div class="feature-media">
+            <figure class="shot">
+              <picture>
+                <source srcset="img/web-light.webp" media="(prefers-color-scheme: light)" type="image/webp">
+                <img src="img/web-dark.webp" width="1200" height="804" loading="lazy" decoding="async"
+                     alt="Elio in a web browser: the server list and a terminal on web-1, under the address the running Elio serves them at.">
+              </picture>
+              <figcaption>Elio in a web browser.</figcaption>
+            </figure>
             <div class="panel">
               <p class="panel-title">The interface is available in</p>
               <ul class="chips">
@@ -589,7 +620,7 @@
               </ul>
               <p class="panel-title">It runs on</p>
               <ul class="chips strong">
-                <li>Windows</li><li>macOS</li><li>Linux</li><li>iOS</li><li>Android</li>
+                <li>Windows</li><li>macOS</li><li>Linux</li><li>iOS</li><li>Android</li><li>Web browser</li>
               </ul>
             </div>
           </div>

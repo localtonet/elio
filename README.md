@@ -356,6 +356,8 @@ If it does not connect, run `ps -C Xorg -o args` there. It shows the number of t
 
 <img src="docs/screenshots/import-dark.webp" alt="The list that Import servers opens, scrolled to FileZilla, mRemoteNG, MobaXterm, Xshell, SecureCRT, WindTerm, FinalShell, Electerm, Tabby and Remote Desktop files" width="560">
 
+<img src="docs/screenshots/saved-password-dark.webp" alt="The Edit server window of web-1 with its saved password shown after a click on the eye" width="420">
+
 <img src="docs/screenshots/vault-password-dark.webp" alt="Setting a password for the vault: what it means, two fields for the new password, and a box to have it open the vault on other computers too" width="420">
 
 <img src="docs/screenshots/earlier-states-dark.webp" alt="Going back to an earlier state: four dates, each with how many servers, snippets, passwords and keys would come back, go or change" width="490">
@@ -403,6 +405,8 @@ If it does not connect, run `ps -C Xorg -o args` there. It shows the number of t
 - **Xmodem and Ymodem** for devices that know nothing newer, such as switches, routers and boot loaders. Start the other side first (`rx`, `sx`, `rb`, `sb` or the device's own command), then choose **Xmodem and Ymodem** in the terminal's right-click menu, or type `modem` in the palette. Not through Mosh or a local shell on Windows, because both change what passes through them.
 
 ![A terminal in /var/www/shop with the files of the same server beside it: the list shows the same folder, and the button that has it follow the terminal is lit](docs/screenshots/files-follow-dark.webp)
+
+![A terminal on web-1 with the file panel that opened with it: a folder of this computer on top, the home folder of the server below](docs/screenshots/files-beside-dark.webp)
 
 ![Two servers side by side in the file browser, with finished server-to-server transfers in the queue below](docs/screenshots/files-two-servers-dark.webp)
 
@@ -550,6 +554,8 @@ The same app runs on Android ([Google Play](https://play.google.com/store/apps/d
 
 A running Elio can serve itself to a browser, with the same window: tick **Use Elio in a web browser** in Settings, or run `elio --web` on a server. The web version is downloaded the first time it is turned on. Connections, keys and saved passwords stay with the Elio that serves it. It listens on this computer only until you publish it through a tunnel or a reverse proxy. [What works there, and how to set it up](docs/web.md).
 
+![Elio in a web browser: the server list and a terminal on web-1, under the address the running Elio serves them at](docs/screenshots/web-dark.webp)
+
 ## Keyboard shortcuts
 
 Every shortcut can be changed under **Keyboard shortcuts** (`Ctrl+Shift+K`, or the keyboard button at the bottom of the sidebar). A shortcut may be a sequence of presses, written with a space between them, such as `Ctrl+K Ctrl+S`. **Restore defaults** brings these back:
@@ -632,6 +638,7 @@ Elio has no telemetry, no analytics, no crash reports sent anywhere (a report of
 
 - **The version check** (computers only): each time Elio starts, and every six hours while it runs, it asks GitHub for the latest release. Nothing about you or your servers is sent, and **Check for new versions when Elio starts** in Settings turns it off.
 - **Updating**, when you press **Update and restart**: Elio downloads that release's files from github.com. Nothing about you or your servers is sent.
+- **The web version**, when you turn it on: Elio downloads the web version of its own release from github.com. A browser you open it in talks to your Elio only.
 - **Sync**, if you turn it on: encrypted on your device first, so the sync server stores ciphertext it cannot read.
 - **Shared terminals**, if you share one: encrypted from end to end, passed along by the sync server.
 - **Localtonet**, if you sign in, and **cloud imports**, when you run one: the account or token goes to that provider only.
