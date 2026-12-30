@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "文件在远程桌面的“{0}”驱动器中：Windows 上位于“此电脑”，Linux 上位于 thinclient_drives。",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "此连接无法传送文件。请把这台计算机也保存为 SSH 服务器，并从那里打开它的桌面，之后就可以把文件拖放到上面。",
   "This connection cannot carry files. Send them over SSH, through {0}?": "此连接无法传送文件。要通过 {0} 用 SSH 发送吗？",
-  "The files are in {0} on {1}.": "文件在 {1} 上的 {0} 中。"
+  "The files are in {0} on {1}.": "文件在 {1} 上的 {0} 中。",
+  "Show the password": "显示密码",
+  "Hide the password": "隐藏密码",
+  "Password (saved for this server)": "密码（为此服务器保存）",
+  "The password could not be saved, because the vault is locked.": "保管库已锁定，因此无法保存密码。"
 }

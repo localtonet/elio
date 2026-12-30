@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "ফাইলগুলো রিমোট ডেস্কটপের \"{0}\" ড্রাইভে আছে: Windows-এ This PC-এর অধীনে, Linux-এ thinclient_drives-এ।",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "এই সংযোগ দিয়ে ফাইল পাঠানো যায় না। এই কম্পিউটারটিকে SSH সার্ভার হিসেবেও সংরক্ষণ করুন এবং সেখান থেকে এর ডেস্কটপ খুলুন; তখন এর ওপর ফাইল ছেড়ে দেওয়া যাবে।",
   "This connection cannot carry files. Send them over SSH, through {0}?": "এই সংযোগ দিয়ে ফাইল পাঠানো যায় না। {0}-এর মাধ্যমে SSH দিয়ে পাঠাবেন?",
-  "The files are in {0} on {1}.": "ফাইলগুলো {1}-এ {0}-তে আছে।"
+  "The files are in {0} on {1}.": "ফাইলগুলো {1}-এ {0}-তে আছে।",
+  "Show the password": "পাসওয়ার্ড দেখান",
+  "Hide the password": "পাসওয়ার্ড লুকান",
+  "Password (saved for this server)": "পাসওয়ার্ড (এই সার্ভারের জন্য সংরক্ষিত)",
+  "The password could not be saved, because the vault is locked.": "পাসওয়ার্ড সংরক্ষণ করা যায়নি, কারণ ভল্ট লক করা আছে।"
 }

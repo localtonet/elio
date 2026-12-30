@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Elio.Connections;
 using Elio.Core;
+using Elio.Remote;
 using Elio.Terminal;
 
 namespace Elio.UI;
@@ -250,7 +251,7 @@ public sealed partial class DialogHost : Panel
 
     private static TextBlock Paragraph(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = ElioColors.Text, LineHeight = 19 };
 
-    private static TextBox Input(string? value = null, bool secret = false, string? tag = null)
+    private static TextBox Input(string? value = null, bool secret = false, string? tag = null, Func<string?>? reveal = null)
     {
         var box = new TextBox { Text = value, Tag = tag };
         if (secret)
@@ -260,9 +261,38 @@ public sealed partial class DialogHost : Panel
             // The dots are only what this window shows. A phone's keyboard shows the word above its keys, and learns it.
             TextInputOptions.SetContentType(box, TextInputContentType.Password);
             TextInputOptions.SetIsSensitive(box, true);
+            AddReveal(box, reveal);
         }
 
         return box;
+    }
+
+    /// <summary>
+    /// Puts a small eye inside a secret box that shows what it holds and hides it again. A box that starts empty
+    /// because its secret is kept out of sight is filled from <paramref name="saved"/> the first time the eye is
+    /// used, so a password already saved can be read back without being typed in again. In a browser the vault holds
+    /// a name in place of each saved secret, which stays out of the box: the secret never leaves the computer that runs Elio.
+    /// </summary>
+    private static void AddReveal(TextBox box, Func<string?>? saved = null)
+    {
+        bool shown = false;
+        Button eye = ElioStyle.IconButton(ElioStyle.Icon(ElioStyle.IconEye, ElioColors.TextFaint, 14), L.T("Show the password"), 26);
+        eye.Margin = new Thickness(0, 0, 2, 0);
+
+        // Tab goes from this box to the next one, as it did before there was an eye in it.
+        eye.IsTabStop = false;
+        eye.Click += (_, _) =>
+        {
+            shown = !shown;
+            if (shown && string.IsNullOrEmpty(box.Text) && saved?.Invoke() is { Length: > 0 } kept && !SecretHandles.IsHandle(kept)) box.Text = kept;
+
+            // Clearing the mask character is what shows the text; RevealPassword alone did not on every theme.
+            box.PasswordChar = shown ? '\0' : '•';
+            box.RevealPassword = shown;
+            ToolTip.SetTip(eye, shown ? L.T("Hide the password") : L.T("Show the password"));
+            box.Focus();
+        };
+        box.InnerRightContent = eye;
     }
 
     private static TextBox MultiLine(string? value, string tag) => new()
@@ -521,6 +551,17 @@ public sealed partial class DialogHost : Panel
         TextBox port = Input(existing is { Port: > 0 } ? existing.Port.ToString() : null, tag: "port");
         TextBox user = Input(existing?.User, tag: "user");
         TextBox key = Input(existing?.KeyPath, tag: "key");
+
+        // The server's own saved password, or the passphrase of its key file, which the vault keeps in the same place. It is
+        // kept out of sight like the keychain's, and read back only by the eye.
+        Vault vault = AppServices.Vault;
+        bool vaultReady = vault.IsAvailable && !vault.IsLocked;
+        string? savedPassword = existing is not null && vaultReady ? vault.Get(ServerSecrets.PasswordId(existing)) : null;
+
+        // What is saved belongs in this box only while the box stands for the same thing: after a change of type it could
+        // be shown, or saved again, where a password must not go, such as to a VNC server.
+        bool samePlace = true;
+        TextBox password = Input(secret: true, tag: "password", reveal: () => samePlace ? savedPassword : null);
 
         // The keychain's identities, led by "none", which is also where an identity the group supplies is shown.
         HostLibrary library = AppServices.Library;
@@ -851,12 +892,26 @@ public sealed partial class DialogHost : Panel
                 Unknown = existing?.Unknown,
             };
 
-            // First of the two that go into the vault, because it is the one that can fail: the form then stays
-            // open with nothing half saved.
+            // First of those that go into the vault, because these can fail: the form then stays open with nothing
+            // half saved.
             if (!oneTimeKey.Store(entry.Id, ssh, out string vaultProblem))
             {
                 Fail(vaultProblem, inAdvanced: false);
                 return;
+            }
+
+            // An empty box keeps whatever is there already, as in the keychain.
+            if (TakesPassword() && password.Text is { Length: > 0 } typed)
+            {
+                Guid place = ServerSecrets.PasswordId(entry);
+                if (vault.Get(place) != typed) vault.Set(place, typed);
+
+                // A vault that has been locked in the meantime takes nothing and says nothing.
+                if (vault.Get(place) != typed)
+                {
+                    Fail(L.T("The password could not be saved, because the vault is locked."), inAdvanced: false);
+                    return;
+                }
             }
 
             proxy.Store(entry.Id, through);
@@ -865,7 +920,7 @@ public sealed partial class DialogHost : Panel
 
         save.Click += (_, _) => Submit();
         cancel.Click += (_, _) => result.TrySetResult(null);
-        foreach (TextBox box in new[] { name, address, port, user, key, tags, jumps, remote, baud }) SubmitOnEnter(box, Submit);
+        foreach (TextBox box in new[] { name, address, port, user, key, password, tags, jumps, remote, baud }) SubmitOnEnter(box, Submit);
         oneTimeKey.OnEnter(Submit);
         ftpFields.SubmitWith(Submit);
         FocusWhenShown(name);
@@ -879,6 +934,7 @@ public sealed partial class DialogHost : Panel
         Control identityField = Field(L.T("Identity"), identity);
         Control userField = Field(L.T("User name"), user);
         Control keyField = Field(L.T("Private key file (optional)"), key);
+        StackPanel passwordField = Field(L.T("Password (saved for this server)"), password);
         Control groupField = Field(L.T("Group"), group);
         Control tagsField = Field(L.T("Tags (separated by commas)"), tags);
         Control notesField = Field(L.T("Notes (for you to read; nothing in them is sent to the server)"), notes);
@@ -898,6 +954,36 @@ public sealed partial class DialogHost : Panel
                 KeyPath = withIdentity && !string.IsNullOrWhiteSpace(key.Text) ? key.Text.Trim() : null,
             },
             library);
+
+        bool HasKeyFile() => (HostKind)kind.SelectedIndex == HostKind.Ssh && !string.IsNullOrWhiteSpace(key.Text);
+
+        // Whether the server logs in with something of its own that the box can hold. Not where an identity brings the
+        // password or the key, and not for a Localtonet device, where the same place keeps its access key.
+        bool TakesPassword()
+        {
+            var chosen = (HostKind)kind.SelectedIndex;
+            if (!vaultReady || existing?.Localtonet == true || chosen is not (HostKind.Ssh or HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)) return false;
+            return chosen != HostKind.Ssh || Inherited(withIdentity: true).Identity is not { } used || IdentitySecret.Read(vault.Get(used.Id)) is not { IsEmpty: false };
+        }
+
+        void ShowPassword()
+        {
+            var chosen = (HostKind)kind.SelectedIndex;
+            bool keyFile = HasKeyFile();
+            bool same = existing is null
+                || (ServerSecrets.PasswordId(new HostEntry { Id = existing.Id, Kind = chosen }) == ServerSecrets.PasswordId(existing)
+                    && keyFile == (existing.Kind == HostKind.Ssh && existing.KeyPath is not null));
+
+            // One that the eye has put into the box goes with what it was saved for. What was typed stays.
+            if (samePlace && !same && password.Text == savedPassword) password.Text = null;
+            samePlace = same;
+
+            password.PlaceholderText = same && !string.IsNullOrEmpty(savedPassword) ? L.T("Saved. Leave empty to keep it.") : null;
+            ((TextBlock)passwordField.Children[0]).Text = keyFile ? L.T("Passphrase of the key (optional)") : L.T("Password (saved for this server)");
+            passwordField.IsVisible = TakesPassword();
+        }
+
+        key.TextChanged += (_, _) => ShowPassword();
 
         // Shows, in the fields a server may leave empty, what then applies and which group it comes from.
         bool showingInherited = false;
@@ -938,6 +1024,7 @@ public sealed partial class DialogHost : Panel
                 }, fromGroup.ProxyFrom)
                 : null);
 
+            ShowPassword();
             showingInherited = false;
         }
 
@@ -1025,6 +1112,7 @@ public sealed partial class DialogHost : Panel
                         identityField,
                         userField,
                         keyField,
+                        passwordField,
                         oneTimeKey.View,
                         serial,
                         local,

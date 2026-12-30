@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "கோப்புகள் தொலை டெஸ்க்டாப்பின் \"{0}\" இயக்ககத்தில் உள்ளன: Windows-இல் This PC-இல், Linux-இல் thinclient_drives-இல்.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "இந்த இணைப்பால் கோப்புகளை அனுப்ப முடியாது. இந்தக் கணினியை SSH சேவையகமாகவும் சேமித்து, அங்கிருந்து அதன் டெஸ்க்டாப்பைத் திறக்கவும்; பிறகு அதன் மீது கோப்புகளை விடலாம்.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "இந்த இணைப்பால் கோப்புகளை அனுப்ப முடியாது. {0} வழியாக SSH மூலம் அனுப்பவா?",
-  "The files are in {0} on {1}.": "கோப்புகள் {1}-இல் {0}-இல் உள்ளன."
+  "The files are in {0} on {1}.": "கோப்புகள் {1}-இல் {0}-இல் உள்ளன.",
+  "Show the password": "கடவுச்சொல்லைக் காட்டு",
+  "Hide the password": "கடவுச்சொல்லை மறை",
+  "Password (saved for this server)": "கடவுச்சொல் (இந்தச் சேவையகத்திற்காகச் சேமிக்கப்பட்டது)",
+  "The password could not be saved, because the vault is locked.": "பெட்டகம் பூட்டப்பட்டுள்ளதால், கடவுச்சொல்லைச் சேமிக்க முடியவில்லை."
 }

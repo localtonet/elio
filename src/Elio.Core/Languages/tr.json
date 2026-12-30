@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Dosyalar uzak masaüstünün \"{0}\" sürücüsünde: Windows'ta Bu bilgisayar altında, Linux'ta thinclient_drives içinde.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Bu bağlantı dosya taşıyamıyor. Bu bilgisayarı bir de SSH sunucusu olarak kaydedip masaüstünü oradan açın; o zaman üzerine dosya bırakabilirsiniz.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Bu bağlantı dosya taşıyamıyor. {0} üzerinden SSH ile gönderilsin mi?",
-  "The files are in {0} on {1}.": "Dosyalar {1} üzerinde {0} klasöründe."
+  "The files are in {0} on {1}.": "Dosyalar {1} üzerinde {0} klasöründe.",
+  "Show the password": "Parolayı göster",
+  "Hide the password": "Parolayı gizle",
+  "Password (saved for this server)": "Parola (bu sunucu için kayıtlı)",
+  "The password could not be saved, because the vault is locked.": "Kasa kilitli olduğundan parola kaydedilemedi."
 }

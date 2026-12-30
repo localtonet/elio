@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "فایل‌ها در درایو «{0}» دسکتاپ راه دور هستند: در Windows زیر This PC و در Linux در thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "این اتصال نمی‌تواند فایل منتقل کند. این رایانه را به‌عنوان سرور SSH هم ذخیره کنید و دسکتاپ آن را از آنجا باز کنید؛ سپس می‌توان فایل‌ها را روی آن رها کرد.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "این اتصال نمی‌تواند فایل منتقل کند. از طریق SSH و با {0} فرستاده شوند؟",
-  "The files are in {0} on {1}.": "فایل‌ها در {0} روی {1} هستند."
+  "The files are in {0} on {1}.": "فایل‌ها در {0} روی {1} هستند.",
+  "Show the password": "نمایش رمز عبور",
+  "Hide the password": "پنهان کردن رمز عبور",
+  "Password (saved for this server)": "رمز عبور (ذخیره‌شده برای این سرور)",
+  "The password could not be saved, because the vault is locked.": "رمز عبور ذخیره نشد، چون گاوصندوق قفل است."
 }

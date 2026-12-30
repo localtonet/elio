@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Soubory jsou na jednotce „{0}“ vzdálené plochy: ve Windows v části Tento počítač, v Linuxu ve složce thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Toto připojení soubory přenášet neumí. Uložte si tento počítač také jako server SSH a plochu otevřete odtud; pak na ni lze soubory přetáhnout.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Toto připojení soubory přenášet neumí. Odeslat je přes SSH pomocí {0}?",
-  "The files are in {0} on {1}.": "Soubory jsou v {0} na {1}."
+  "The files are in {0} on {1}.": "Soubory jsou v {0} na {1}.",
+  "Show the password": "Zobrazit heslo",
+  "Hide the password": "Skrýt heslo",
+  "Password (saved for this server)": "Heslo (uložené pro tento server)",
+  "The password could not be saved, because the vault is locked.": "Heslo se nepodařilo uložit, protože je trezor zamčený."
 }

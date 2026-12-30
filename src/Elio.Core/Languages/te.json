@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "ఫైళ్లు రిమోట్ డెస్క్‌టాప్‌లోని \"{0}\" డ్రైవ్‌లో ఉన్నాయి: Windowsలో This PC కింద, Linuxలో thinclient_drivesలో.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "ఈ కనెక్షన్ ఫైళ్లను పంపలేదు. ఈ కంప్యూటర్‌ను SSH సర్వర్‌గా కూడా సేవ్ చేసి, అక్కడి నుండి దాని డెస్క్‌టాప్ తెరవండి; అప్పుడు దానిపై ఫైళ్లను వదలవచ్చు.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "ఈ కనెక్షన్ ఫైళ్లను పంపలేదు. {0} ద్వారా SSHతో పంపాలా?",
-  "The files are in {0} on {1}.": "ఫైళ్లు {1}లో {0}లో ఉన్నాయి."
+  "The files are in {0} on {1}.": "ఫైళ్లు {1}లో {0}లో ఉన్నాయి.",
+  "Show the password": "పాస్‌వర్డ్‌ను చూపు",
+  "Hide the password": "పాస్‌వర్డ్‌ను దాచు",
+  "Password (saved for this server)": "పాస్‌వర్డ్ (ఈ సర్వర్ కోసం సేవ్ చేయబడింది)",
+  "The password could not be saved, because the vault is locked.": "వాల్ట్ లాక్ చేయబడినందున పాస్‌వర్డ్‌ను సేవ్ చేయడం సాధ్యం కాలేదు."
 }

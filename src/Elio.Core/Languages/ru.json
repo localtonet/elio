@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Файлы находятся на диске «{0}» удаленного рабочего стола: в Windows — в окне «Этот компьютер», в Linux — в thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Это подключение не передаёт файлы. Сохраните этот компьютер ещё и как сервер SSH и откройте его рабочий стол оттуда — тогда на него можно перетаскивать файлы.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Это подключение не передаёт файлы. Отправить их по SSH через {0}?",
-  "The files are in {0} on {1}.": "Файлы находятся в {0} на {1}."
+  "The files are in {0} on {1}.": "Файлы находятся в {0} на {1}.",
+  "Show the password": "Показать пароль",
+  "Hide the password": "Скрыть пароль",
+  "Password (saved for this server)": "Пароль (сохранённый для этого сервера)",
+  "The password could not be saved, because the vault is locked.": "Не удалось сохранить пароль, потому что хранилище заблокировано."
 }

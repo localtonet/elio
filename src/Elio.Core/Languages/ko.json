@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "파일은 원격 데스크톱의 \"{0}\" 드라이브에 있습니다. Windows에서는 내 PC 아래, Linux에서는 thinclient_drives에 있습니다.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "이 연결로는 파일을 보낼 수 없습니다. 이 컴퓨터를 SSH 서버로도 저장하고 거기서 데스크톱을 열면 파일을 끌어다 놓을 수 있습니다.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "이 연결로는 파일을 보낼 수 없습니다. {0}을(를) 통해 SSH로 보낼까요?",
-  "The files are in {0} on {1}.": "파일은 {1}의 {0}에 있습니다."
+  "The files are in {0} on {1}.": "파일은 {1}의 {0}에 있습니다.",
+  "Show the password": "비밀번호 표시",
+  "Hide the password": "비밀번호 숨기기",
+  "Password (saved for this server)": "비밀번호 (이 서버용으로 저장)",
+  "The password could not be saved, because the vault is locked.": "보관함이 잠겨 있어 비밀번호를 저장할 수 없습니다."
 }

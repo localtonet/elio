@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Filerna finns på enheten ”{0}” på fjärrskrivbordet: i Windows under Den här datorn, i Linux i thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Den här anslutningen kan inte överföra filer. Spara datorn även som SSH-server och öppna dess skrivbord därifrån; sedan kan du släppa filer på det.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Den här anslutningen kan inte överföra filer. Skicka dem med SSH via {0}?",
-  "The files are in {0} on {1}.": "Filerna finns i {0} på {1}."
+  "The files are in {0} on {1}.": "Filerna finns i {0} på {1}.",
+  "Show the password": "Visa lösenordet",
+  "Hide the password": "Dölj lösenordet",
+  "Password (saved for this server)": "Lösenord (sparat för den här servern)",
+  "The password could not be saved, because the vault is locked.": "Lösenordet kunde inte sparas eftersom valvet är låst."
 }

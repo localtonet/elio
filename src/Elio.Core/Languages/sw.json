@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Faili zimo kwenye hifadhi \"{0}\" ya eneo-kazi la mbali: kwenye Windows chini ya This PC, kwenye Linux katika thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Muunganisho huu hauwezi kubeba faili. Hifadhi kompyuta hii pia kama seva ya SSH na ufungue eneo-kazi lake kutoka huko; kisha faili zinaweza kudondoshwa juu yake.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Muunganisho huu hauwezi kubeba faili. Uzitume kwa SSH kupitia {0}?",
-  "The files are in {0} on {1}.": "Faili zimo katika {0} kwenye {1}."
+  "The files are in {0} on {1}.": "Faili zimo katika {0} kwenye {1}.",
+  "Show the password": "Onyesha nenosiri",
+  "Hide the password": "Ficha nenosiri",
+  "Password (saved for this server)": "Nenosiri (limehifadhiwa kwa seva hii)",
+  "The password could not be saved, because the vault is locked.": "Nenosiri halikuweza kuhifadhiwa, kwa sababu hifadhi salama imefungwa."
 }

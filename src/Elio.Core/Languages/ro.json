@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Fișierele sunt în unitatea „{0}” a desktopului la distanță: în Windows la Acest PC, în Linux în thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Această conexiune nu poate transfera fișiere. Salvați acest computer și ca server SSH și deschideți-i desktopul de acolo; apoi puteți plasa fișiere pe el.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Această conexiune nu poate transfera fișiere. Le trimiteți prin SSH, prin {0}?",
-  "The files are in {0} on {1}.": "Fișierele sunt în {0} pe {1}."
+  "The files are in {0} on {1}.": "Fișierele sunt în {0} pe {1}.",
+  "Show the password": "Arată parola",
+  "Hide the password": "Ascunde parola",
+  "Password (saved for this server)": "Parolă (salvată pentru acest server)",
+  "The password could not be saved, because the vault is locked.": "Parola nu a putut fi salvată, deoarece seiful este blocat."
 }

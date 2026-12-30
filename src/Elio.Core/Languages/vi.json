@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Các tệp nằm trong ổ đĩa \"{0}\" của máy tính từ xa: trên Windows ở mục PC này, trên Linux trong thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Kết nối này không chuyển được tệp. Hãy lưu thêm máy này dưới dạng máy chủ SSH và mở màn hình của nó từ đó; sau đó có thể thả tệp lên.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Kết nối này không chuyển được tệp. Gửi qua SSH thông qua {0}?",
-  "The files are in {0} on {1}.": "Các tệp nằm trong {0} trên {1}."
+  "The files are in {0} on {1}.": "Các tệp nằm trong {0} trên {1}.",
+  "Show the password": "Hiện mật khẩu",
+  "Hide the password": "Ẩn mật khẩu",
+  "Password (saved for this server)": "Mật khẩu (đã lưu cho máy chủ này)",
+  "The password could not be saved, because the vault is locked.": "Không thể lưu mật khẩu vì kho đang bị khóa."
 }

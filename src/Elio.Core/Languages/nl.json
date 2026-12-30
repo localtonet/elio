@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "De bestanden staan op het station \"{0}\" van het externe bureaublad: in Windows onder Deze pc, in Linux in thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Deze verbinding kan geen bestanden overbrengen. Bewaar deze computer ook als SSH-server en open het bureaublad van daaruit; dan kunt u er bestanden op neerzetten.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Deze verbinding kan geen bestanden overbrengen. Ze via SSH verzenden, via {0}?",
-  "The files are in {0} on {1}.": "De bestanden staan in {0} op {1}."
+  "The files are in {0} on {1}.": "De bestanden staan in {0} op {1}.",
+  "Show the password": "Wachtwoord tonen",
+  "Hide the password": "Wachtwoord verbergen",
+  "Password (saved for this server)": "Wachtwoord (opgeslagen voor deze server)",
+  "The password could not be saved, because the vault is locked.": "Het wachtwoord kon niet worden opgeslagen, omdat de kluis is vergrendeld."
 }

@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **An API for your own programs.** With a key made by `elio --web --add-api-key`, a program can list, add, change and delete the saved servers, and with `--allow-run` run commands on them. Passwords can be saved through it and are never given back.
 - **Import servers** reads the saved sessions of Xshell, SecureCRT, WindTerm, FinalShell, Electerm and Tabby, with their folders and groups, and shows them before adding any. Jump hosts come along from SecureCRT, WindTerm, Electerm and Tabby. Passwords and keys kept inside the files are not read.
 - **Files can be dropped on remote desktops**: on RDP and VNC as well as on a Mac's screen, in the desktop app and in the browser. Through SSH they go to the desktop's own Desktop folder. A server of type RDP opened from Windows shows them in a drive named **Elio**. [Where they arrive](README.md#dropping-files-on-a-remote-desktop).
+- **Saved passwords can be read back.** The server editor has a **Password (saved for this server)** field, which holds the passphrase instead where the server has a key file, and every password box has an eye that shows what is in it. In the server editor and in a keychain identity the eye also shows the saved secret, to whoever has Elio open with the vault unlocked. In a browser saved secrets are not shown: they stay on the computer that runs Elio.
 
 ## [0.5.5] - 2026-12-29
 

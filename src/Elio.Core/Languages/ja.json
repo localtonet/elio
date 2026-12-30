@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "ファイルはリモート デスクトップのドライブ「{0}」にあります。Windows では「PC」の中、Linux では thinclient_drives にあります。",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "この接続ではファイルを送れません。このコンピューターを SSH サーバーとしても保存し、そこからデスクトップを開くと、ファイルをドロップできるようになります。",
   "This connection cannot carry files. Send them over SSH, through {0}?": "この接続ではファイルを送れません。{0} を経由して SSH で送りますか？",
-  "The files are in {0} on {1}.": "ファイルは {1} の {0} にあります。"
+  "The files are in {0} on {1}.": "ファイルは {1} の {0} にあります。",
+  "Show the password": "パスワードを表示",
+  "Hide the password": "パスワードを隠す",
+  "Password (saved for this server)": "パスワード (このサーバー用に保存)",
+  "The password could not be saved, because the vault is locked.": "保管庫がロックされているため、パスワードを保存できませんでした。"
 }

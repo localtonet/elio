@@ -138,15 +138,21 @@ public sealed partial class DialogHost
         TextBox name = Input(existing?.Name, tag: "identity-name");
         TextBox user = Input(existing?.User, tag: "identity-user");
         var kind = new ComboBox { ItemsSource = new[] { L.T("Password"), L.T("Private key") }, SelectedIndex = (int)(existing?.Kind ?? IdentityKind.Password), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "identity-kind" };
-        TextBox password = Input(secret: true, tag: "identity-password");
+        TextBox password = Input(secret: true, tag: "identity-password", reveal: () => secret?.Password);
         ToolTip.SetTip(password, L.T("A password, or where a password manager keeps it: op://vault/item/password for 1Password, bw://item for Bitwarden."));
         TextBox key = MultiLine(null, "identity-key");
         key.FontFamily = new FontFamily("Consolas, Menlo, monospace");
         key.FontSize = 12;
-        TextBox passphrase = Input(secret: true, tag: "identity-passphrase");
+        TextBox passphrase = Input(secret: true, tag: "identity-passphrase", reveal: () => secret?.Passphrase);
         if (hadPassword) password.PlaceholderText = L.T("Saved. Leave empty to keep it.");
         if (hadKey) key.PlaceholderText = L.T("A key is saved. Paste another one here to replace it.");
         if (hadKey && !string.IsNullOrEmpty(secret?.Passphrase)) passphrase.PlaceholderText = L.T("Saved. Leave empty to keep it.");
+
+        // A passphrase that the eye has put into its box is that of the old key, and does not go with another.
+        key.TextChanged += (_, _) =>
+        {
+            if (!string.IsNullOrEmpty(key.Text) && passphrase.Text == secret?.Passphrase) passphrase.Text = null;
+        };
         var oneTimeKey = new OneTimeKeyField(existing is not null && AppServices.Vault.Get(OneTimeKey.SecretId(existing.Id)) is not null);
 
         Button load = SmallButton(L.T("Load from a file…"), "identity-load");

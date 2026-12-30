@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "فائلیں ریموٹ ڈیسک ٹاپ کی \"{0}\" ڈرائیو میں ہیں: Windows پر This PC کے تحت، Linux پر thinclient_drives میں۔",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "یہ کنکشن فائلیں نہیں لے جا سکتا۔ اس کمپیوٹر کو SSH سرور کے طور پر بھی محفوظ کریں اور وہاں سے اس کا ڈیسک ٹاپ کھولیں؛ پھر اس پر فائلیں چھوڑی جا سکتی ہیں۔",
   "This connection cannot carry files. Send them over SSH, through {0}?": "یہ کنکشن فائلیں نہیں لے جا سکتا۔ {0} کے ذریعے SSH سے بھیجیں؟",
-  "The files are in {0} on {1}.": "فائلیں {1} پر {0} میں ہیں۔"
+  "The files are in {0} on {1}.": "فائلیں {1} پر {0} میں ہیں۔",
+  "Show the password": "پاس ورڈ دکھائیں",
+  "Hide the password": "پاس ورڈ چھپائیں",
+  "Password (saved for this server)": "پاس ورڈ (اس سرور کے لیے محفوظ)",
+  "The password could not be saved, because the vault is locked.": "پاس ورڈ محفوظ نہیں ہو سکا، کیونکہ والٹ لاک ہے۔"
 }

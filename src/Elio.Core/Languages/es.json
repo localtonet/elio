@@ -1750,5 +1750,9 @@
   "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Los archivos están en la unidad «{0}» del escritorio remoto: en Windows, en Este equipo; en Linux, en thinclient_drives.",
   "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Esta conexión no puede transferir archivos. Guarde este equipo también como servidor SSH y abra su escritorio desde ahí; entonces podrá soltar archivos sobre él.",
   "This connection cannot carry files. Send them over SSH, through {0}?": "Esta conexión no puede transferir archivos. ¿Enviarlos por SSH a través de {0}?",
-  "The files are in {0} on {1}.": "Los archivos están en {0} en {1}."
+  "The files are in {0} on {1}.": "Los archivos están en {0} en {1}.",
+  "Show the password": "Mostrar la contraseña",
+  "Hide the password": "Ocultar la contraseña",
+  "Password (saved for this server)": "Contraseña (guardada para este servidor)",
+  "The password could not be saved, because the vault is locked.": "No se pudo guardar la contraseña porque la bóveda está bloqueada."
 }
