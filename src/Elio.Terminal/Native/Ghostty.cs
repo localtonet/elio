@@ -118,7 +118,7 @@ internal static unsafe partial class Ghostty
     {
         public ushort ConformanceLevel;
         public fixed ushort Features[64];
-        public ulong FeatureCount;
+        public nuint FeatureCount;
         public ushort DeviceType;
         public ushort FirmwareVersion;
         public ushort RomCartridge;
@@ -382,7 +382,10 @@ internal static unsafe partial class Ghostty
     public struct ScrollViewport
     {
         public int Tag;
-        public nint Delta;
+
+        // C's union of an intptr_t, a size_t and two uint64_t, so it starts on eight bytes also where a pointer is
+        // four, as on a 32 bit phone and in a browser. What is narrower than it takes its first bytes.
+        public long Delta;
         public ulong Padding;
     }
 

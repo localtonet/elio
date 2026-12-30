@@ -40,6 +40,9 @@ public delegate Task<ITerminalTransport> TerminalConnector(int columns, int rows
 public sealed class TerminalView : Control
 {
     private const int WheelRowsPerNotch = 3;
+
+    // How far a finger may wander and still have only tapped.
+    private const double TapWander = 10;
     private const int ClipboardAttempts = 4;
     private static readonly TimeSpan ClipboardRetryDelay = TimeSpan.FromMilliseconds(60);
     private const int HiddenColumns = 120;
@@ -72,8 +75,10 @@ public sealed class TerminalView : Control
     private bool _scrolling;
     private TerminalMods _stickyMods;
     private int _animationScheduled;
-    private bool _touching;
+    // The finger that scrolls or taps: the one that came down last, while it is down.
+    private IPointer? _finger;
     private bool _touchMoved;
+    private Point _touchFrom;
 
     // Asked for from the menu: the next finger selects instead of scrolling, and what it selects is copied.
     private bool _selectNextTouch;
@@ -1074,12 +1079,15 @@ public sealed class TerminalView : Control
             return;
         }
 
-        // A finger scrolls rather than selects, as it does everywhere else on a phone.
-        if (e.Pointer.Type == PointerType.Touch && !_session.MouseTracking)
+        // A finger scrolls rather than selects, as it does everywhere else on a phone, also in a program that takes
+        // the mouse: what such a program gets from a finger is the wheel, and a click where it only tapped.
+        if (e.Pointer.Type == PointerType.Touch)
         {
-            _touching = true;
-            _touchMoved = false;
+            // With another finger still down this is not a tap, as when two pinch.
+            _touchMoved = _finger is not null && _finger != e.Pointer && _finger.Captured == this;
+            _finger = e.Pointer;
             _touchY = point.Position.Y;
+            _touchFrom = point.Position;
             e.Pointer.Capture(this);
             e.Handled = true;
             return;
@@ -1162,14 +1170,18 @@ public sealed class TerminalView : Control
         if (_session is null || _renderer is null) return;
 
         Point position = e.GetPosition(this);
-        if (_touching)
+        if (e.Pointer.Type == PointerType.Touch && !_selecting)
         {
+            if (e.Pointer != _finger) return;
+
+            if (Math.Abs(position.X - _touchFrom.X) > TapWander || Math.Abs(position.Y - _touchFrom.Y) > TapWander) _touchMoved = true;
+
             int rows = (int)((_touchY - position.Y) / _renderer.Fonts.CellHeight);
             if (rows == 0) return;
 
             _touchMoved = true;
             _touchY -= rows * _renderer.Fonts.CellHeight;
-            _session.Scroll(rows);
+            ScrollByFinger(rows, e.KeyModifiers, position);
             return;
         }
 
@@ -1227,13 +1239,14 @@ public sealed class TerminalView : Control
         if (_session is null || _renderer is null) return;
 
         Point position = e.GetPosition(this);
-        if (_touching)
+        if (e.Pointer.Type == PointerType.Touch && !_selecting)
         {
-            _touching = false;
+            bool tapped = e.Pointer == _finger && !_touchMoved;
+            if (e.Pointer == _finger) _finger = null;
             e.Pointer.Capture(null);
 
-            // A tap that went nowhere may still have been on a link.
-            if (!_touchMoved && LinkAt(position) is Uri tapped) LinkRequested?.Invoke(tapped);
+            // A finger held down has opened the menu, and was no tap.
+            if (tapped && ContextMenu?.IsOpen != true) Tap(position, e.KeyModifiers);
         }
         else if (_scrolling)
         {
@@ -1254,6 +1267,46 @@ public sealed class TerminalView : Control
             _mouseCaptured = false;
             e.Pointer.Capture(null);
             ReportMouse(MouseAction.Release, _mouseButton, e.KeyModifiers, position, anyPressed: false);
+        }
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+
+        // Taken for a gesture, of this view or of the system: what comes of it is no tap.
+        if (e.Pointer == _finger) _finger = null;
+    }
+
+    // What the wheel does, a row for each row the finger went.
+    private void ScrollByFinger(int rows, KeyModifiers modifiers, Point position)
+    {
+        if (_session!.MouseTracking)
+        {
+            for (int i = 0; i < Math.Abs(rows); i++) ReportMouse(MouseAction.Press, rows < 0 ? MouseButton.WheelUp : MouseButton.WheelDown, modifiers, position, anyPressed: false);
+        }
+        else if (_session.AlternateScreen)
+        {
+            for (int i = 0; i < Math.Abs(rows); i++) _session.SendKey(rows < 0 ? TerminalKey.ArrowUp : TerminalKey.ArrowDown, TerminalMods.None, 0, null);
+        }
+        else
+        {
+            _session.Scroll(rows);
+        }
+    }
+
+    // A program that takes the mouse gets a click. Otherwise a tap may have been on a link.
+    private void Tap(Point position, KeyModifiers modifiers)
+    {
+        if (_session!.MouseTracking)
+        {
+            _typed.Invalidate();
+            ReportMouse(MouseAction.Press, MouseButton.Left, modifiers, position, anyPressed: true);
+            ReportMouse(MouseAction.Release, MouseButton.Left, modifiers, position, anyPressed: false);
+        }
+        else if (LinkAt(position) is Uri link)
+        {
+            LinkRequested?.Invoke(link);
         }
     }
 
