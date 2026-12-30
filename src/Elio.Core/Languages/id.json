@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Browser web dapat memakai Elio. Ketuk untuk membukanya.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Penerusan agen dan X11 nonaktif. Untuk memakainya dari browser, izinkan browser menjalankan program di komputer yang menjalankan Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Tidak ada server tersimpan yang memakai berkas kunci itu. Pilih di komputer yang menjalankan Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "Referensi ke pengelola sandi hanya bisa disimpan di komputer yang menjalankan Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "Referensi ke pengelola sandi hanya bisa disimpan di komputer yang menjalankan Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "File ada di drive \"{0}\" pada desktop jarak jauh: di Windows di bawah PC Ini, di Linux di thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Koneksi ini tidak dapat membawa file. Simpan komputer ini juga sebagai server SSH dan buka desktopnya dari sana; setelah itu file dapat dijatuhkan ke atasnya.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Koneksi ini tidak dapat membawa file. Kirim lewat SSH melalui {0}?",
+  "The files are in {0} on {1}.": "File ada di {0} pada {1}."
 }

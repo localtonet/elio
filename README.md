@@ -252,6 +252,18 @@ A computer's desktop opens in a pane, next to your terminals: split it, keep it 
 
 <img src="docs/screenshots/desktop-settings-dark.webp" alt="Picture, sound and keyboard for the server office-pc: quality of the picture, size of the desktop, size of letters and windows, sound, keyboard layout, and a box for copying and pasting" width="420">
 
+#### Dropping files on a remote desktop
+
+Drag files or folders onto the picture of a desktop. Where they arrive depends on how the desktop is reached, and a note says it once they are there:
+
+| Desktop | Where the files are |
+| --- | --- |
+| A Mac's screen, or a desktop opened through SSH | On the Desktop of the SSH login, sent over SFTP |
+| A server of type **RDP**, from Elio on Windows | In a drive named **Elio** in that desktop: under This PC on Windows, in `thinclient_drives` with xrdp. It is gone when the connection ends, so copy from it what you want to keep. |
+| A server of type **VNC**, or an **RDP** one from another system | Sent over SSH after you agree, if the same address is also saved as an SSH server |
+
+Through SSH, a Remote Desktop that signs in as someone other than the SSH login gets the drive too, where there is one, since that user would not see the login's folders.
+
 **VNC servers.** A server of type **VNC** is one Elio connects to directly, with the server's VNC password. VNC itself is not encrypted: whoever is on the network in between can see the desktop and read what you type. The password is not sent as it is, but someone listening can try to guess it, most servers use only its first eight characters, and nothing proves that the right server is answering. So where the computer has SSH, open its VNC desktop through that. Elio asks before it opens a server that wants no password. Text is copied both ways, files only as described below, and there is no sound. Servers that allow only encrypted VNC logins (VeNCrypt, TLS) are not supported.
 
 ![An Xfce desktop over VNC in an Elio pane, above a terminal on the same computer](docs/screenshots/desktop-vnc-dark.webp)

@@ -155,8 +155,12 @@ commands on this computer**, since it is a folder of the serving computer.
 
 A Mac's screen also shares the clipboard. **Command+V** (**Alt+V** on a PC's keyboard) first takes over the text on the
 device's clipboard, and the browser may ask whether the page is allowed to read it. Text copied on the Mac arrives in the
-browser's clipboard. Files dropped on the Mac's screen go to its Desktop; files copied on the device cannot be pasted,
-since a page cannot read them. Remote Desktop and VNC do not share a clipboard with the browser.
+browser's clipboard. Files copied on the device cannot be pasted, since a page cannot read them. Remote Desktop and VNC do
+not share a clipboard with the browser.
+
+Files can be dropped on any of the three, up to 512 MB each time; folders are skipped, as in the file manager. Where they
+arrive is the same as in the desktop app, see [Dropping files on a remote desktop](../README.md#dropping-files-on-a-remote-desktop).
+The drive of a Windows desktop is there when the serving Elio is on Windows.
 
 ## Shells
 

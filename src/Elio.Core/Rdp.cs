@@ -33,6 +33,12 @@ public sealed record RdpTarget(string Host, int Port, string User, string Passwo
     public string? SharedFolder { get; init; }
 
     /// <summary>
+    /// Give the desktop one more drive, empty, for files that are dropped on it: <see cref="IRdpSession.DropDrive"/>.
+    /// Windows can do this, others cannot yet.
+    /// </summary>
+    public bool TakesDrops { get; init; }
+
+    /// <summary>
     /// Also offer to log in over TLS alone, which is all a server without Network Level Authentication, such as xrdp,
     /// can do. The password then goes to whoever shows the trusted certificate, so set this only where the way to the
     /// server is already known to be sound.
@@ -118,6 +124,12 @@ public interface IRdpSession : IAsyncDisposable
     /// can only be enlarged here, which makes it soft.
     /// </summary>
     bool Scales => false;
+
+    /// <summary>The name of the drive the desktop has for files dropped on it, or null where it has none.</summary>
+    string? DropDrive => null;
+
+    /// <summary>The folder behind <see cref="DropDrive"/>, where this computer runs the session.</summary>
+    string? DropFolder => null;
 
     /// <summary>
     /// Asks the server for a desktop of this size. A server that cannot change it keeps the old one.

@@ -36,13 +36,18 @@ public sealed class IronRdpConnector : IRdpConnector
         Framed<NetworkStream>? plain = null;
         Framed<SslStream>? framed = null;
         var client = new TcpClient { NoDelay = true };
+        string? drop = null;
         try
         {
             if (target.Connect is { } connect) await connect(client, cancellation);
             else await client.ConnectAsync(target.Host, target.Port, cancellation);
             audio = target.Sound == DesktopSound.Here ? Speakers() : null;
             string? shared = OperatingSystem.IsWindows() && Directory.Exists(target.SharedFolder) ? target.SharedFolder : null;
-            var connector = ClientConnector.New(Configure(target, keyboard, audio is not null, shared), client.Client.LocalEndPoint!.ToString()!);
+            drop = target.TakesDrops && OperatingSystem.IsWindows() ? DropDrive.Make() : null;
+            string name = shared is null ? string.Empty : Path.GetFileName(Path.TrimEndingDirectorySeparator(shared));
+            if (shared is not null && name.Length == 0) name = "Elio";
+            string? dropName = drop is null ? null : string.Equals(name, "Elio", StringComparison.OrdinalIgnoreCase) ? "Elio files" : "Elio";
+            var connector = ClientConnector.New(Configure(target, keyboard, audio is not null, shared is null ? null : (name, shared), dropName is null ? null : (dropName, drop!)), client.Client.LocalEndPoint!.ToString()!);
             display.Attach(connector);
             if (audio is not null) connector.WithNativeAudio(audio);
             clipboard?.Attach(connector);
@@ -93,7 +98,11 @@ public sealed class IronRdpConnector : IRdpConnector
             if (state.EnumType != ClientConnectorStateType.Connected)
                 throw new IOException(L.T("The server sent the connection elsewhere, which Elio cannot follow yet."));
 
-            return new IronRdpSession(client, secure, framed, state.GetConnectedResult(), clipboard, audio, display, shared is not null, scaled?.Scale, step);
+            return new IronRdpSession(client, secure, framed, state.GetConnectedResult(), clipboard, audio, display, shared is not null || drop is not null, scaled?.Scale, step)
+            {
+                DropFolder = drop,
+                DropDrive = dropName,
+            };
         }
         catch (IronRdpException ex) when (ex.Inner?.Kind == IronRdpErrorKind.CredsspError)
         {
@@ -109,6 +118,7 @@ public sealed class IronRdpConnector : IRdpConnector
         void Abandon()
         {
             client.Dispose();
+            DropDrive.Remove(drop);
             clipboard?.Dispose();
             audio?.Dispose();
             display.Dispose();
@@ -163,7 +173,7 @@ public sealed class IronRdpConnector : IRdpConnector
         }
     }
 
-    private static Config Configure(RdpTarget target, uint keyboard, bool plays, string? shared)
+    private static Config Configure(RdpTarget target, uint keyboard, bool plays, (string Name, string Folder)? shared, (string Name, string Folder)? drop)
     {
         ConfigBuilder builder = ConfigBuilder.New();
 
@@ -186,11 +196,8 @@ public sealed class IronRdpConnector : IRdpConnector
         builder.Autologon = true;
         if (target.AllowWithoutNla) builder.EnableTls = true;
         if (!plays) builder.AudioPlaybackMode = target.Sound == DesktopSound.There ? AudioPlaybackMode.Server : AudioPlaybackMode.Disabled;
-        if (shared is not null)
-        {
-            string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(shared));
-            builder.AddRedirectedDrive(name.Length == 0 ? "Elio" : name, shared, false);
-        }
+        if (shared is var (name, folder)) builder.AddRedirectedDrive(name, folder, false);
+        if (drop is var (dropName, dropFolder)) builder.AddRedirectedDrive(dropName, dropFolder, false);
 
         return builder.Build();
     }

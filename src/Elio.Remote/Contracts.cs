@@ -70,6 +70,7 @@ internal static class Ask
     public const string DesktopFrame = "desktop.frame";
     public const string DesktopInput = "desktop.input";
     public const string DesktopClose = "desktop.close";
+    public const string DesktopDrop = "desktop.drop";
     public const string MacLoginWindow = "mac.loginwindow";
 
     // Said or asked by the program about a screen that is open.

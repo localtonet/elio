@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Browserele web pot folosi Elio. Atingeți pentru a-l deschide.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Redirecționarea agentului și X11 este oprită. Pentru a le folosi dintr-un browser, permiteți browserelor să ruleze programe pe computerul pe care rulează Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Niciun server salvat nu folosește acel fișier de cheie. Alegeți-l pe computerul pe care rulează Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "O referință la un manager de parole poate fi salvată doar pe computerul pe care rulează Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "O referință la un manager de parole poate fi salvată doar pe computerul pe care rulează Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Fișierele sunt în unitatea „{0}” a desktopului la distanță: în Windows la Acest PC, în Linux în thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Această conexiune nu poate transfera fișiere. Salvați acest computer și ca server SSH și deschideți-i desktopul de acolo; apoi puteți plasa fișiere pe el.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Această conexiune nu poate transfera fișiere. Le trimiteți prin SSH, prin {0}?",
+  "The files are in {0} on {1}.": "Fișierele sunt în {0} pe {1}."
 }

@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Веббраузери можуть користуватися Elio. Торкніться, щоб відкрити.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Переспрямування агента та X11 вимкнено. Щоб користуватися ними з браузера, дозвольте браузерам запускати програми на комп'ютері, де працює Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Жоден збережений сервер не використовує цей файл ключа. Виберіть його на комп'ютері, де працює Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "Посилання на менеджер паролів можна зберегти лише на комп'ютері, де працює Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "Посилання на менеджер паролів можна зберегти лише на комп'ютері, де працює Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Файли на диску «{0}» віддаленого робочого стола: у Windows — у вікні «Цей ПК», у Linux — у thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Це з’єднання не передає файли. Збережіть цей комп’ютер ще й як сервер SSH і відкрийте його робочий стіл звідти — тоді на нього можна перетягувати файли.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Це з’єднання не передає файли. Надіслати їх через SSH за допомогою {0}?",
+  "The files are in {0} on {1}.": "Файли в {0} на {1}."
 }

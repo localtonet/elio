@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Web ブラウザーから Elio を使えます。タップして開きます。",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "エージェント転送と X11 転送はオフです。ブラウザーから使うには、Elio を実行しているコンピューターで、ブラウザーによるプログラムの実行を許可してください。",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "その鍵ファイルを使う保存済みサーバーはありません。Elio を実行しているコンピューターで選択してください。",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "パスワードマネージャーの参照は、Elio を実行しているコンピューターでのみ保存できます。"
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "パスワードマネージャーの参照は、Elio を実行しているコンピューターでのみ保存できます。",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "ファイルはリモート デスクトップのドライブ「{0}」にあります。Windows では「PC」の中、Linux では thinclient_drives にあります。",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "この接続ではファイルを送れません。このコンピューターを SSH サーバーとしても保存し、そこからデスクトップを開くと、ファイルをドロップできるようになります。",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "この接続ではファイルを送れません。{0} を経由して SSH で送りますか？",
+  "The files are in {0} on {1}.": "ファイルは {1} の {0} にあります。"
 }

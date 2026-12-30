@@ -52,12 +52,18 @@ public sealed class RdpPane : ContentPane
 
     internal IDisposable? Tunnel { get; set; }
 
-    /// <summary>Files on their way to the Mac whose screen this is.</summary>
+    /// <summary>Files on their way to the desktop.</summary>
     internal TransferQueue? Transfers { get; private set; }
+
+    /// <summary>Where files dropped on the desktop go, once one has been.</summary>
+    internal DropRoute? DropRoute { get; set; }
+
+    private Control? _transfers;
 
     internal void AddTransfers(TransferQueue queue, Control list)
     {
-        Transfers = queue;
+        if (_transfers is not null) _layout.Children.Remove(_transfers);
+        (Transfers, _transfers) = (queue, list);
         Grid.SetRow(list, 3);
         _layout.Children.Add(list);
     }
@@ -242,6 +248,7 @@ public partial class WorkspaceView
         var pane = new RdpPane(host) { Owner = this };
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
+        if (!AppServices.MobileLayout) AcceptFiles(pane);
 
         // A restored tab asks for nothing by itself.
         if (interactive || KnownSecret(host) is not null) _ = ConnectRdpAsync(pane, interactive);
@@ -360,6 +367,8 @@ public partial class WorkspaceView
         Sound = OperatingSystem.IsBrowser() ? DesktopSound.Nowhere : settings?.Sound ?? DesktopSound.Here,
         Clipboard = !OperatingSystem.IsBrowser() && settings?.OwnClipboard != true,
         KeyboardLayout = settings?.KeyboardLayout,
+        // Nothing is dropped on a phone.
+        TakesDrops = !AppServices.MobileLayout,
     };
 
     private static async Task WatchRdpAsync(RdpPane pane, IRdpSession session, Action<string> offer)

@@ -18,6 +18,9 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
     /// <summary>Whether its desktops draw letters and windows larger when they are told to.</summary>
     public bool Scales { get; init; }
 
+    /// <summary>The folder its desktops have as a drive for dropped files, or null for desktops without one.</summary>
+    public string? DropFolder { get; init; }
+
     /// <summary>The desktop that was opened last.</summary>
     public Desktop? Open { get; private set; }
 
@@ -27,7 +30,7 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
         Asked = target;
         return Absent ? Task.FromException<IRdpSession>(new RdpNoAnswerException(new EndOfStreamException("Nothing here.")))
             : accepts?.Invoke(target) == false ? Task.FromException<IRdpSession>(new RdpLoginException("The computer did not accept that."))
-            : Task.FromResult<IRdpSession>(Open = new Desktop { Scales = Scales });
+            : Task.FromResult<IRdpSession>(Open = new Desktop { Scales = Scales, DropFolder = DropFolder });
     }
 
     /// <summary>A desktop that writes down what is typed into it and what the mouse does. It shows nothing until it is told to.</summary>
@@ -52,6 +55,10 @@ internal sealed class RdpStandIn(Func<RdpTarget, bool>? accepts = null) : IRdpCo
         public List<(int Width, int Height, int Scale)> Sizes { get; } = [];
 
         public bool Scales { get; init; }
+
+        public string? DropFolder { get; init; }
+
+        public string? DropDrive => DropFolder is null ? null : "Elio";
 
         public event Action? FrameChanged;
 

@@ -74,6 +74,10 @@ internal sealed class IronRdpSession : IRdpSession
 
     public bool Scales { get; }
 
+    public string? DropDrive { get; init; }
+
+    public string? DropFolder { get; init; }
+
     public void Start()
     {
         _writing = Task.Run(WriteAsync);
@@ -460,6 +464,7 @@ internal sealed class IronRdpSession : IRdpSession
         _client.Dispose();
         await Task.WhenAll(_reading, _writing, _tending);
         _completion.TrySetResult();
+        Rdp.DropDrive.Remove(DropFolder);
 
         // Once started, the clipboard lets itself go, on the thread it has to be let go on.
         if (!_started) _clipboard?.Dispose();

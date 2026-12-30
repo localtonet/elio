@@ -241,12 +241,13 @@ public sealed class RemoteConnector : IConnector, IRdpConnector
             Quality = target.Quality,
             KeyboardLayout = target.KeyboardLayout,
             SharedFolder = target.SharedFolder,
+            Drops = target.TakesDrops,
         };
         _trusting[attempt] = trust;
         try
         {
             RpcReply reply = await channel.CallAsync(Ask.DesktopRdp, 0, RpcReply.Of(request, RemoteJsonContext.Default.DesktopDto).Value, default, cancellation).ConfigureAwait(false);
-            return new RemoteDesktop(_desktops, channel, reply.Read(RemoteJsonContext.Default.DesktopDto));
+            return new RemoteRdpDesktop(_desktops, channel, _files, reply.Read(RemoteJsonContext.Default.DesktopDto));
         }
         finally
         {

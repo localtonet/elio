@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Τα προγράμματα περιήγησης μπορούν να χρησιμοποιούν το Elio. Πατήστε για να το ανοίξετε.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Η προώθηση agent και X11 είναι απενεργοποιημένη. Για να τις χρησιμοποιήσετε από πρόγραμμα περιήγησης, επιτρέψτε στα προγράμματα περιήγησης να εκτελούν προγράμματα στον υπολογιστή όπου τρέχει το Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Κανένας αποθηκευμένος διακομιστής δεν χρησιμοποιεί αυτό το αρχείο κλειδιού. Επιλέξτε το στον υπολογιστή όπου τρέχει το Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "Αναφορά σε διαχειριστή κωδικών μπορεί να αποθηκευτεί μόνο στον υπολογιστή όπου τρέχει το Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "Αναφορά σε διαχειριστή κωδικών μπορεί να αποθηκευτεί μόνο στον υπολογιστή όπου τρέχει το Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Τα αρχεία βρίσκονται στη μονάδα «{0}» της απομακρυσμένης επιφάνειας εργασίας: στα Windows στο «Αυτός ο υπολογιστής», στο Linux στο thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Αυτή η σύνδεση δεν μπορεί να μεταφέρει αρχεία. Αποθηκεύστε τον υπολογιστή και ως διακομιστή SSH και ανοίξτε την επιφάνεια εργασίας του από εκεί· τότε μπορείτε να αποθέτετε αρχεία πάνω της.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Αυτή η σύνδεση δεν μπορεί να μεταφέρει αρχεία. Να σταλούν μέσω SSH, από τον {0};",
+  "The files are in {0} on {1}.": "Τα αρχεία βρίσκονται στο {0} στον {1}."
 }

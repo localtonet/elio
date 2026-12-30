@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Webbläsare kan använda Elio. Tryck för att öppna.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Vidarebefordran av agenten och X11 är avstängd. Tillåt webbläsare att köra program på datorn som kör Elio för att använda dem från en webbläsare.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Ingen sparad server använder den nyckelfilen. Välj den på datorn som kör Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "En referens till en lösenordshanterare kan bara sparas på datorn som kör Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "En referens till en lösenordshanterare kan bara sparas på datorn som kör Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Filerna finns på enheten ”{0}” på fjärrskrivbordet: i Windows under Den här datorn, i Linux i thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Den här anslutningen kan inte överföra filer. Spara datorn även som SSH-server och öppna dess skrivbord därifrån; sedan kan du släppa filer på det.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Den här anslutningen kan inte överföra filer. Skicka dem med SSH via {0}?",
+  "The files are in {0} on {1}.": "Filerna finns i {0} på {1}."
 }

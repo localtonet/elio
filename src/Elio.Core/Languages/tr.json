@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Web tarayıcıları Elio'yu kullanabilir. Açmak için dokunun.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Agent ve X11 yönlendirme kapalı. Tarayıcıdan kullanmak için Elio'nun çalıştığı bilgisayarda tarayıcıların program çalıştırmasına izin verin.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Kayıtlı hiçbir sunucu bu anahtar dosyasını kullanmıyor. Dosyayı Elio'nun çalıştığı bilgisayarda seçin.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "Parola yöneticisi başvurusu yalnızca Elio'nun çalıştığı bilgisayarda kaydedilebilir."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "Parola yöneticisi başvurusu yalnızca Elio'nun çalıştığı bilgisayarda kaydedilebilir.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Dosyalar uzak masaüstünün \"{0}\" sürücüsünde: Windows'ta Bu bilgisayar altında, Linux'ta thinclient_drives içinde.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Bu bağlantı dosya taşıyamıyor. Bu bilgisayarı bir de SSH sunucusu olarak kaydedip masaüstünü oradan açın; o zaman üzerine dosya bırakabilirsiniz.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Bu bağlantı dosya taşıyamıyor. {0} üzerinden SSH ile gönderilsin mi?",
+  "The files are in {0} on {1}.": "Dosyalar {1} üzerinde {0} klasöründe."
 }

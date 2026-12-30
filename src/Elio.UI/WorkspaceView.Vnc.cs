@@ -33,6 +33,7 @@ public partial class WorkspaceView
         var pane = new RdpPane(host) { Owner = this, Vnc = true, Tunneled = host.Kind == HostKind.Ssh };
         pane.View.GotFocus += (_, _) => pane.Owner.MakeActive(pane);
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
+        if (!AppServices.MobileLayout) AcceptFiles(pane);
 
         // A restored tab asks for nothing by itself.
         bool approval = host.Localtonet && KnownSecret(host) is null;

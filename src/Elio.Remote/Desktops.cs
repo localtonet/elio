@@ -31,10 +31,12 @@ internal sealed class DesktopDto
     public uint? KeyboardLayout { get; set; }
     public string? SharedFolder { get; set; }
     public bool AllowUnprotected { get; set; }
+    public bool Drops { get; set; }
 
     // What the session is.
     public bool Unprotected { get; set; }
     public bool Scales { get; set; }
+    public string? DropDrive { get; set; }
     public bool AtLoginWindow { get; set; }
     public string? Home { get; set; }
 
@@ -115,7 +117,7 @@ internal class RemoteDesktop : IRdpSession
 
     public RemoteDesktop(ConcurrentDictionary<int, RemoteDesktop> open, RpcChannel channel, DesktopDto opened)
     {
-        (_open, _channel, _handle, Scales) = (open, channel, opened.Handle, opened.Scales);
+        (_open, _channel, _handle, Scales, DropDrive) = (open, channel, opened.Handle, opened.Scales, opened.DropDrive);
         open[opened.Handle] = this;
     }
 
@@ -134,6 +136,8 @@ internal class RemoteDesktop : IRdpSession
     }
 
     public bool Scales { get; }
+
+    public string? DropDrive { get; }
 
     public void Start() => _ = ShowAsync();
 
@@ -259,6 +263,20 @@ internal class RemoteDesktop : IRdpSession
     }
 }
 
+/// <summary>A Remote Desktop whose drive for dropped files is on the computer that runs Elio.</summary>
+internal sealed class RemoteRdpDesktop(ConcurrentDictionary<int, RemoteDesktop> open, RpcChannel channel, RemoteFiles files, DesktopDto opened)
+    : RemoteDesktop(open, channel, opened), IDropSession
+{
+    private readonly RpcChannel _way = channel;
+    private readonly int _desktop = opened.Handle;
+
+    public async Task<FileConnection> OpenDropAsync(CancellationToken cancellation)
+    {
+        RpcReply reply = await _way.CallAsync(Ask.DesktopDrop, _desktop, null, default, cancellation).ConfigureAwait(false);
+        return files.Opened(_way, reply.Read(RemoteJsonContext.Default.FilesOpenedDto));
+    }
+}
+
 internal sealed class RemoteVncDesktop(ConcurrentDictionary<int, RemoteDesktop> open, RpcChannel channel, DesktopDto opened)
     : RemoteDesktop(open, channel, opened), IVncSession
 {
@@ -373,6 +391,7 @@ internal sealed class SessionDesktops(RpcChannel channel) : IAsyncDisposable
         {
             Handle = handle,
             Scales = session.Scales,
+            DropDrive = session.DropDrive,
             Unprotected = session is IVncSession { Unprotected: true },
             AtLoginWindow = session is IMacScreenSession { AtLoginWindow: true },
             Home = (session as IMacScreenSession)?.Home,
@@ -412,6 +431,9 @@ internal sealed class SessionDesktops(RpcChannel channel) : IAsyncDisposable
                 return null;
         }
     }
+
+    /// <summary>The folder behind the drive that a desktop has for dropped files.</summary>
+    public string DropFolder(int handle) => Find(handle).Session.DropFolder ?? throw new IOException("That desktop has no drive for dropped files.");
 
     private Shown Find(int handle) => _shown.TryGetValue(handle, out Shown? shown) ? shown : throw new IOException("That desktop is closed.");
 

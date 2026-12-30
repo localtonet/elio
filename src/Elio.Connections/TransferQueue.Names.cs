@@ -194,7 +194,8 @@ internal sealed class GivenName(string name, string? source)
     {
         try
         {
-            name = name.Normalize(NormalizationForm.FormKD);
+            // A browser has only the two forms that take accents apart and put them together.
+            name = name.Normalize(OperatingSystem.IsBrowser() ? NormalizationForm.FormD : NormalizationForm.FormKD);
         }
         catch (ArgumentException)
         {

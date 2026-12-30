@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Les navigateurs web peuvent utiliser Elio. Touchez pour l'ouvrir.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Le transfert de l'agent et de X11 est désactivé. Pour les utiliser depuis un navigateur, autorisez les navigateurs à exécuter des programmes sur l'ordinateur qui fait tourner Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Aucun serveur enregistré n'utilise ce fichier de clé. Choisissez-le sur l'ordinateur qui fait tourner Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "Une référence à un gestionnaire de mots de passe ne peut être enregistrée que sur l'ordinateur qui fait tourner Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "Une référence à un gestionnaire de mots de passe ne peut être enregistrée que sur l'ordinateur qui fait tourner Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Les fichiers sont dans le lecteur « {0} » du bureau à distance : sous Windows dans Ce PC, sous Linux dans thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Cette connexion ne peut pas transférer de fichiers. Enregistrez aussi cet ordinateur comme serveur SSH et ouvrez son bureau depuis là ; vous pourrez alors y déposer des fichiers.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Cette connexion ne peut pas transférer de fichiers. Les envoyer par SSH, via {0} ?",
+  "The files are in {0} on {1}.": "Les fichiers sont dans {0} sur {1}."
 }

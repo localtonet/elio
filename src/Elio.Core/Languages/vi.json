@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "Trình duyệt web có thể dùng Elio. Nhấn để mở.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "Chuyển tiếp agent và X11 đang tắt. Để dùng từ trình duyệt, hãy cho phép trình duyệt chạy chương trình trên máy tính đang chạy Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "Không máy chủ đã lưu nào dùng tệp khóa đó. Hãy chọn tệp trên máy tính đang chạy Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "Chỉ có thể lưu tham chiếu tới trình quản lý mật khẩu trên máy tính đang chạy Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "Chỉ có thể lưu tham chiếu tới trình quản lý mật khẩu trên máy tính đang chạy Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "Các tệp nằm trong ổ đĩa \"{0}\" của máy tính từ xa: trên Windows ở mục PC này, trên Linux trong thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "Kết nối này không chuyển được tệp. Hãy lưu thêm máy này dưới dạng máy chủ SSH và mở màn hình của nó từ đó; sau đó có thể thả tệp lên.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "Kết nối này không chuyển được tệp. Gửi qua SSH thông qua {0}?",
+  "The files are in {0} on {1}.": "Các tệp nằm trong {0} trên {1}."
 }

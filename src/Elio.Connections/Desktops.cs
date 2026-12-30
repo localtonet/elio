@@ -28,6 +28,13 @@ public interface IVncSession : IRdpSession
     bool HasPicture { get; }
 }
 
+/// <summary>A session whose drive for dropped files is on the computer that runs it, and not this one.</summary>
+public interface IDropSession : IRdpSession
+{
+    /// <summary>The files of the drive the desktop has for what is dropped on it: <see cref="IRdpSession.DropDrive"/>.</summary>
+    Task<FileConnection> OpenDropAsync(CancellationToken cancellation);
+}
+
 /// <summary>The screen of a Mac, shown by Elio's own helper.</summary>
 public interface IMacScreenSession : IRdpSession
 {

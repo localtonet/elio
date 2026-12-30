@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "ویب براؤزر Elio استعمال کر سکتے ہیں۔ کھولنے کے لیے تھپتھپائیں۔",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "ایجنٹ اور X11 فارورڈنگ بند ہیں۔ براؤزر سے استعمال کرنے کے لیے، جس کمپیوٹر پر Elio چلتا ہے وہاں براؤزرز کو پروگرام چلانے کی اجازت دیں۔",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "کوئی محفوظ سرور وہ کلید فائل استعمال نہیں کرتا۔ اسے اس کمپیوٹر پر منتخب کریں جس پر Elio چلتا ہے۔",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "پاس ورڈ مینیجر کا حوالہ صرف اس کمپیوٹر پر محفوظ کیا جا سکتا ہے جس پر Elio چلتا ہے۔"
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "پاس ورڈ مینیجر کا حوالہ صرف اس کمپیوٹر پر محفوظ کیا جا سکتا ہے جس پر Elio چلتا ہے۔",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "فائلیں ریموٹ ڈیسک ٹاپ کی \"{0}\" ڈرائیو میں ہیں: Windows پر This PC کے تحت، Linux پر thinclient_drives میں۔",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "یہ کنکشن فائلیں نہیں لے جا سکتا۔ اس کمپیوٹر کو SSH سرور کے طور پر بھی محفوظ کریں اور وہاں سے اس کا ڈیسک ٹاپ کھولیں؛ پھر اس پر فائلیں چھوڑی جا سکتی ہیں۔",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "یہ کنکشن فائلیں نہیں لے جا سکتا۔ {0} کے ذریعے SSH سے بھیجیں؟",
+  "The files are in {0} on {1}.": "فائلیں {1} پر {0} میں ہیں۔"
 }

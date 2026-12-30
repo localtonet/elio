@@ -453,6 +453,9 @@ internal sealed class RemoteSession(RemoteServices services, RpcChannel channel)
                     // A folder of this computer, so it is for those the user lets use this computer.
                     SharedFolder = services.RunsProgramsHere() ? request.SharedFolder : null,
 
+                    // A folder made for this session alone, so anyone may fill it.
+                    TakesDrops = request.Drops,
+
                     // Only through SSH, whose other end was already checked.
                     AllowWithoutNla = way is not null,
                 };
@@ -466,6 +469,9 @@ internal sealed class RemoteSession(RemoteServices services, RpcChannel channel)
 
                 return await _desktops.KeepAsync(await connector.ConnectAsync(target, Trust, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
             }
+
+            case Ask.DesktopDrop:
+                return _files.Keep(new FolderConnection(_desktops.DropFolder(call.Target)));
 
             case Ask.DesktopVnc:
             {

@@ -8,7 +8,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Elio.Connections;
 using Elio.Core;
-using Elio.UI.Files;
 using Elio.UI.MacScreen;
 
 namespace Elio.UI;
@@ -39,7 +38,7 @@ public partial class WorkspaceView
         pane.CloseButton.Click += (_, _) => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane);
 
         // Nothing is dropped on a phone, and what is on its clipboard is typed with the button that is there for it.
-        if (!AppServices.MobileLayout) AcceptFiles(pane, host);
+        if (!AppServices.MobileLayout) AcceptFiles(pane);
 
         // A restored tab asks for nothing by itself.
         if (interactive || !MissingSecrets(host).Any()) _ = ConnectMacScreenAsync(pane, interactive);
@@ -165,52 +164,6 @@ public partial class WorkspaceView
         foreach (RdpPane pane in All.SelectMany(w => w._tabs).SelectMany(t => t.AllPanes).OfType<RdpPane>())
             if (pane.Session is IMacScreenSession session) session.Paused = paused;
     });
-
-    // Files dropped on the Mac's screen go to its desktop, over SFTP like any other transfer.
-    private void AcceptFiles(RdpPane pane, HostEntry host)
-    {
-        var queue = new TransferQueue(async cancel => await ConnectFilesAsync(host, static (_, _) => { }, cancel))
-        {
-            ResolveConflict = (_, path) => Dispatcher.UIThread.InvokeAsync(() => pane.Owner._dialogs.AskConflictAsync(path)),
-        };
-        var list = new TransferListView(queue, _dialogs) { MaxHeight = 160, IsVisible = false };
-        queue.Changed += () => Dispatcher.UIThread.Post(() =>
-        {
-            list.IsVisible = queue.Jobs.Count > 0;
-
-            // In a browser what was dropped is a copy in its memory, which is let go once it is on the Mac.
-            if (OperatingSystem.IsBrowser()) DeviceFiles.Sent(queue.Jobs.Where(j => j.State == TransferState.Completed).SelectMany(j => j.LocalSources));
-        });
-        pane.AddTransfers(queue, list);
-
-        DragDrop.SetAllowDrop(pane.Frame, true);
-        DragDrop.AddDragOverHandler(pane.Frame, (_, e) =>
-        {
-            if (!e.DataTransfer.Contains(DataFormat.File)) return;
-            e.DragEffects = pane.Session is IMacScreenSession ? DragDropEffects.Copy : DragDropEffects.None;
-            e.Handled = true;
-        });
-        DragDrop.AddDropHandler(pane.Frame, (_, e) =>
-        {
-            if (pane.Session is not IMacScreenSession session || e.DataTransfer.TryGetFiles() is not { Length: > 0 } items) return;
-            e.Handled = true;
-            if (session.Home.Length > 0) _ = pane.Owner.UploadDroppedAsync(pane, queue, items, session.Home.TrimEnd('/') + "/Desktop");
-        });
-    }
-
-    private async Task UploadDroppedAsync(RdpPane pane, TransferQueue queue, IStorageItem[] items, string into)
-    {
-        try
-        {
-            // A file dropped on a browser has no path there, and is copied to where it has one.
-            List<string> paths = OperatingSystem.IsBrowser() ? await DeviceFiles.PathsOfAsync(items) : items.Select(item => item.TryGetLocalPath()).OfType<string>().ToList();
-            if (paths.Count > 0) queue.Upload(paths, into);
-        }
-        catch (IOException ex)
-        {
-            await _dialogs.ShowMessageAsync(pane.Host.Name, ex.Message);
-        }
-    }
 
     // Text copied on either computer can be pasted on the other, and files copied here can be pasted on the Mac.
     // This computer's text is sent only while the Mac's screen is what is being worked in, so what is copied for

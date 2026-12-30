@@ -1746,5 +1746,9 @@
   "Web browsers can use Elio. Tap to open it.": "דפדפני אינטרנט יכולים להשתמש ב־Elio. יש להקיש כדי לפתוח.",
   "Agent and X11 forwarding are off. To use them from a browser, allow browsers to run programs on the computer that runs Elio.": "העברת הסוכן ו־X11 כבויה. כדי להשתמש בהן מדפדפן, יש לאפשר לדפדפנים להפעיל תוכניות במחשב שמריץ את Elio.",
   "No saved server uses that key file. Choose it on the computer that runs Elio.": "אף שרת שמור לא משתמש בקובץ המפתח הזה. יש לבחור אותו במחשב שמריץ את Elio.",
-  "A reference to a password manager can only be saved on the computer that runs Elio.": "אפשר לשמור הפניה למנהל סיסמאות רק במחשב שמריץ את Elio."
+  "A reference to a password manager can only be saved on the computer that runs Elio.": "אפשר לשמור הפניה למנהל סיסמאות רק במחשב שמריץ את Elio.",
+  "The files are in the drive \"{0}\" of the remote desktop: under This PC on Windows, in thinclient_drives on Linux.": "הקבצים נמצאים בכונן \"{0}\" של שולחן העבודה המרוחק: ב-Windows תחת \"המחשב הזה\", ב-Linux בתיקייה thinclient_drives.",
+  "This connection cannot carry files. Save this computer as an SSH server too and open its desktop from there; then files can be dropped on it.": "החיבור הזה לא יכול להעביר קבצים. שמרו את המחשב הזה גם כשרת SSH ופתחו ממנו את שולחן העבודה; אז אפשר יהיה לגרור אליו קבצים.",
+  "This connection cannot carry files. Send them over SSH, through {0}?": "החיבור הזה לא יכול להעביר קבצים. לשלוח אותם דרך SSH באמצעות {0}?",
+  "The files are in {0} on {1}.": "הקבצים נמצאים ב-{0} על {1}."
 }
