@@ -1,4 +1,5 @@
 using System.Text;
+using Elio.Connections;
 using Elio.Terminal;
 
 namespace Elio.Tests;
@@ -143,5 +144,57 @@ public sealed class KittyKeyboardTests : IAsyncLifetime
     {
         Print("\u001b[>1u\u001bc");
         Assert.Equal(KittyKeyboardFlags.None, _terminal.KeyboardFlags);
+    }
+
+    [EngineFact]
+    public async Task PlainKeyboard_KeepsUsualEncodingAndCursorMode_WhenProgramPushesKittyFlags()
+    {
+        var transport = new ScriptedTransport { PlainKeyboard = true };
+        await using var terminal = new TerminalSession(transport, 80, 24);
+        terminal.Start();
+
+        terminal.Feed("\u001b[>1u\u001b[>11u"u8);
+        Assert.Equal(KittyKeyboardFlags.None, terminal.KeyboardFlags);
+
+        Assert.True(terminal.SendKey(TerminalKey.Escape, TerminalMods.None, 0, null));
+        Assert.Equal("\u001b", Encoding.UTF8.GetString(await transport.HeardAsync()));
+
+        Assert.True(terminal.SendKey(TerminalKey.C, TerminalMods.Control, 'c', "c"));
+        Assert.Equal("\u0003", Encoding.UTF8.GetString(await transport.HeardAsync()));
+
+        Assert.True(terminal.SendKey(TerminalKey.A, TerminalMods.Alt, 'a', "a"));
+        Assert.Equal("\u001ba", Encoding.UTF8.GetString(await transport.HeardAsync()));
+
+        // Key releases still send nothing, even though flag 2 was pushed.
+        Assert.False(terminal.SendKey(TerminalKey.Escape, TerminalMods.None, 0, null, TerminalKeyAction.Release));
+
+        // Clearing Kitty flags leaves the rest of the terminal's key modes, such as DECCKM, intact.
+        terminal.Feed("\u001b[?1h"u8);
+        Assert.True(terminal.SendKey(TerminalKey.ArrowUp, TerminalMods.None, 0, null));
+        Assert.Equal("\u001bOA", Encoding.UTF8.GetString(await transport.HeardAsync()));
+    }
+
+    [EngineFact]
+    public async Task PlainKeyboard_SuppressesKittyQueries_WhileOtherRepliesStillGoThrough()
+    {
+        var transport = new ScriptedTransport { PlainKeyboard = true };
+        await using var terminal = new TerminalSession(transport, 80, 24);
+        terminal.Start();
+
+        // Feed Kitty keyboard queries before DA1 so any leaked Kitty reply would arrive ahead of DA1.
+        terminal.Feed("\u001b[?u\u001b[>11u\u001b[?u\u001b[c"u8);
+        Assert.Equal("\u001b[?62;4;22c", Encoding.UTF8.GetString(await transport.HeardAsync()));
+    }
+
+    [Fact]
+    public async Task PlainKeyboard_IsForwardedByWrappers()
+    {
+        foreach (bool plain in new[] { true, false })
+        {
+            var inner = new ScriptedTransport { PlainKeyboard = plain };
+            Assert.Equal(plain, new TmuxGatewayTransport(inner).PlainKeyboard);
+            await using var shared = new SharedTransport(inner, 80, 24);
+            Assert.Equal(plain, shared.PlainKeyboard);
+        }
     }
 }

@@ -533,6 +533,7 @@ internal sealed class RemoteSession(RemoteServices services, RpcChannel channel)
             Handle = handle,
             Description = transport.Description,
             KeepsScreen = transport.KeepsScreen,
+            PlainKeyboard = transport.PlainKeyboard,
             ForwardProblems = problems.Count > 0 ? [.. problems] : null,
         };
         return RpcReply.Of(opened, RemoteJsonContext.Default.TerminalDto);

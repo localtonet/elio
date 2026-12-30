@@ -219,6 +219,7 @@ internal sealed class TerminalDto
     public int Handle { get; set; }
     public string? Description { get; set; }
     public bool KeepsScreen { get; set; }
+    public bool PlainKeyboard { get; set; }
     public List<string>? ForwardProblems { get; set; }
 }
 

@@ -420,12 +420,14 @@ public sealed class SshTransport : ISshTerminal
     private readonly ShellStream _shell;
     private readonly Lazy<ShellConnection> _files;
     private readonly List<string> _forwardProblems = [];
+    private readonly bool _windows;
     private int _openForwards;
     private volatile bool _lost;
 
     private SshTransport(SshChain chain, IDisposable release, ShellStream shell)
     {
         (_chain, _release, _shell) = (chain, release, shell);
+        _windows = RunsWindows(chain.Last);
         _files = new Lazy<ShellConnection>(() => ShellConnection.Over(chain));
         chain.Last.ErrorOccurred += OnConnectionError;
         shell.ErrorOccurred += OnConnectionError;
@@ -435,7 +437,10 @@ public sealed class SshTransport : ISshTerminal
     public bool ConnectionLost => _lost || !_chain.Last.IsConnected;
 
     /// <summary>OpenSSH for Windows gives its shells the same console as a local one has, and what that writes is what arrives here.</summary>
-    public bool KeepsScreen => RunsWindows(_chain.Last);
+    public bool KeepsScreen => _windows;
+
+    /// <summary>OpenSSH for Windows runs its shell through ConPTY, which drops Kitty keyboard escape codes on input.</summary>
+    public bool PlainKeyboard => _windows;
 
     /// <summary>Whether the server says that it is OpenSSH for Windows.</summary>
     internal static bool RunsWindows(BaseClient client) => client.ConnectionInfo.ServerVersion?.Contains("for_Windows", StringComparison.OrdinalIgnoreCase) == true;
@@ -445,7 +450,7 @@ public sealed class SshTransport : ISshTerminal
     /// the thread that calls this, so it is not for the UI thread.
     /// </summary>
     public async Task<ServerSystem> ReadSystemAsync(CancellationToken cancellation) =>
-        RunsWindows(_chain.Last) ? ServerSystem.Windows : ServerSystems.Read(await AnswerOfAsync(ServerSystems.Command, 64 * 1024, cancellation).ConfigureAwait(false));
+        _windows ? ServerSystem.Windows : ServerSystems.Read(await AnswerOfAsync(ServerSystems.Command, 64 * 1024, cancellation).ConfigureAwait(false));
 
     private void OnConnectionError(object? sender, ExceptionEventArgs e)
     {

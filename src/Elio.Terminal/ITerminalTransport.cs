@@ -29,6 +29,12 @@ public interface ITerminalTransport : IAsyncDisposable
     /// </summary>
     bool KeepsScreen => false;
 
+    /// <summary>
+    /// Whether something between the program and this terminal drops Kitty keyboard escape codes, as Windows
+    /// ConPTY does. Keys are then sent in the usual encoding and Kitty keyboard queries are not answered.
+    /// </summary>
+    bool PlainKeyboard => false;
+
     /// <summary>Waits for output and copies it into <paramref name="buffer"/>. Returns 0 once the session is over.</summary>
     ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken);
 

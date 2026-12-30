@@ -59,6 +59,9 @@ public sealed class HostedShellTransport : ITerminalTransport
     /// <inheritdoc />
     public bool KeepsScreen => OperatingSystem.IsWindows();
 
+    /// <inheritdoc />
+    public bool PlainKeyboard => OperatingSystem.IsWindows();
+
     /// <summary>The keeper went away, and the shells it kept went with it.</summary>
     public bool ConnectionLost { get; private set; }
 

@@ -19,6 +19,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
     private const long MaxImagePixels = TerminalImages.MaxPixels;
 
     private readonly ITerminalTransport _transport;
+    private readonly bool _plainKeyboard;
 
     // The engine is not thread-safe: connection output, keys and resizes all arrive from different threads.
     private readonly Lock _terminalGate = new();
@@ -137,6 +138,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
     public unsafe TerminalSession(ITerminalTransport transport, int columns, int rows, TerminalTheme? theme = null, int scrollbackLines = 10_000)
     {
         _transport = transport;
+        _plainKeyboard = transport.PlainKeyboard;
         _columns = columns;
         _rows = rows;
 
@@ -230,7 +232,24 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
         // Whoever asked back then has had an answer, and another one would be typed into whatever is running now.
         if (session._repeats) return;
-        session._outgoing.Writer.TryWrite(new ReadOnlySpan<byte>(data, (int)length).ToArray());
+        var reply = new ReadOnlySpan<byte>(data, (int)length);
+
+        // Answering a Kitty keyboard query would tell the program that CSI u input works, even though something in
+        // between drops those sequences.
+        if (session._plainKeyboard && IsKittyKeyboardReply(reply)) return;
+        session._outgoing.Writer.TryWrite(reply.ToArray());
+    }
+
+    private static bool IsKittyKeyboardReply(ReadOnlySpan<byte> data)
+    {
+        // CSI ? flags u
+        if (data.Length < 5 || data[0] != 0x1b || data[1] != (byte)'[' || data[2] != (byte)'?' || data[^1] != (byte)'u') return false;
+        for (int i = 3; i < data.Length - 1; i++)
+        {
+            if (data[i] is < (byte)'0' or > (byte)'9') return false;
+        }
+
+        return true;
     }
 
     // These three also run inside the engine's write, so they only take note. Feed raises the events afterwards.
@@ -475,6 +494,12 @@ public sealed partial class TerminalSession : IAsyncDisposable
 
             // The encoder takes the program's Kitty keyboard flags, cursor key mode and the like from the terminal each time.
             Check(Ghostty.KeyEncoderSetFromTerminal(_keyEncoder, _terminal));
+            if (_plainKeyboard)
+            {
+                // Keep the rest of the terminal's key modes, such as cursor key mode, and turn off only Kitty encoding.
+                byte noKitty = 0;
+                Check(Ghostty.KeyEncoderSet(_keyEncoder, Ghostty.KeyEncoderOptKittyFlags, &noKitty));
+            }
             Check(Ghostty.KeyEventSetAction(_keyEvent, (int)action));
             Check(Ghostty.KeyEventSetKey(_keyEvent, (int)key));
             Check(Ghostty.KeyEventSetMods(_keyEvent, (ushort)mods));
@@ -503,6 +528,7 @@ public sealed partial class TerminalSession : IAsyncDisposable
     {
         get
         {
+            if (_plainKeyboard) return KittyKeyboardFlags.None;
             byte flags = 0;
             lock (_terminalGate)
             {

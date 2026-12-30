@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, `Escape` and other keys now reach terminal programs that turn on the Kitty keyboard protocol, such as AI coding tools and editors. Windows ConPTY drops those escape codes on input, so Elio keeps sending keys in the usual encoding over Windows consoles and OpenSSH for Windows.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

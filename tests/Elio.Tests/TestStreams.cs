@@ -71,6 +71,8 @@ internal sealed class ScriptedTransport : ITerminalTransport
 
     public bool KeepsScreen { get; init; }
 
+    public bool PlainKeyboard { get; init; }
+
     /// <summary>Output the terminal will read next.</summary>
     public void Say(byte[] data) => _incoming.Writer.TryWrite((data, false));
 

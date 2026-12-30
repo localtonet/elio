@@ -22,6 +22,8 @@ internal class RemoteTerminal(RpcChannel channel, TerminalDto opened) : ITermina
 
     public bool KeepsScreen => opened.KeepsScreen;
 
+    public bool PlainKeyboard => opened.PlainKeyboard;
+
     public bool Repeats { get; private set; }
 
     public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)

@@ -879,6 +879,9 @@ public sealed class SharedTransport : ITerminalTransport
     /// <inheritdoc />
     public bool KeepsScreen => _inner.KeepsScreen;
 
+    /// <inheritdoc />
+    public bool PlainKeyboard => _inner.PlainKeyboard;
+
     public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
     {
         while (true)
