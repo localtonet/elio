@@ -1754,5 +1754,9 @@
   "Show the password": "Wachtwoord tonen",
   "Hide the password": "Wachtwoord verbergen",
   "Password (saved for this server)": "Wachtwoord (opgeslagen voor deze server)",
-  "The password could not be saved, because the vault is locked.": "Het wachtwoord kon niet worden opgeslagen, omdat de kluis is vergrendeld."
+  "The password could not be saved, because the vault is locked.": "Het wachtwoord kon niet worden opgeslagen, omdat de kluis is vergrendeld.",
+  "Edit in Elio": "Bewerken in Elio",
+  "Open the file panel beside a new SSH terminal": "Het bestandenpaneel naast een nieuwe SSH-terminal openen",
+  "Double-click on a server's file": "Dubbelklikken op een bestand van de server",
+  "Open (programs and unknown files are downloaded instead)": "Openen (programma's en onbekende bestanden worden in plaats daarvan gedownload)"
 }

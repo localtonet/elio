@@ -1754,5 +1754,9 @@
   "Show the password": "Mostra la password",
   "Hide the password": "Nascondi la password",
   "Password (saved for this server)": "Password (salvata per questo server)",
-  "The password could not be saved, because the vault is locked.": "Impossibile salvare la password, perché la cassaforte è bloccata."
+  "The password could not be saved, because the vault is locked.": "Impossibile salvare la password, perché la cassaforte è bloccata.",
+  "Edit in Elio": "Modifica in Elio",
+  "Open the file panel beside a new SSH terminal": "Apri il pannello dei file a lato di un nuovo terminale SSH",
+  "Double-click on a server's file": "Doppio clic su un file del server",
+  "Open (programs and unknown files are downloaded instead)": "Apri (i programmi e i file sconosciuti vengono invece scaricati)"
 }

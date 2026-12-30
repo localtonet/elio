@@ -1754,5 +1754,9 @@
   "Show the password": "পাসওয়ার্ড দেখান",
   "Hide the password": "পাসওয়ার্ড লুকান",
   "Password (saved for this server)": "পাসওয়ার্ড (এই সার্ভারের জন্য সংরক্ষিত)",
-  "The password could not be saved, because the vault is locked.": "পাসওয়ার্ড সংরক্ষণ করা যায়নি, কারণ ভল্ট লক করা আছে।"
+  "The password could not be saved, because the vault is locked.": "পাসওয়ার্ড সংরক্ষণ করা যায়নি, কারণ ভল্ট লক করা আছে।",
+  "Edit in Elio": "Elio-তে সম্পাদনা করুন",
+  "Open the file panel beside a new SSH terminal": "নতুন SSH টার্মিনালের পাশে ফাইল প্যানেল খুলুন",
+  "Double-click on a server's file": "সার্ভারের ফাইলে ডাবল-ক্লিক",
+  "Open (programs and unknown files are downloaded instead)": "খুলুন (প্রোগ্রাম ও অজানা ফাইল এর বদলে ডাউনলোড হয়)"
 }

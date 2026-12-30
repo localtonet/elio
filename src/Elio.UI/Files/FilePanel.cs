@@ -412,6 +412,9 @@ public sealed class FilePanel : UserControl
     /// <summary>The user wants to change a file in the editor of the app.</summary>
     public event Action<FileRow>? EditorRequested;
 
+    /// <summary>Raised for a server's file to be opened by the program the system has for it.</summary>
+    public event Action<FileRow>? ShowRequested;
+
     /// <summary>What the list of folders gone to often is kept under: one name for this computer, one for each server.</summary>
     public string FolderKey { get; set; } = "local";
 
@@ -611,9 +614,12 @@ public sealed class FilePanel : UserControl
         MenuItem preview = Item(L.T("Preview"), RequestPreview);
         MenuItem edit = Item(L.T("Edit"), RequestEdit);
 
-        // A phone has no other program to edit in, and a page in a browser can start none.
-        MenuItem? external = Source.IsRemote && !AppServices.MobileLayout && !OperatingSystem.IsBrowser()
-            ? Item(L.T("Edit in another program"), () => { if (SelectedRows.FirstOrDefault(r => !r.IsDirectory) is FileRow row) EditRequested?.Invoke(row); })
+        // The other of the two editors: the program's while "Edit" is Elio's own, and Elio's while a program is named.
+        MenuItem? external = Source.IsRemote && CanStartPrograms
+            ? Item(L.T("Edit in another program"), () =>
+            {
+                if (SelectedRows.FirstOrDefault(r => !r.IsDirectory) is FileRow row) (HasNamedEditor ? EditorRequested : EditRequested)?.Invoke(row);
+            })
             : null;
 
         MenuItem newFile = Item(L.T("New file"), () => _ = NewFileAsync());
@@ -660,7 +666,11 @@ public sealed class FilePanel : UserControl
             move.IsVisible = !OperatingSystem.IsBrowser() || Counterpart is not null;
             preview.IsEnabled = any;
             edit.IsEnabled = oneFile;
-            if (external is not null) (external.IsEnabled, external.IsVisible) = (oneFile, EditRequested is not null);
+            if (external is not null)
+            {
+                (external.IsEnabled, external.IsVisible) = (oneFile, EditRequested is not null);
+                external.Header = HasNamedEditor ? L.T("Edit in Elio") : L.T("Edit in another program");
+            }
             copy.IsEnabled = cut.IsEnabled = duplicate.IsEnabled = delete.IsEnabled = real;
             rename.IsEnabled = real;
             rename.Header = rows.Count > 1 ? L.T("Rename several...") : L.T("Rename");
@@ -1033,8 +1043,35 @@ public sealed class FilePanel : UserControl
     {
         if (row.IsDirectory) _ = NavigateAsync(row.Path);
         else if (row.IsContentHit) _ = GoToAsync(row);
-        else RequestTransfer([row]);
+        else OpenFile(row);
     }
+
+    // What the settings say a server's file is opened with. A file of this computer is copied over, as before, and so is
+    // one that cannot be shown the way that was asked for.
+    private void OpenFile(FileRow row)
+    {
+        switch (Source.IsRemote ? AppServices.Settings.FileDoubleClick : FileDoubleClickAction.Transfer)
+        {
+            case FileDoubleClickAction.Edit:
+                Edit(row);
+                break;
+            case FileDoubleClickAction.Open when ShowRequested is not null && CanStartPrograms && row.Size <= FileEditors.MostToShow && FileEditors.CanShow(row.Name):
+                ShowRequested(row);
+                break;
+            default:
+                RequestTransfer([row]);
+                break;
+        }
+    }
+
+    // A phone has no other program to open files in, and a page in a browser can start none.
+    private static bool CanStartPrograms => !AppServices.MobileLayout && !OperatingSystem.IsBrowser();
+
+    // The program named in the settings gets a server's files, where it can be started.
+    private bool HasNamedEditor => Source.IsRemote && EditRequested is not null && CanStartPrograms && !string.IsNullOrWhiteSpace(AppServices.Settings.EditorCommand);
+
+    /// <summary>Edits a file: in the program named in the settings for a server's file, otherwise in the editor of the app.</summary>
+    public void Edit(FileRow row) => (HasNamedEditor ? EditRequested : EditorRequested)?.Invoke(row);
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
@@ -1072,6 +1109,9 @@ public sealed class FilePanel : UserControl
                 break;
             case Key.Enter when SelectedRows is [{ IsContentHit: true } hit]:
                 _ = GoToAsync(hit);
+                break;
+            case Key.Enter when Chosen() is [{ IsDirectory: false } file]:
+                OpenFile(file);
                 break;
             case Key.Enter:
                 RequestTransfer(Chosen());
@@ -1345,7 +1385,7 @@ public sealed class FilePanel : UserControl
 
     private void RequestEdit()
     {
-        if (SelectedRows is [{ IsDirectory: false } row]) EditorRequested?.Invoke(row);
+        if (SelectedRows is [{ IsDirectory: false } row]) Edit(row);
     }
 
     /// <summary>Moves the choice by one row and gives the row that is chosen then, so that a preview can follow the list.</summary>

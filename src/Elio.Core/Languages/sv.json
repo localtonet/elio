@@ -1754,5 +1754,9 @@
   "Show the password": "Visa lösenordet",
   "Hide the password": "Dölj lösenordet",
   "Password (saved for this server)": "Lösenord (sparat för den här servern)",
-  "The password could not be saved, because the vault is locked.": "Lösenordet kunde inte sparas eftersom valvet är låst."
+  "The password could not be saved, because the vault is locked.": "Lösenordet kunde inte sparas eftersom valvet är låst.",
+  "Edit in Elio": "Redigera i Elio",
+  "Open the file panel beside a new SSH terminal": "Öppna filpanelen bredvid en ny SSH-terminal",
+  "Double-click on a server's file": "Dubbelklick på en fil på servern",
+  "Open (programs and unknown files are downloaded instead)": "Öppna (program och okända filer laddas ned i stället)"
 }

@@ -1754,5 +1754,9 @@
   "Show the password": "పాస్‌వర్డ్‌ను చూపు",
   "Hide the password": "పాస్‌వర్డ్‌ను దాచు",
   "Password (saved for this server)": "పాస్‌వర్డ్ (ఈ సర్వర్ కోసం సేవ్ చేయబడింది)",
-  "The password could not be saved, because the vault is locked.": "వాల్ట్ లాక్ చేయబడినందున పాస్‌వర్డ్‌ను సేవ్ చేయడం సాధ్యం కాలేదు."
+  "The password could not be saved, because the vault is locked.": "వాల్ట్ లాక్ చేయబడినందున పాస్‌వర్డ్‌ను సేవ్ చేయడం సాధ్యం కాలేదు.",
+  "Edit in Elio": "Elio లో సవరించు",
+  "Open the file panel beside a new SSH terminal": "కొత్త SSH టెర్మినల్ పక్కన ఫైల్ ప్యానెల్‌ను తెరువు",
+  "Double-click on a server's file": "సర్వర్ ఫైల్‌పై డబుల్-క్లిక్",
+  "Open (programs and unknown files are downloaded instead)": "తెరువు (ప్రోగ్రామ్‌లు, తెలియని ఫైళ్లు బదులుగా డౌన్‌లోడ్ అవుతాయి)"
 }

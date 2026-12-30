@@ -1754,5 +1754,9 @@
   "Show the password": "Mostrar a senha",
   "Hide the password": "Ocultar a senha",
   "Password (saved for this server)": "Senha (salva para este servidor)",
-  "The password could not be saved, because the vault is locked.": "Não foi possível salvar a senha porque o cofre está bloqueado."
+  "The password could not be saved, because the vault is locked.": "Não foi possível salvar a senha porque o cofre está bloqueado.",
+  "Edit in Elio": "Editar no Elio",
+  "Open the file panel beside a new SSH terminal": "Abrir o painel de arquivos ao lado de um novo terminal SSH",
+  "Double-click on a server's file": "Clique duplo em um arquivo do servidor",
+  "Open (programs and unknown files are downloaded instead)": "Abrir (programas e arquivos desconhecidos são baixados)"
 }

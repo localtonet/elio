@@ -118,6 +118,7 @@ public sealed class FilesView : UserControl
                 Local = new FilePanel(new LocalFileSource(), dialogs);
                 Remote = new FilePanel(new RemoteFileSource(_browse.GetAsync, server.Run), dialogs) { FolderKey = KeyOf(server) };
                 Remote.EditRequested += row => _ = EditAsync(row, _browse);
+                Remote.ShowRequested += row => _ = EditAsync(row, _browse, FileEditors.Show);
             }
 
             Local.Counterpart = Remote;
@@ -159,6 +160,8 @@ public sealed class FilesView : UserControl
             Remote.PathsDropped += Upload;
             Local.EditRequested += row => _ = EditAsync(row, _browseOther);
             Remote.EditRequested += row => _ = EditAsync(row, _browse);
+            Local.ShowRequested += row => _ = EditAsync(row, _browseOther, FileEditors.Show);
+            Remote.ShowRequested += row => _ = EditAsync(row, _browse, FileEditors.Show);
             Transfers = new TransferListView(Queue, server.Name, other.Name, dialogs);
         }
 
@@ -687,7 +690,7 @@ public sealed class FilesView : UserControl
             {
                 FilePanel? side = _previewPanel;
                 ClosePreview();
-                if (side is not null) _ = OpenEditorAsync(side, file);
+                side?.Edit(file);
             };
         }
 
@@ -780,16 +783,25 @@ public sealed class FilesView : UserControl
         panel.FocusContents();
     }
 
-    private async Task EditAsync(FileRow row, Browser browser)
+    // Files that are on their way, so that double clicking one again does not open it twice.
+    private readonly HashSet<(Browser, string)> _opening = [];
+
+    private async Task EditAsync(FileRow row, Browser browser, Func<string, bool>? open = null)
     {
+        if (!_opening.Add((browser, row.Path))) return;
+
         try
         {
-            RemoteEdit edit = await RemoteEdit.StartAsync(row, browser.GetAsync, _dialogs);
+            RemoteEdit edit = await RemoteEdit.StartAsync(row, browser.GetAsync, _dialogs, open);
             AddEditRow(edit);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             await _dialogs.ShowMessageAsync(L.T("Could not start editing"), ErrorText.Of(ex));
+        }
+        finally
+        {
+            _opening.Remove((browser, row.Path));
         }
     }
 

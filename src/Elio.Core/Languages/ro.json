@@ -1754,5 +1754,9 @@
   "Show the password": "Arată parola",
   "Hide the password": "Ascunde parola",
   "Password (saved for this server)": "Parolă (salvată pentru acest server)",
-  "The password could not be saved, because the vault is locked.": "Parola nu a putut fi salvată, deoarece seiful este blocat."
+  "The password could not be saved, because the vault is locked.": "Parola nu a putut fi salvată, deoarece seiful este blocat.",
+  "Edit in Elio": "Editați în Elio",
+  "Open the file panel beside a new SSH terminal": "Deschideți panoul de fișiere lângă un terminal SSH nou",
+  "Double-click on a server's file": "Dublu clic pe un fișier de pe server",
+  "Open (programs and unknown files are downloaded instead)": "Deschideți (programele și fișierele necunoscute sunt în schimb descărcate)"
 }

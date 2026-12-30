@@ -1754,5 +1754,9 @@
   "Show the password": "نمایش رمز عبور",
   "Hide the password": "پنهان کردن رمز عبور",
   "Password (saved for this server)": "رمز عبور (ذخیره‌شده برای این سرور)",
-  "The password could not be saved, because the vault is locked.": "رمز عبور ذخیره نشد، چون گاوصندوق قفل است."
+  "The password could not be saved, because the vault is locked.": "رمز عبور ذخیره نشد، چون گاوصندوق قفل است.",
+  "Edit in Elio": "ویرایش در Elio",
+  "Open the file panel beside a new SSH terminal": "باز کردن بخش فایل‌ها در کنار پایانه SSH تازه",
+  "Double-click on a server's file": "دوبار کلیک روی فایل سرور",
+  "Open (programs and unknown files are downloaded instead)": "باز کردن (برنامه‌ها و فایل‌های ناشناخته به‌جای آن دانلود می‌شوند)"
 }

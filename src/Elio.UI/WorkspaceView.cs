@@ -143,6 +143,9 @@ public sealed partial class TerminalPane : ContentPane
     /// </summary>
     internal string? StartDirectory { get; set; }
 
+    /// <summary>Whether the server's files are to be opened beside this terminal once it has logged in, which happens once.</summary>
+    internal bool FilesBesideOnce { get; set; }
+
     /// <summary>The folder the shell says it is in, once it has been seen to exist on this computer.</summary>
     internal string? CurrentDirectory { get; set; }
 
@@ -1215,9 +1218,19 @@ public sealed partial class WorkspaceView : UserControl
         }
 
         TerminalPane pane = CreatePane(host, interactive: true);
+        pane.FilesBesideOnce = host.Kind == HostKind.Ssh && AppServices.Settings.OpenFilesWithTerminal && !AppServices.MobileLayout;
         AddTab(pane);
         LayoutChanged();
         return pane;
+    }
+
+    // A server's files beside a terminal that has just logged in. The keyboard stays with the terminal.
+    private void OpenFilesWith(TerminalPane pane)
+    {
+        WorkspaceTab tab = pane.Tab;
+        if (!_tabs.Contains(tab) || !tab.AllPanes.Contains(pane) || tab.AllPanes.Any(p => p is FilesPane files && files.Host.Id == pane.Host.Id)) return;
+
+        InsertBeside(tab, CreateFilesPane(pane.Host), Orientation.Horizontal, quietlyBeside: pane);
     }
 
     /// <summary>Opens several servers side by side in one new tab.</summary>
@@ -1650,9 +1663,10 @@ public sealed partial class WorkspaceView : UserControl
         return pane;
     }
 
-    private void InsertBeside(WorkspaceTab tab, ContentPane added, Orientation orientation)
+    // Beside the current pane, which the new one takes over from, unless it is to sit quietly beside one that is named.
+    private void InsertBeside(WorkspaceTab tab, ContentPane added, Orientation orientation, ContentPane? quietlyBeside = null)
     {
-        ContentPane existing = tab.Active;
+        ContentPane existing = quietlyBeside ?? tab.Active;
         added.Tab = tab;
         added.Owner = this;
         tab.Zoomed = null;
@@ -1661,7 +1675,7 @@ public sealed partial class WorkspaceView : UserControl
         ReplaceChild(tab, existing, split);
         existing.Parent = split;
         added.Parent = split;
-        tab.Active = added;
+        if (quietlyBeside is null) tab.Active = added;
         RebuildVisual(tab);
         ShareEvenly(split);
         ShowCurrent();
@@ -2432,6 +2446,11 @@ public sealed partial class WorkspaceView : UserControl
         UpdateBar(pane);
         AppServices.RaiseConnectionsChanged();
         pane.Owner.ServerSessionStarted(pane, session);
+        if (pane.FilesBesideOnce)
+        {
+            pane.FilesBesideOnce = false;
+            Dispatcher.UIThread.Post(() => pane.Owner.OpenFilesWith(pane));
+        }
 
         // These arrive on the thread output is read on. The pane may have moved to another window by then.
         session.Bell += () => Dispatcher.UIThread.Post(() => pane.Owner.OnAttention(pane, null));

@@ -1754,5 +1754,9 @@
   "Show the password": "Tampilkan kata sandi",
   "Hide the password": "Sembunyikan kata sandi",
   "Password (saved for this server)": "Kata sandi (tersimpan untuk server ini)",
-  "The password could not be saved, because the vault is locked.": "Kata sandi tidak dapat disimpan karena brankas terkunci."
+  "The password could not be saved, because the vault is locked.": "Kata sandi tidak dapat disimpan karena brankas terkunci.",
+  "Edit in Elio": "Edit di Elio",
+  "Open the file panel beside a new SSH terminal": "Buka panel file di samping terminal SSH baru",
+  "Double-click on a server's file": "Klik ganda pada file server",
+  "Open (programs and unknown files are downloaded instead)": "Buka (program dan file tak dikenal malah diunduh)"
 }

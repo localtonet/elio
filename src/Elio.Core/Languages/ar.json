@@ -1754,5 +1754,9 @@
   "Show the password": "إظهار كلمة المرور",
   "Hide the password": "إخفاء كلمة المرور",
   "Password (saved for this server)": "كلمة المرور (محفوظة لهذا الخادم)",
-  "The password could not be saved, because the vault is locked.": "تعذّر حفظ كلمة المرور لأن الخزنة مقفلة."
+  "The password could not be saved, because the vault is locked.": "تعذّر حفظ كلمة المرور لأن الخزنة مقفلة.",
+  "Edit in Elio": "تحرير في Elio",
+  "Open the file panel beside a new SSH terminal": "فتح لوحة الملفات بجانب طرفية SSH جديدة",
+  "Double-click on a server's file": "النقر المزدوج على ملف في الخادم",
+  "Open (programs and unknown files are downloaded instead)": "فتح (تُنزَّل البرامج والملفات غير المعروفة بدلاً من ذلك)"
 }

@@ -1754,5 +1754,9 @@
   "Show the password": "Onyesha nenosiri",
   "Hide the password": "Ficha nenosiri",
   "Password (saved for this server)": "Nenosiri (limehifadhiwa kwa seva hii)",
-  "The password could not be saved, because the vault is locked.": "Nenosiri halikuweza kuhifadhiwa, kwa sababu hifadhi salama imefungwa."
+  "The password could not be saved, because the vault is locked.": "Nenosiri halikuweza kuhifadhiwa, kwa sababu hifadhi salama imefungwa.",
+  "Edit in Elio": "Hariri katika Elio",
+  "Open the file panel beside a new SSH terminal": "Fungua paneli ya faili kando ya terminali mpya ya SSH",
+  "Double-click on a server's file": "Bofya mara mbili kwenye faili ya seva",
+  "Open (programs and unknown files are downloaded instead)": "Fungua (programu na faili zisizojulikana hupakuliwa badala yake)"
 }

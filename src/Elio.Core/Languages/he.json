@@ -1754,5 +1754,9 @@
   "Show the password": "הצגת הסיסמה",
   "Hide the password": "הסתרת הסיסמה",
   "Password (saved for this server)": "סיסמה (שמורה לשרת הזה)",
-  "The password could not be saved, because the vault is locked.": "לא ניתן היה לשמור את הסיסמה, כי הכספת נעולה."
+  "The password could not be saved, because the vault is locked.": "לא ניתן היה לשמור את הסיסמה, כי הכספת נעולה.",
+  "Edit in Elio": "עריכה ב-Elio",
+  "Open the file panel beside a new SSH terminal": "פתיחת לוח הקבצים לצד מסוף SSH חדש",
+  "Double-click on a server's file": "לחיצה כפולה על קובץ בשרת",
+  "Open (programs and unknown files are downloaded instead)": "פתיחה (תוכניות וקבצים לא מוכרים יורדים במקום זאת)"
 }

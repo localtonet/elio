@@ -1754,5 +1754,9 @@
   "Show the password": "Zobrazit heslo",
   "Hide the password": "Skrýt heslo",
   "Password (saved for this server)": "Heslo (uložené pro tento server)",
-  "The password could not be saved, because the vault is locked.": "Heslo se nepodařilo uložit, protože je trezor zamčený."
+  "The password could not be saved, because the vault is locked.": "Heslo se nepodařilo uložit, protože je trezor zamčený.",
+  "Edit in Elio": "Upravit v Elio",
+  "Open the file panel beside a new SSH terminal": "Otevřít panel souborů vedle nového terminálu SSH",
+  "Double-click on a server's file": "Dvojklik na soubor na serveru",
+  "Open (programs and unknown files are downloaded instead)": "Otevřít (programy a neznámé soubory se místo toho stáhnou)"
 }

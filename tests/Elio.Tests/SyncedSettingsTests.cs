@@ -47,6 +47,9 @@ public sealed class SyncedSettingsTests
         // What may run, be typed or be reached. None of these may ever follow: another device could then decide it here.
         nameof(AppSettings.Triggers),
         nameof(AppSettings.EditorCommand),
+        // What a double click hands a server's file to, and whether a login opens a second connection for its files.
+        nameof(AppSettings.FileDoubleClick),
+        nameof(AppSettings.OpenFilesWithTerminal),
         nameof(AppSettings.McpRunCommands),
         nameof(AppSettings.McpTransferFiles),
         nameof(AppSettings.AiToolsUsed),

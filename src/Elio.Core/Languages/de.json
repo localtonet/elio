@@ -1754,5 +1754,9 @@
   "Show the password": "Passwort anzeigen",
   "Hide the password": "Passwort verbergen",
   "Password (saved for this server)": "Passwort (für diesen Server gespeichert)",
-  "The password could not be saved, because the vault is locked.": "Das Passwort konnte nicht gespeichert werden, weil der Tresor gesperrt ist."
+  "The password could not be saved, because the vault is locked.": "Das Passwort konnte nicht gespeichert werden, weil der Tresor gesperrt ist.",
+  "Edit in Elio": "In Elio bearbeiten",
+  "Open the file panel beside a new SSH terminal": "Den Dateibereich neben einem neuen SSH-Terminal öffnen",
+  "Double-click on a server's file": "Doppelklick auf eine Datei des Servers",
+  "Open (programs and unknown files are downloaded instead)": "Öffnen (Programme und unbekannte Dateien werden stattdessen heruntergeladen)"
 }

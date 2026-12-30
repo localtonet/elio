@@ -1754,5 +1754,9 @@
   "Show the password": "पासवर्ड दिखाएँ",
   "Hide the password": "पासवर्ड छिपाएँ",
   "Password (saved for this server)": "पासवर्ड (इस सर्वर के लिए सहेजा गया)",
-  "The password could not be saved, because the vault is locked.": "पासवर्ड सहेजा नहीं जा सका, क्योंकि वॉल्ट लॉक है।"
+  "The password could not be saved, because the vault is locked.": "पासवर्ड सहेजा नहीं जा सका, क्योंकि वॉल्ट लॉक है।",
+  "Edit in Elio": "Elio में संपादित करें",
+  "Open the file panel beside a new SSH terminal": "नए SSH टर्मिनल के बगल में फ़ाइल पैनल खोलें",
+  "Double-click on a server's file": "सर्वर की फ़ाइल पर डबल-क्लिक",
+  "Open (programs and unknown files are downloaded instead)": "खोलें (प्रोग्राम और अज्ञात फ़ाइलें इसके बजाय डाउनलोड होती हैं)"
 }

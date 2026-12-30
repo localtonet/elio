@@ -1225,6 +1225,12 @@ public sealed partial class DialogHost : Panel
         CheckBox seedSuggestions = Check(L.T("Start suggestions from the shell's own history file"), settings.SeedSuggestionsFromShellHistory, "seed-suggestions");
         CheckBox highlightCommands = Check(L.T("Color the command while it is typed"), settings.HighlightCommands, "highlight-commands");
         CheckBox highlightUnknown = Check(L.T("Show commands that cannot be found in red (aliases and functions are not known, and show red too)"), settings.HighlightUnknownCommands, "highlight-unknown");
+        // Opening with the system's program is only offered where programs can be started.
+        List<string> fileActions = [L.T("Download"), L.T("Edit")];
+        if (!AppServices.MobileLayout && !OperatingSystem.IsBrowser()) fileActions.Add(L.T("Open (programs and unknown files are downloaded instead)"));
+        var doubleClick = new ComboBox { ItemsSource = fileActions, SelectedIndex = Math.Min((int)settings.FileDoubleClick, fileActions.Count - 1), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "file-double-click" };
+        CheckBox filesBeside = Check(L.T("Open the file panel beside a new SSH terminal"), settings.OpenFilesWithTerminal, "files-beside");
+        filesBeside.IsVisible = !AppServices.MobileLayout;
         TextBox editor = Input(settings.EditorCommand, tag: "editor");
         editor.PlaceholderText = L.T("A program's path or name, such as {0} or {1}", "code", @"C:\Program Files\Notepad++\notepad++.exe");
 
@@ -1324,6 +1330,8 @@ public sealed partial class DialogHost : Panel
             settings.HighlightCommands = highlightCommands.IsChecked == true;
             settings.HighlightUnknownCommands = highlightUnknown.IsChecked == true;
             settings.EditorCommand = (editor.Text ?? string.Empty).Trim();
+            settings.FileDoubleClick = (FileDoubleClickAction)Math.Max(0, doubleClick.SelectedIndex);
+            settings.OpenFilesWithTerminal = filesBeside.IsChecked == true;
             settings.CheckForUpdates = updates.IsChecked == true;
             if (helloOffered && (hello.IsChecked == true) != vault.HelloEnabled) _ = ChangeHelloAsync(vault, hello.IsChecked == true);
             if (lockApp.IsVisible && (lockApp.IsChecked == true) != settings.LockApp) _ = ChangeLockAsync(lockApp.IsChecked == true);
@@ -1347,7 +1355,7 @@ public sealed partial class DialogHost : Panel
         StackPanel data = DataFolder(vault, () => Submit(vaultPassword));
         data.IsVisible = !AppServices.MobileLayout;
 
-        var rows = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, Field(L.T("Right click"), rightClick), programsCopy, groupTabs, showLocaltonet, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, copyWithF5, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, web, webDetails, output.View, Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } };
+        var rows = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, Field(L.T("Right click"), rightClick), programsCopy, groupTabs, showLocaltonet, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, filesBeside, copyWithF5, Field(L.T("Double-click on a server's file"), doubleClick), Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, web, webDetails, output.View, Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } };
 
         // In a browser these are the serving program's to set, or are about a device and its system.
         if (OperatingSystem.IsBrowser())

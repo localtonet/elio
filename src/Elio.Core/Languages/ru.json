@@ -1754,5 +1754,9 @@
   "Show the password": "Показать пароль",
   "Hide the password": "Скрыть пароль",
   "Password (saved for this server)": "Пароль (сохранённый для этого сервера)",
-  "The password could not be saved, because the vault is locked.": "Не удалось сохранить пароль, потому что хранилище заблокировано."
+  "The password could not be saved, because the vault is locked.": "Не удалось сохранить пароль, потому что хранилище заблокировано.",
+  "Edit in Elio": "Изменить в Elio",
+  "Open the file panel beside a new SSH terminal": "Открывать панель файлов рядом с новым SSH-терминалом",
+  "Double-click on a server's file": "Двойной щелчок по файлу на сервере",
+  "Open (programs and unknown files are downloaded instead)": "Открыть (программы и неизвестные файлы вместо этого скачиваются)"
 }

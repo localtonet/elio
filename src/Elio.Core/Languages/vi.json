@@ -1754,5 +1754,9 @@
   "Show the password": "Hiện mật khẩu",
   "Hide the password": "Ẩn mật khẩu",
   "Password (saved for this server)": "Mật khẩu (đã lưu cho máy chủ này)",
-  "The password could not be saved, because the vault is locked.": "Không thể lưu mật khẩu vì kho đang bị khóa."
+  "The password could not be saved, because the vault is locked.": "Không thể lưu mật khẩu vì kho đang bị khóa.",
+  "Edit in Elio": "Chỉnh sửa trong Elio",
+  "Open the file panel beside a new SSH terminal": "Mở bảng tệp bên cạnh cửa sổ dòng lệnh SSH mới",
+  "Double-click on a server's file": "Nhấp đúp vào tệp trên máy chủ",
+  "Open (programs and unknown files are downloaded instead)": "Mở (chương trình và tệp không rõ loại sẽ được tải xuống)"
 }

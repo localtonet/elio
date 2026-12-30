@@ -1754,5 +1754,9 @@
   "Show the password": "پاس ورڈ دکھائیں",
   "Hide the password": "پاس ورڈ چھپائیں",
   "Password (saved for this server)": "پاس ورڈ (اس سرور کے لیے محفوظ)",
-  "The password could not be saved, because the vault is locked.": "پاس ورڈ محفوظ نہیں ہو سکا، کیونکہ والٹ لاک ہے۔"
+  "The password could not be saved, because the vault is locked.": "پاس ورڈ محفوظ نہیں ہو سکا، کیونکہ والٹ لاک ہے۔",
+  "Edit in Elio": "Elio میں ترمیم کریں",
+  "Open the file panel beside a new SSH terminal": "نئے SSH ٹرمینل کے برابر میں فائل پینل کھولیں",
+  "Double-click on a server's file": "سرور کی فائل پر ڈبل کلک",
+  "Open (programs and unknown files are downloaded instead)": "کھولیں (پروگرام اور نامعلوم فائلیں اس کے بجائے ڈاؤن لوڈ ہوتی ہیں)"
 }

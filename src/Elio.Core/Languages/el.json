@@ -1754,5 +1754,9 @@
   "Show the password": "Εμφάνιση κωδικού πρόσβασης",
   "Hide the password": "Απόκρυψη κωδικού πρόσβασης",
   "Password (saved for this server)": "Κωδικός πρόσβασης (αποθηκευμένος για αυτόν τον διακομιστή)",
-  "The password could not be saved, because the vault is locked.": "Δεν ήταν δυνατή η αποθήκευση του κωδικού πρόσβασης, επειδή το χρηματοκιβώτιο είναι κλειδωμένο."
+  "The password could not be saved, because the vault is locked.": "Δεν ήταν δυνατή η αποθήκευση του κωδικού πρόσβασης, επειδή το χρηματοκιβώτιο είναι κλειδωμένο.",
+  "Edit in Elio": "Επεξεργασία στο Elio",
+  "Open the file panel beside a new SSH terminal": "Άνοιγμα του πίνακα αρχείων δίπλα σε νέο τερματικό SSH",
+  "Double-click on a server's file": "Διπλό κλικ σε αρχείο διακομιστή",
+  "Open (programs and unknown files are downloaded instead)": "Άνοιγμα (τα προγράμματα και τα άγνωστα αρχεία κατεβαίνουν αντί να ανοίξουν)"
 }

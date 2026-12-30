@@ -1754,5 +1754,9 @@
   "Show the password": "显示密码",
   "Hide the password": "隐藏密码",
   "Password (saved for this server)": "密码（为此服务器保存）",
-  "The password could not be saved, because the vault is locked.": "保管库已锁定，因此无法保存密码。"
+  "The password could not be saved, because the vault is locked.": "保管库已锁定，因此无法保存密码。",
+  "Edit in Elio": "在 Elio 中编辑",
+  "Open the file panel beside a new SSH terminal": "在新的 SSH 终端旁打开文件面板",
+  "Double-click on a server's file": "双击服务器上的文件",
+  "Open (programs and unknown files are downloaded instead)": "打开（程序和未知类型的文件改为下载）"
 }

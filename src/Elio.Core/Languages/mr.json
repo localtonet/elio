@@ -1754,5 +1754,9 @@
   "Show the password": "पासवर्ड दाखवा",
   "Hide the password": "पासवर्ड लपवा",
   "Password (saved for this server)": "पासवर्ड (या सर्व्हरसाठी जतन केलेला)",
-  "The password could not be saved, because the vault is locked.": "पासवर्ड जतन करता आला नाही, कारण व्हॉल्ट लॉक आहे."
+  "The password could not be saved, because the vault is locked.": "पासवर्ड जतन करता आला नाही, कारण व्हॉल्ट लॉक आहे.",
+  "Edit in Elio": "Elio मध्ये संपादित करा",
+  "Open the file panel beside a new SSH terminal": "नवीन SSH टर्मिनलच्या शेजारी फाइल पॅनेल उघडा",
+  "Double-click on a server's file": "सर्व्हरवरील फाइलवर डबल-क्लिक",
+  "Open (programs and unknown files are downloaded instead)": "उघडा (प्रोग्राम आणि अनोळखी फाइल्स त्याऐवजी डाउनलोड होतात)"
 }

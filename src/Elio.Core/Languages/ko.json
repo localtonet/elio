@@ -1754,5 +1754,9 @@
   "Show the password": "비밀번호 표시",
   "Hide the password": "비밀번호 숨기기",
   "Password (saved for this server)": "비밀번호 (이 서버용으로 저장)",
-  "The password could not be saved, because the vault is locked.": "보관함이 잠겨 있어 비밀번호를 저장할 수 없습니다."
+  "The password could not be saved, because the vault is locked.": "보관함이 잠겨 있어 비밀번호를 저장할 수 없습니다.",
+  "Edit in Elio": "Elio에서 편집",
+  "Open the file panel beside a new SSH terminal": "새 SSH 터미널 옆에 파일 패널 열기",
+  "Double-click on a server's file": "서버의 파일을 두 번 클릭",
+  "Open (programs and unknown files are downloaded instead)": "열기(프로그램과 알 수 없는 파일은 대신 다운로드)"
 }

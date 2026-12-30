@@ -598,6 +598,9 @@ public sealed class KnownHostsFile : IVersionedFile
     public Dictionary<string, KnownHostKey> Hosts { get; set; } = [];
 }
 
+/// <summary>What opening a server's file in a list of files does: copy it to the other side, edit it, or show it.</summary>
+public enum FileDoubleClickAction { Transfer, Edit, Open }
+
 public sealed class AppSettings : IVersionedFile
 {
     public const int CurrentVersion = 1;
@@ -728,6 +731,12 @@ public sealed class AppSettings : IVersionedFile
 
     /// <summary>F5 copies what is chosen in a list of files to the other side, as in Norton Commander, and does not refresh the list.</summary>
     public bool CopyFilesWithF5 { get; set; }
+
+    /// <summary>What a double click, or Enter, does with a server's file in a list of files.</summary>
+    public FileDoubleClickAction FileDoubleClick { get; set; }
+
+    /// <summary>Whether a server's files are opened beside a terminal that is opened to it over SSH.</summary>
+    public bool OpenFilesWithTerminal { get; set; }
 
     /// <summary>
     /// Whether the list of a server's files goes where the terminal beside it goes. Off unless turned on, because a

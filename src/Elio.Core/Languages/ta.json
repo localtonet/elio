@@ -1754,5 +1754,9 @@
   "Show the password": "கடவுச்சொல்லைக் காட்டு",
   "Hide the password": "கடவுச்சொல்லை மறை",
   "Password (saved for this server)": "கடவுச்சொல் (இந்தச் சேவையகத்திற்காகச் சேமிக்கப்பட்டது)",
-  "The password could not be saved, because the vault is locked.": "பெட்டகம் பூட்டப்பட்டுள்ளதால், கடவுச்சொல்லைச் சேமிக்க முடியவில்லை."
+  "The password could not be saved, because the vault is locked.": "பெட்டகம் பூட்டப்பட்டுள்ளதால், கடவுச்சொல்லைச் சேமிக்க முடியவில்லை.",
+  "Edit in Elio": "Elio-இல் திருத்து",
+  "Open the file panel beside a new SSH terminal": "புதிய SSH முனையத்தின் அருகில் கோப்புப் பலகத்தைத் திற",
+  "Double-click on a server's file": "சேவையகக் கோப்பை இருமுறை சொடுக்கும்போது",
+  "Open (programs and unknown files are downloaded instead)": "திற (நிரல்களும் அறியாத கோப்புகளும் அதற்குப் பதிலாகப் பதிவிறங்கும்)"
 }

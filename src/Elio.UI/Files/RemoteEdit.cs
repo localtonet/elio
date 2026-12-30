@@ -19,10 +19,39 @@ public static class FileEditors
         ".properties", ".gradle", ".tf", ".dockerfile", ".gitignore",
     };
 
+    // Kinds that a system only shows: nothing in them is run when they are opened. Vector pictures and pages are not
+    // among them, since a browser runs what is in those, and neither are documents that can carry macros.
+    private static readonly HashSet<string> ShownKinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ico",
+        ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
+        ".mp3", ".wav", ".flac", ".ogg", ".m4a", ".mp4", ".mkv", ".mov", ".avi", ".webm",
+    };
+
+    /// <summary>The largest file that is brought over only to be shown. A larger one is downloaded, where it can be watched.</summary>
+    internal const long MostToShow = 100 * 1024 * 1024;
+
+    /// <summary>Whether a file of this name is one to hand to the program the system has for it.</summary>
+    internal static bool CanShow(string name) => Path.GetExtension(name) is var kind && (PlainKinds.Contains(kind) || ShownKinds.Contains(kind));
+
     private static readonly TimeSpan HandlerLookupLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>Opens a file for editing. Returns false if it was refused. Replaced in tests.</summary>
     public static Func<string, bool> Open { get; set; } = OpenWithSystem;
+
+    /// <summary>Hands a file to the program the system has for it. Returns false for a kind that is not handed over. Replaced in tests.</summary>
+    public static Func<string, bool> Show { get; set; } = ShowWithSystem;
+
+    // By the name of the copy, which is what the system goes by: it can differ from the server's.
+    private static bool ShowWithSystem(string path)
+    {
+        if (!CanShow(path)) return false;
+
+        ProcessStartInfo start = OperatingSystem.IsWindows() ? new ProcessStartInfo(path) { UseShellExecute = true }
+            : new ProcessStartInfo(OperatingSystem.IsMacOS() ? "/usr/bin/open" : "xdg-open") { ArgumentList = { path }, UseShellExecute = false };
+        Process.Start(start)?.Dispose();
+        return true;
+    }
 
     private static bool OpenWithSystem(string path)
     {
@@ -237,7 +266,8 @@ public sealed class RemoteEdit : IDisposable
     public event Action? Changed;
 
     /// <summary>Downloads a copy and opens it.</summary>
-    public static async Task<RemoteEdit> StartAsync(FileRow row, Func<CancellationToken, Task<FileConnection>> connection, DialogHost dialogs)
+    /// <param name="open">What opens the copy: an editor when nothing else is said.</param>
+    public static async Task<RemoteEdit> StartAsync(FileRow row, Func<CancellationToken, Task<FileConnection>> connection, DialogHost dialogs, Func<string, bool>? open = null)
     {
         string folder = CreateFolder();
 
@@ -254,7 +284,7 @@ public sealed class RemoteEdit : IDisposable
         edit._serverStamp = stamp is { } s ? (s.Size, s.ModifiedUtc) : (0, DateTime.MinValue);
         edit._watcher.EnableRaisingEvents = true;
 
-        if (!FileEditors.Open(local))
+        if (!(open ?? FileEditors.Open)(local))
         {
             edit.Dispose();
             throw new InvalidOperationException(L.T("This file type was not opened for security reasons. Download it and inspect it yourself."));

@@ -1754,5 +1754,9 @@
   "Show the password": "パスワードを表示",
   "Hide the password": "パスワードを隠す",
   "Password (saved for this server)": "パスワード (このサーバー用に保存)",
-  "The password could not be saved, because the vault is locked.": "保管庫がロックされているため、パスワードを保存できませんでした。"
+  "The password could not be saved, because the vault is locked.": "保管庫がロックされているため、パスワードを保存できませんでした。",
+  "Edit in Elio": "Elio で編集",
+  "Open the file panel beside a new SSH terminal": "新しい SSH ターミナルの横にファイルパネルを開く",
+  "Double-click on a server's file": "サーバーのファイルをダブルクリック",
+  "Open (programs and unknown files are downloaded instead)": "開く（プログラムと不明なファイルは代わりにダウンロードします）"
 }

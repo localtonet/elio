@@ -1754,5 +1754,9 @@
   "Show the password": "Parolayı göster",
   "Hide the password": "Parolayı gizle",
   "Password (saved for this server)": "Parola (bu sunucu için kayıtlı)",
-  "The password could not be saved, because the vault is locked.": "Kasa kilitli olduğundan parola kaydedilemedi."
+  "The password could not be saved, because the vault is locked.": "Kasa kilitli olduğundan parola kaydedilemedi.",
+  "Edit in Elio": "Elio'da düzenle",
+  "Open the file panel beside a new SSH terminal": "Yeni SSH terminalinin yanında dosya panelini aç",
+  "Double-click on a server's file": "Sunucudaki dosyaya çift tıklama",
+  "Open (programs and unknown files are downloaded instead)": "Aç (programlar ve bilinmeyen dosyalar bunun yerine indirilir)"
 }
