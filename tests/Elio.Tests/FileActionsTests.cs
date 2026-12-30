@@ -155,6 +155,28 @@ public sealed class FileActionsTests(WindowFixture app) : IDisposable
         Assert.False(InElio(view));
     });
 
+    // On Linux and macOS the copy goes into folders that have to be closed to others. Versions before 0.6.0 made the one
+    // on the way to it open, and then refused it.
+    [Fact]
+    public void ACopyForAnotherProgram_IsMadeAlsoWhereAnEarlierVersionLeftItsFolderOpen() => OnAServer(["notes.txt"], (window, view, handed) =>
+    {
+        string? edits = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            string app = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtime && Directory.Exists(runtime)
+                ? Path.Combine(runtime, "elio")
+                : ElioPaths.DataDirectory;
+            edits = Directory.CreateDirectory(Path.Combine(app, "edit")).FullName;
+            File.SetUnixFileMode(edits, (UnixFileMode)0b111_101_101);
+        }
+
+        AppServices.Settings.EditorCommand = "my-editor";
+        FromMenu(window, view.Remote, "notes.txt", L.T("Edit"));
+
+        window.Until(() => handed.ToEditor.Count == 1, "the program");
+        if (!OperatingSystem.IsWindows()) Assert.Equal((UnixFileMode)0b111_000_000, File.GetUnixFileMode(edits!));
+    });
+
     [Fact]
     public void SetToOpen_APictureGoesToTheSystem_AndAScriptIsDownloaded() => OnAServer(["photo.png", "run.sh"], (window, view, handed) =>
     {

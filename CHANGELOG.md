@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Edit** and `F4` in the file panel now open a server's file in the program named under **Editor for remote files**. They opened the built-in editor, which is now **Edit in Elio** in the right-click menu while a program is named.
 - A finger works in programs that take the whole screen or the mouse, such as Claude Code, Codex, vim or less: a swipe scrolls them and a tap clicks where they ask for the mouse.
 - Scrolling through the history did nothing on 32 bit Android phones.
+- On Linux and macOS a server's file could not be opened in another program: Elio answered that its folder “can be opened by other users of this computer”.
 
 ## [0.5.5] - 2026-12-29
 

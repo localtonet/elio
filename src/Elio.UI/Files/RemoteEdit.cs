@@ -313,12 +313,18 @@ public sealed class RemoteEdit : IDisposable
         string app = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } runtime && Directory.Exists(runtime)
             ? Path.Combine(runtime, "elio")
             : ElioPaths.DataDirectory;
-        string folder = Path.Combine(app, "edit", name);
+        string edits = Path.Combine(app, "edit");
+
+        // One level after another: a mode given to CreateDirectory goes to the last folder alone, and those made on the
+        // way to it are left open to whoever the system lets in. Versions before 0.6.0 left them so, which closes them too.
+        PrivateFiles.CreateDirectory(app);
+        PrivateFiles.CreateDirectory(edits);
+        string folder = Path.Combine(edits, name);
         Directory.CreateDirectory(folder, OwnerOnly);
 
-        // A folder that was already there keeps the permissions it had. One that nobody but its owner can enter, and
-        // that a folder was just made inside of, can only be this user's own, so that is what each level has to be.
-        foreach (string level in new[] { app, Path.Combine(app, "edit"), folder })
+        // Closing a folder of someone else's does nothing. One that nobody but its owner can enter, and that a folder
+        // was just made inside of, can only be this user's own, so that is what each level has to be.
+        foreach (string level in new[] { app, edits, folder })
         {
             if ((File.GetUnixFileMode(level) & ~OwnerOnly) == 0) continue;
 
