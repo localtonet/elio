@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 
 - **Elio in a web browser.** **Use Elio in a web browser** in Settings, or `elio --web` on a server, serves the same window to a browser behind a password. The connections, keys and saved passwords stay with the Elio that serves it. The web version is downloaded the first time it is turned on. [How to set it up](docs/web.md).
@@ -490,7 +492,8 @@ The first release: a terminal and SSH client for Windows, macOS, Linux, iOS and 
 - Localtonet devices in the sidebar, reached without opening a port.
 - An MCP server (`elio --mcp`) for AI tools, plugins, 20 languages, keyboard shortcuts that can be changed, and a layout for phones with an app lock.
 
-[Unreleased]: https://github.com/localtonet/elio/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/localtonet/elio/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/localtonet/elio/compare/v0.5.5...v0.6.0
 [0.5.5]: https://github.com/localtonet/elio/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/localtonet/elio/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/localtonet/elio/compare/v0.5.2...v0.5.3
