@@ -193,4 +193,6 @@ dotnet workload install wasm-tools
 dotnet publish src/Elio.Browser -c Release -o publish
 ```
 
+With a newer SDK installed too, `dotnet` takes that one, and it calls the workload `wasm-tools-net10`.
+
 To serve a build of your own, set `ELIO_WEB_DIR` to its `wwwroot` folder.

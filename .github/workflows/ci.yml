@@ -81,6 +81,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Runners come with newer SDKs too, and the newest one is taken unless told otherwise: with it the workload has
+      # another name, and the web version is built and tried with .NET 10.
+      - name: Keep to the .NET 10 SDK
+        run: dotnet new globaljson --sdk-version 10.0.100 --roll-forward latestFeature
+
       - name: Build the terminal engine for a browser
         run: sh build/native.sh browser-wasm
 
