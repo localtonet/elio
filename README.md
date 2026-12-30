@@ -137,7 +137,7 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 
 - Programs that speak the Kitty graphics protocol can show images, plots, thumbnails and animations right in the output.
 - **Sixel** pictures, which many older and simpler tools write (`img2sixel`, `gnuplot`, `chafa -f sixel`), are shown too: Elio turns each one into the same kind of picture as it arrives. It says so in its answer to a program that asks what the terminal can do, and answers when a program asks for the window's size in pixels. A picture is at most 4096 pixels on a side and about 10 MB once decoded; a larger one is left out.
-- The **Kitty keyboard protocol**: programs that ask for it (recent versions of Neovim, Helix, fish and others) are told about key releases and repeats, and can tell Ctrl+I from Tab and Escape from Alt combinations.
+- The **Kitty keyboard protocol**: programs that ask for it (recent versions of Neovim, Helix, fish and others) are told about key releases and repeats, and can tell Ctrl+I from Tab and Escape from Alt combinations. Not in a Windows console, local or over OpenSSH for Windows, which drops such keys: there they are sent as usual.
 - **Take a picture of this terminal** (`Ctrl+Shift+S`, or the pane's right-click menu) saves a sharp PNG of the pane to `Pictures\Elio`, puts it on the clipboard and shows a preview with buttons to copy it again or open its folder.
 
 **Tabs that keep you informed**

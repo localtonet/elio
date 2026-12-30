@@ -186,7 +186,7 @@ public sealed class KittyKeyboardTests : IAsyncLifetime
         Assert.Equal("\u001b[?62;4;22c", Encoding.UTF8.GetString(await transport.HeardAsync()));
     }
 
-    [Fact]
+    [EngineFact]
     public async Task PlainKeyboard_IsForwardedByWrappers()
     {
         foreach (bool plain in new[] { true, false })

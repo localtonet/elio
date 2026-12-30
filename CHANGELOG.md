@@ -6,11 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed
-
-- On Windows, `Escape` and other keys now reach terminal programs that turn on the Kitty keyboard protocol, such as AI coding tools and editors. Windows ConPTY drops those escape codes on input, so Elio keeps sending keys in the usual encoding over Windows consoles and OpenSSH for Windows.
-
-## [0.6.0] - 2026-12-30
+## [0.6.0] - 2026-12-31
 
 ### Added
 
@@ -24,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- On Windows, `Escape` and other keys now reach terminal programs that turn on the Kitty keyboard protocol, such as AI coding tools and editors, also over OpenSSH for Windows and in a shared terminal. Windows drops the codes of that protocol, so keys are sent there as they always were.
 - **Edit** and `F4` in the file panel now open a server's file in the program named under **Editor for remote files**. They opened the built-in editor, which is now **Edit in Elio** in the right-click menu while a program is named.
 - A finger works in programs that take the whole screen or the mouse, such as Claude Code, Codex, vim or less: a swipe scrolls them and a tap clicks where they ask for the mouse.
 - Scrolling through the history did nothing on 32 bit Android phones.

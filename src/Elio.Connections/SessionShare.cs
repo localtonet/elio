@@ -16,7 +16,7 @@ internal enum ShareFrame : byte
     /// <summary>Viewer to host, first: being able to seal it proves the viewer has the password.</summary>
     Hello = 1,
 
-    /// <summary>Host to viewer, first: whether typing is allowed, and the host's size.</summary>
+    /// <summary>Host to viewer, first: whether typing is allowed, how the host's keys are sent, and its size.</summary>
     Welcome = 2,
 
     /// <summary>Host to viewer: what the terminal printed.</summary>
@@ -268,11 +268,15 @@ public sealed class SessionShare
     private int _columns;
     private int _rows;
 
+    // What the terminal's connection says of its keys, which a viewer's are to be sent like: theirs go down it too.
+    private readonly bool _plainKeyboard;
+
     /// <param name="charset">What the terminal's server speaks when that is not UTF-8, for what viewers type.</param>
-    internal SessionShare(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> input, int columns, int rows, ServerCharset? charset)
+    internal SessionShare(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> input, int columns, int rows, ServerCharset? charset, bool plainKeyboard)
     {
         _input = input;
         _charset = charset;
+        _plainKeyboard = plainKeyboard;
         _columns = columns;
         _rows = rows;
     }
@@ -586,7 +590,8 @@ public sealed class SessionShare
                     int columns, rows;
                     lock (_gate) (columns, rows) = (_columns, _rows);
 
-                    byte[] welcome = [allowInput ? (byte)1 : (byte)0, .. ShareChannel.Size(columns, rows)];
+                    // A viewer from before 0.6.0 reads the first of these bits alone.
+                    byte[] welcome = [(byte)((allowInput ? 1 : 0) | (_plainKeyboard ? 2 : 0)), .. ShareChannel.Size(columns, rows)];
                     await channel.SendAsync(ShareFrame.Welcome, welcome, limit.Token).ConfigureAwait(false);
 
                     // A viewer may sit silent for hours, so without this one that vanished would be kept forever.
@@ -861,7 +866,7 @@ public sealed class SharedTransport : ITerminalTransport
         _inner = inner;
         _snapshot = snapshot;
         _charset = ServerCharset.For(charset);
-        Share = new SessionShare(WriteFromViewerAsync, columns, rows, _charset);
+        Share = new SessionShare(WriteFromViewerAsync, columns, rows, _charset, inner.PlainKeyboard);
     }
 
     /// <summary>Starts and stops the sharing, and says who is watching.</summary>
@@ -1082,16 +1087,20 @@ public sealed class SharedSessionTransport : ITerminalTransport
     private volatile bool _ended;
     private volatile bool _disposed;
 
-    private SharedSessionTransport(TcpClient client, ShareChannel channel, bool canType, int columns, int rows)
+    private SharedSessionTransport(TcpClient client, ShareChannel channel, bool canType, bool plainKeyboard, int columns, int rows)
     {
         _client = client;
         _channel = channel;
         CanType = canType;
+        PlainKeyboard = plainKeyboard;
         (HostColumns, HostRows) = (columns, rows);
     }
 
     /// <summary>Whether the host lets viewers type. When it does not, typing is dropped here and there.</summary>
     public bool CanType { get; }
+
+    /// <summary>As the host's connection has it, which is where what is typed here ends up.</summary>
+    public bool PlainKeyboard { get; }
 
     /// <summary>The size of the terminal being watched. A viewer shows that size; it cannot change it.</summary>
     public int HostColumns { get; private set; }
@@ -1162,7 +1171,7 @@ public sealed class SharedSessionTransport : ITerminalTransport
 
                 var (columns, rows) = ShareChannel.ReadSize(payload.Span[1..]);
                 client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-                return new SharedSessionTransport(client, channel, (payload.Span[0] & 1) != 0, columns, rows);
+                return new SharedSessionTransport(client, channel, (payload.Span[0] & 1) != 0, (payload.Span[0] & 2) != 0, columns, rows);
             }
             catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
             {

@@ -339,6 +339,22 @@ public sealed class SessionShareTests : IAsyncLifetime
         Assert.Equal(1, _shared.Share.ViewerCount);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Viewer_IsToldHowTheHostsKeysAreSent(bool plain, bool allowInput)
+    {
+        await using var shared = new SharedTransport(new ScriptedTransport { PlainKeyboard = plain }, 80, 24);
+        shared.Share.Start(IPAddress.Loopback, 0, allowInput, Password);
+
+        await using SharedSessionTransport viewer = await SharedSessionTransport
+            .ConnectAsync("127.0.0.1", shared.Share.Port, Password, CancellationToken.None).WaitAsync(Patience);
+
+        Assert.Equal((plain, allowInput), (viewer.PlainKeyboard, viewer.CanType));
+    }
+
     [Fact]
     public async Task Viewer_DuringAFileTransfer_GetsNoneOfTheFileAndCannotTypeIntoIt()
     {
