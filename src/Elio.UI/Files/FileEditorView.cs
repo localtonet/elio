@@ -211,9 +211,9 @@ public sealed class FileEditorView : UserControl
     /// <summary>Gives the keyboard to the text.</summary>
     public void FocusEditor() => Dispatcher.UIThread.Post(() => _box.Focus(), DispatcherPriority.Loaded);
 
-    private static string PrimaryName => OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+    private static string PrimaryName => DeviceKeyboard.Mac ? "Cmd" : "Ctrl";
 
-    private static KeyModifiers Primary => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    private static KeyModifiers Primary => DeviceKeyboard.Mac ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private static double ClampSize(double size) =>
         double.IsNaN(size) || size <= 0 ? DefaultFontSize : Math.Clamp(size, MinFontSize, MaxFontSize);
@@ -927,8 +927,8 @@ public sealed class FileEditorView : UserControl
         bool primary = e.KeyModifiers == Primary;
         if (primary && e.Key == Key.S) _ = SaveAsync();
         else if (primary && e.Key == Key.F) ShowFind(replace: false);
-        else if (primary && e.Key == Key.H && !OperatingSystem.IsMacOS()) ShowFind(replace: true);
-        else if (OperatingSystem.IsMacOS() && e.KeyModifiers == (Primary | KeyModifiers.Alt) && e.Key == Key.F) ShowFind(replace: true);
+        else if (primary && e.Key == Key.H && !DeviceKeyboard.Mac) ShowFind(replace: true);
+        else if (DeviceKeyboard.Mac && e.KeyModifiers == (Primary | KeyModifiers.Alt) && e.Key == Key.F) ShowFind(replace: true);
         else if (primary && e.Key == Key.G) _ = GoToLineAsync();
         else if (e.Key == Key.F3 && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift) && _findBar.IsVisible) Step(forward: e.KeyModifiers == KeyModifiers.None);
         else if (e.Key == Key.Escape && _findBar.IsVisible) HideFind();

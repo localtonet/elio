@@ -42,6 +42,8 @@ public static class McpHttpHost
     /// <summary>Starts, stops or moves the server to match Settings. Does nothing when it already matches.</summary>
     public static void Apply()
     {
+        if (OperatingSystem.IsBrowser()) return;
+
         AppSettings settings = AppServices.Settings;
         (int, bool, string)? wanted = settings.McpHttpEnabled && Secret(create: true) is string secret
             ? (settings.McpHttpPort, settings.McpHttpAllInterfaces, secret)

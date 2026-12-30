@@ -817,6 +817,17 @@ public sealed class AppSettings : IVersionedFile
     /// <summary>The port the HTTP MCP server listens on.</summary>
     public int McpHttpPort { get; set; } = 47900;
 
+    /// <summary>Whether the web version is served while Elio is open.</summary>
+    public bool WebEnabled { get; set; }
+
+    public int WebPort { get; set; } = 47910;
+
+    /// <summary>Names a tunnel or proxy reaches the web version by, separated by commas.</summary>
+    public string? WebPublicHosts { get; set; }
+
+    /// <summary>Whether a browser may have this computer run programs: a connection's proxy command.</summary>
+    public bool WebRunsPrograms { get; set; }
+
     /// <summary>
     /// Whether the HTTP MCP server takes connections from other devices on the network too. Off, it listens only on
     /// this device's loopback address, which is all a tunnel running on the same device needs.

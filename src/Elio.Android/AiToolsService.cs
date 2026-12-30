@@ -10,18 +10,18 @@ using Elio.UI;
 namespace Elio.Android;
 
 /// <summary>
-/// Keeps Elio running while AI tools may reach it from elsewhere, also when another app is in front or the screen is off.
+/// Keeps Elio running while AI tools or web browsers may reach it from elsewhere, also when another app is in front or the screen is off.
 /// Android would otherwise stop it soon after it goes out of sight. In return it shows a notification for as long as this
 /// lasts, which is fair: the user sees that the phone can be reached, and can turn it off right there.
 /// </summary>
 /// <remarks>
-/// It does nothing itself. The connection belongs to the app (<see cref="McpRelayHost"/> and <see cref="McpHttpHost"/>),
+/// It does nothing itself. The connection belongs to the app (<see cref="McpRelayHost"/>, <see cref="McpHttpHost"/> and <c>WebHosting</c>),
 /// which starts it whenever the app's process starts, with or without a window.
 /// </remarks>
 [Service(Exported = false, ForegroundServiceType = ForegroundService.TypeSpecialUse)]
 [Property(
     "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE",
-    Value = "Keeps the connection open over which an AI tool the user has chosen reaches the servers the user has allowed. Runs only after the user turns this on in Settings, and ends when it is turned off there or in the notification.")]
+    Value = "Keeps the connection open over which an AI tool the user has chosen reaches the servers the user has allowed, or over which the user's own web browser uses the app. Runs only after the user turns this on in Settings, and ends when it is turned off there or in the notification.")]
 public sealed class AiToolsService : Service
 {
     private const string LogTag = "Elio";
@@ -32,7 +32,10 @@ public sealed class AiToolsService : Service
     // Longer than any one call may take, so that a call that goes wrong cannot keep the phone awake for good.
     private const long LongestCallMs = 12 * 60 * 1000;
 
-    private static bool Wanted => AppServices.Settings.McpRelayEnabled || AppServices.Settings.McpHttpEnabled;
+    private static bool ForAiTools => AppServices.Settings.McpRelayEnabled || AppServices.Settings.McpHttpEnabled;
+
+    /// <summary>Whether it should run, which is when something outside may reach Elio.</summary>
+    public static bool Wanted => ForAiTools || AppServices.Settings.WebEnabled;
 
     /// <summary>
     /// Starts or stops it to match Settings. Android lets an app start it only while the app is in front, so this is
@@ -90,6 +93,7 @@ public sealed class AiToolsService : Service
         {
             AppServices.Settings.McpRelayEnabled = false;
             AppServices.Settings.McpHttpEnabled = false;
+            AppServices.Settings.WebEnabled = false;
             AppServices.SaveSettings();
         }
 
@@ -104,7 +108,7 @@ public sealed class AiToolsService : Service
         if (OperatingSystem.IsAndroidVersionAtLeast(26) && GetSystemService(NotificationService) is NotificationManager manager)
         {
             // Low: it is there to be seen, not to make a sound.
-            manager.CreateNotificationChannel(new NotificationChannel(Channel, L.T("AI tools"), NotificationImportance.Low));
+            manager.CreateNotificationChannel(new NotificationChannel(Channel, ForAiTools ? L.T("AI tools") : "Elio", NotificationImportance.Low));
         }
 
         var open = new Intent(this, typeof(MainActivity));
@@ -116,8 +120,8 @@ public sealed class AiToolsService : Service
         Notification.Builder builder = OperatingSystem.IsAndroidVersionAtLeast(26) ? new Notification.Builder(this, Channel) : new Notification.Builder(this);
 #pragma warning restore CA1422
         builder.SetSmallIcon(Resource.Drawable.ic_notification);
-        builder.SetContentTitle(L.T("AI tools can reach Elio"));
-        builder.SetContentText(L.T("Elio keeps running for them. Tap to open it."));
+        builder.SetContentTitle(ForAiTools ? L.T("AI tools can reach Elio") : "Elio");
+        builder.SetContentText(ForAiTools ? L.T("Elio keeps running for them. Tap to open it.") : L.T("Web browsers can use Elio. Tap to open it."));
         builder.SetContentIntent(opened);
         builder.SetOngoing(true);
         builder.AddAction(new Notification.Action.Builder(null, L.T("Turn off"), off).Build());

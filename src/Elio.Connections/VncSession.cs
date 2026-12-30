@@ -28,7 +28,7 @@ public enum VncPasteKey
 /// at a time. The server sends a picture only when asked, and is asked only while the view takes them, so a fast server
 /// never gets ahead of a slow screen.
 /// </remarks>
-public sealed class VncSession : IRdpSession
+public sealed class VncSession : IVncSession
 {
     private const int NewSize = -223, PointerShape = -239, KeysByPlace = -258, NewScreens = -308;
 

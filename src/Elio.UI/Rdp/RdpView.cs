@@ -632,8 +632,17 @@ public sealed class RdpView : Control
 
         if (Code(e) is not { } code) return;
 
+        // In a browser the two clipboards are not shared, so this types what is on this device's one.
+        if (OperatingSystem.IsBrowser() && e.PhysicalKey == PhysicalKey.V && e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            _session.ReleaseAll();
+            _ = PasteAsync();
+            e.Handled = true;
+            return;
+        }
+
         // Ctrl+Alt+Del never gets here: this computer keeps it for itself. Windows' own client sends it for this.
-        if (code == EndKey && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == (KeyModifiers.Control | KeyModifiers.Alt) && _session is not (VncSession or MacScreenSession))
+        if (code == EndKey && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt)) == (KeyModifiers.Control | KeyModifiers.Alt) && _session is not (IVncSession or IMacScreenSession))
         {
             _session.Key(DeleteKey, pressed: true);
             _session.Key(DeleteKey, pressed: false);
@@ -642,10 +651,13 @@ public sealed class RdpView : Control
         }
 
         // A VNC server knows a key by what it types, the others by its place alone.
-        string? types = _session is VncSession ? KeySymbols.Of(e, code) : null;
+        string? types = _session is IVncSession ? KeySymbols.Of(e, code) : null;
         if (KeySymbols.ComesAsText(types, e.KeyModifiers, ref _leftToText)) return;
         _session.Key(code, types, pressed: true);
         _alone = code is 0x38 or 0xE038 or 0xE05B or 0xE05C ? code : null;
+
+        // A Mac says nothing of most keys that are let go while Command is held, so such a key is let go at once.
+        if (MacKeyboard && (e.KeyModifiers & KeyModifiers.Meta) != 0 && !IsHeld(code)) _session.Key(code, pressed: false);
         e.Handled = true;
     }
 
@@ -656,13 +668,25 @@ public sealed class RdpView : Control
     {
         if (_alone is null) return;
         _alone = null;
-        if (_session is null or MacScreenSession) return;
+        if (_session is null or IMacScreenSession) return;
         _session.Key(ControlKey, pressed: true);
         _session.Key(ControlKey, pressed: false);
     }
 
+    /// <summary>See <see cref="DeviceKeyboard.Mac"/>.</summary>
+    internal bool MacKeyboard { get; set; } = DeviceKeyboard.Mac;
+
+    // Ctrl, Shift, Alt, the keys with a logo and Caps Lock.
+    private static bool IsHeld(int code) => code is 0x1D or 0xE01D or 0x2A or 0x36 or 0x38 or 0xE038 or 0xE05B or 0xE05C or 0x3A;
+
+    // A Mac's screen knows the keys by their place on a PC's keyboard, where Alt is beside the space bar. On a Mac's
+    // own keyboard Command is there.
+    private int? Code(KeyEventArgs e) => MacKeyboard && _session is IMacScreenSession
+        ? PlaceOf(e) switch { 0xE05B or 0xE05C => IMacScreenSession.CommandKey, IMacScreenSession.CommandKey => 0xE05B, var other => other }
+        : PlaceOf(e);
+
     // A phone's keyboard names the key and not its place.
-    private static int? Code(KeyEventArgs e) => RdpKeys.Scancode(e.PhysicalKey) ?? e.Key switch
+    private static int? PlaceOf(KeyEventArgs e) => RdpKeys.Scancode(e.PhysicalKey) ?? e.Key switch
     {
         Key.Back => BackspaceKey,
         Key.Enter => 0x1C,

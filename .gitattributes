@@ -64,3 +64,6 @@
 
 # Shell scripts run on Linux, where a carriage return breaks them.
 *.sh text eol=lf
+
+# A patch is applied to source that has no carriage returns.
+*.patch text eol=lf

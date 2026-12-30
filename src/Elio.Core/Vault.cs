@@ -4,6 +4,19 @@ using System.Text.Json;
 namespace Elio.Core;
 
 /// <summary>
+/// Secrets that another program keeps. It hands this one something to use in the place of each, and is told what
+/// is saved or removed. The web version works this way: the passwords stay with the program that serves it.
+/// </summary>
+public interface IVaultElsewhere
+{
+    IReadOnlyDictionary<Guid, VaultEntry> Entries { get; }
+
+    void Set(Guid id, string secret);
+
+    void Remove(Guid id);
+}
+
+/// <summary>
 /// Passwords and key passphrases, encrypted on disk. The encryption key is itself locked to the
 /// signed-in user by the operating system, so a copied file is useless on its own. The user can put the key
 /// behind a password of their own instead, which is also the only way to keep anything where the system has no
@@ -137,8 +150,21 @@ public sealed class Vault
     /// <summary>Raised when a server's secret is set or removed, so it can be synced.</summary>
     public event Action? Changed;
 
+    /// <summary>Set before the vault is first used, where the secrets are kept by another program.</summary>
+    public static IVaultElsewhere? Elsewhere { get; set; }
+
+    private readonly IVaultElsewhere? _elsewhere;
+
     public Vault()
     {
+        _elsewhere = Elsewhere;
+        if (_elsewhere is not null)
+        {
+            _contents = new VaultContents { Entries = new(_elsewhere.Entries) };
+            _available = true;
+            return;
+        }
+
         _protector = VaultKeys.Platform;
 
         // A test that stands in for the system's keychain wants the way a Mac or a Linux desktop keeps the key,
@@ -756,7 +782,7 @@ public sealed class Vault
 
     private void Write()
     {
-        if (_key is null || _contents is null) return;
+        if (_elsewhere is not null || _key is null || _contents is null) return;
 
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(_contents, CoreJsonContext.Default.VaultContents);
         byte[] file = new byte[NonceSize + TagSize + plain.Length];
@@ -782,6 +808,7 @@ public sealed class Vault
             Write();
         }
 
+        _elsewhere?.Set(hostId, secret);
         Changed?.Invoke();
     }
 
@@ -795,6 +822,7 @@ public sealed class Vault
             Write();
         }
 
+        _elsewhere?.Remove(hostId);
         Changed?.Invoke();
     }
 

@@ -11,6 +11,10 @@ internal static class MacLocale
 {
     private const string Folder = "/usr/share/locale/";
 
+    /// <summary>Whether one of these says a language.</summary>
+    public static bool Said(IReadOnlyDictionary<string, string> variables) =>
+        new[] { "LC_ALL", "LC_CTYPE", "LANG" }.Any(name => variables.GetValueOrDefault(name) is { Length: > 0 });
+
     /// <summary>The variable to add to these. Null if they already say a language.</summary>
     public static (string Name, string Value)? Missing(IReadOnlyDictionary<string, string> variables) =>
         Missing(variables, CultureInfo.CurrentCulture, locale => Directory.Exists(Folder + locale));
@@ -18,7 +22,7 @@ internal static class MacLocale
     /// <param name="known">Whether macOS has this locale.</param>
     internal static (string Name, string Value)? Missing(IReadOnlyDictionary<string, string> variables, CultureInfo culture, Func<string, bool> known)
     {
-        if (new[] { "LC_ALL", "LC_CTYPE", "LANG" }.Any(name => variables.GetValueOrDefault(name) is { Length: > 0 })) return null;
+        if (Said(variables)) return null;
 
         if (culture.Name.Length > 0)
         {

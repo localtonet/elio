@@ -1,0 +1,61 @@
+--- a/src/lib/allocator.zig
++++ b/src/lib/allocator.zig
+@@ -67,7 +67,7 @@
+     if (comptime builtin.link_libc) return std.heap.c_allocator;
+ 
+     // Wasm
+-    if (comptime builtin.target.cpu.arch.isWasm()) return std.heap.wasm_allocator;
++    if (comptime builtin.target.cpu.arch.isWasm()) return @import("allocator/emscripten.zig").allocator;
+ 
+     // Freestanding targets don't have a default heap. Using the failing
+     // allocator makes a missing allocator show up as out-of-memory.
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -330,7 +330,7 @@
+ ///
+ /// Test builds use the native pool even on wasm so that pool memory goes
+ /// through the testing allocator and participates in leak detection.
+-const wasm_page_pool = builtin.target.cpu.arch.isWasm() and !builtin.is_test;
++const wasm_page_pool = false;
+ 
+ /// The memory pool we use for page memory buffers. We use a separate pool
+ /// so we can allocate these with a page allocator. We have to use a page
+@@ -590,6 +590,7 @@
+     if (native_freestanding) return alloc;
+ 
+     // On non-macOS we use our standard Zig page allocator.
++    if (builtin.target.cpu.arch.isWasm()) return @import("../lib/allocator/emscripten.zig").allocator;
+     if (!builtin.target.os.tag.isDarwin()) return std.heap.page_allocator;
+ 
+     // On macOS we want to tag our memory so we can assign it to our
+--- /dev/null
++++ b/src/lib/allocator/emscripten.zig
+@@ -0,0 +1,28 @@
++//! For a WebAssembly build that is linked into a program Emscripten built, as Elio's web version is: that
++//! program owns the memory, so all of it comes from its allocator and none from growing the memory here.
++const std = @import("std");
++
++extern fn aligned_alloc(alignment: usize, size: usize) ?*anyopaque;
++extern fn free(ptr: ?*anyopaque) void;
++
++fn alloc(_: *anyopaque, len: usize, alignment: std.mem.Alignment, _: usize) ?[*]u8 {
++    const a = @max(alignment.toByteUnits(), 16);
++    const size = std.mem.alignForward(usize, len, a);
++    const memory: [*]u8 = @ptrCast(aligned_alloc(a, size) orelse return null);
++    // Callers of the page allocator count on the zeroes that fresh pages hold.
++    @memset(memory[0..size], 0);
++    return memory;
++}
++
++fn release(_: *anyopaque, memory: []u8, _: std.mem.Alignment, _: usize) void {
++    free(memory.ptr);
++}
++
++const vtable: std.mem.Allocator.VTable = .{
++    .alloc = alloc,
++    .resize = std.mem.Allocator.noResize,
++    .remap = std.mem.Allocator.noRemap,
++    .free = release,
++};
++
++pub const allocator: std.mem.Allocator = .{ .ptr = undefined, .vtable = &vtable };

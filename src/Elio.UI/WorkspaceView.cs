@@ -185,7 +185,7 @@ public sealed partial class TerminalPane : ContentPane
     internal HostedShellTransport? Hosted { get; set; }
 
     /// <summary>The SSH connection this terminal is on, while it is an ordinary one. Mosh leaves its own behind.</summary>
-    internal SshTransport? Ssh { get; set; }
+    internal ISshTerminal? Ssh { get; set; }
 
     /// <summary>Held by the paste whose files are on their way to the server, so that the next one waits for it.</summary>
     internal SemaphoreSlim PasteTurn { get; } = new(1, 1);
@@ -1065,6 +1065,10 @@ public sealed partial class WorkspaceView : UserControl
 
         _empty.FontSize = 13;
         _empty.Margin = new Thickness(0, 0, 0, 10);
+        // Where there is no shell to open, as on a phone or in a browser, none is offered.
+        Border localShell = Choice(ElioStyle.IconTerminal, L.T("Local shell"), "local-shell", first: true);
+        localShell.IsVisible = AppServices.LocalShells.Count > 0;
+
         return new StackPanel
         {
             Spacing = 4,
@@ -1076,8 +1080,8 @@ public sealed partial class WorkspaceView : UserControl
                 mark,
                 new TextBlock { Text = "elio", FontSize = 26, FontWeight = FontWeight.Bold, FontFamily = new FontFamily("Cascadia Mono, Consolas, Menlo, DejaVu Sans Mono, monospace"), Foreground = ElioColors.Text, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) },
                 _empty,
-                Choice(ElioStyle.IconTerminal, L.T("Local shell"), "local-shell", first: true),
-                Choice(ElioStyle.IconPlus, L.T("Add server"), "add-server", first: false),
+                localShell,
+                Choice(ElioStyle.IconPlus, L.T("Add server"), "add-server", first: AppServices.LocalShells.Count == 0),
                 Choice(ElioStyle.IconFolderPlus, L.T("Import OpenSSH config"), "import-ssh", first: false),
                 Choice(ElioStyle.IconSearch, L.T("Command palette"), "palette", first: false),
             },
@@ -1486,7 +1490,7 @@ public sealed partial class WorkspaceView : UserControl
             return;
         }
 
-        List<DiagnosticStep> steps = await ConnectionDiagnostics.RunAsync(first.Address, Resolve(first).Port, CancellationToken.None, expectSsh: first.Kind == HostKind.Ssh);
+        List<DiagnosticStep> steps = await AppServices.Connect.DiagnoseAsync(first.Address, Resolve(first).Port, first.Kind == HostKind.Ssh, CancellationToken.None);
         string report = string.Join('\n', steps.Select(s => $"{(s.Passed ? "✓" : "✕")}  {s.Name}: {s.Detail}"));
         if (first != host) report += "\n\n" + L.T("This result is for the first jump host, {0}.", first.Name);
         await _dialogs.ShowMessageAsync(L.T("Connection diagnostics: {0}", first.Address), report);
@@ -1512,7 +1516,7 @@ public sealed partial class WorkspaceView : UserControl
             if (path.FirstOrDefault(NeedsSecret) is HostEntry missing)
                 return Task.FromResult(new CommandResult(null, string.Empty, string.Empty, TimeSpan.Zero, L.T("No password is saved for {0}. Connect once first.", missing.Name)));
 
-            return SshCommandRunner.RunAsync(EndpointsFor(path), command, IsTrusted, cancellation);
+            return AppServices.Connect.RunSshAsync(EndpointsFor(path), command, IsTrusted, cancellation);
         }
         catch (InvalidOperationException ex)
         {
@@ -2185,7 +2189,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         try
         {
-            return await ConnectDeviceAsync(device, null, (path, policy) => SshCommandRunner.RunAsync(path, command, policy, cancellation), cancellation);
+            return await ConnectDeviceAsync(device, null, (path, policy) => AppServices.Connect.RunSshAsync(path, command, policy, cancellation), cancellation);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -2201,6 +2205,8 @@ public sealed partial class WorkspaceView : UserControl
     /// <param name="report">Where to show progress. Null when no browser approval should be offered.</param>
     private async Task<T> ConnectDeviceAsync<T>(HostEntry device, Action<string, Uri?>? report, Func<IReadOnlyList<SshEndpoint>, HostKeyPolicy, Task<T>> connect, CancellationToken cancellation)
     {
+        if (OperatingSystem.IsBrowser()) throw new NotSupportedException(L.T("Localtonet devices cannot be opened from the web version yet."));
+
         LocaltonetAccount account = AppServices.Localtonet;
         bool approvedInBrowser = false;
 
@@ -2392,7 +2398,7 @@ public sealed partial class WorkspaceView : UserControl
         menu.Add(MenuItemFor(L.T("Save output / stop"), () => pane.Owner.ToggleOutputLog(pane)));
         menu.Add(MenuItemFor(L.T("Record this terminal (asciinema) / stop"), () => pane.Owner.ToggleRecording(pane)));
         menu.Add(MenuItemFor(L.T("Take a picture of this terminal"), () => _ = pane.Owner.TakePictureAsync(pane)));
-        if (open is null)
+        if (open is null && !OperatingSystem.IsBrowser())
         {
             menu.Add(MenuItemFor(L.T("Share this terminal / stop"), () => { pane.Owner.MakeActive(pane); _ = pane.Owner.ShareActiveAsync(allowInput: false); }));
             menu.Add(MenuItemFor(L.T("Share and let others type / stop"), () => { pane.Owner.MakeActive(pane); _ = pane.Owner.ShareActiveAsync(allowInput: true); }));
@@ -2819,8 +2825,8 @@ public sealed partial class WorkspaceView : UserControl
         {
             ITerminalTransport opened = host.Kind switch
             {
-                HostKind.Telnet => await TelnetTransport.ConnectAsync(host.Address, host.Port, columns, rows, host.TerminalType, cancellation),
-                HostKind.Serial => await SerialTransport.OpenAsync(host.Address, host.Serial ?? new SerialSettings(), cancellation),
+                HostKind.Telnet => await AppServices.Connect.TelnetAsync(host.Address, host.Port, columns, rows, host.TerminalType, cancellation),
+                HostKind.Serial => await AppServices.Connect.SerialAsync(host.Address, host.Serial ?? new SerialSettings(), cancellation),
                 HostKind.Local => await OpenLocalShellAsync(pane, columns, rows, cancellation),
                 _ => throw new NotSupportedException(L.T("This version of Elio cannot open this kind of connection.")),
             };
@@ -2852,24 +2858,24 @@ public sealed partial class WorkspaceView : UserControl
         if (Resolve(host).UseMosh && !host.Localtonet)
         {
             // Mosh has no login of its own: SSH starts its server, which answers with a port and a one-time key.
-            CommandResult started = await WithLoginChecksAsync(host, () => pane.RetryAttempt = 0, Report, (path, policy) => SshCommandRunner.RunAsync(path, MoshTransport.StartCommandFor(host.TerminalType), policy, cancellation), cancellation);
+            CommandResult started = await WithLoginChecksAsync(host, () => pane.RetryAttempt = 0, Report, (path, policy) => AppServices.Connect.RunSshAsync(path, MoshTransport.StartCommandFor(host.TerminalType), policy, cancellation), cancellation);
             if (MoshTransport.ParseServerReply(started.Output) is not (int port, string key))
             {
                 string reason = started.Failure ?? (started.Error.Trim() is { Length: > 0 } error ? error : started.Output.Trim());
                 throw new IOException(L.T("Mosh could not be started on the server: {0}", reason));
             }
 
-            MoshTransport mosh = await Task.Run(() => MoshTransport.Connect(host.Address, port, key, columns, rows), cancellation);
+            ITerminalTransport mosh = await AppServices.Connect.MoshAsync(host.Address, port, key, columns, rows, cancellation);
             pane.ForwardProblems = [];
             pane.HideStatus();
             return Shareable(pane, mosh, columns, rows);
         }
 
-        SshTransport transport = await WithLoginChecksAsync(
+        ISshTerminal transport = await WithLoginChecksAsync(
             host,
             () => pane.RetryAttempt = 0,
             Report,
-            (path, policy) => SshTransport.ConnectAsync(path, columns, rows, policy, AppServices.Tunnels.LeftForTerminal(host), new SshShellOptions(host.ForwardAgent, host.ForwardX11, host.Environment, host.ShareConnection, host.TerminalType), cancellation),
+            (path, policy) => AppServices.Connect.SshTerminalAsync(path, columns, rows, policy, AppServices.Tunnels.LeftForTerminal(host), new SshShellOptions(host.ForwardAgent, host.ForwardX11, host.Environment, host.ShareConnection, host.TerminalType), cancellation),
             cancellation);
         pane.ForwardProblems = transport.ForwardProblems;
         pane.HideStatus();
@@ -2903,13 +2909,13 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     // Asks on the UI thread, because the transfer queue calls this from its own.
-    private Task<SftpConnection> ConnectFilesAsync(HostEntry host, Action<string, Uri?> report, CancellationToken cancellation) =>
-        Dispatcher.UIThread.InvokeAsync(() => WithLoginChecksAsync(host, () => { }, report, (path, policy) => SftpConnection.ConnectAsync(path, policy, cancellation), cancellation));
+    private Task<FileConnection> ConnectFilesAsync(HostEntry host, Action<string, Uri?> report, CancellationToken cancellation) =>
+        Dispatcher.UIThread.InvokeAsync(() => WithLoginChecksAsync(host, () => { }, report, (path, policy) => AppServices.Connect.SftpAsync(path, policy, cancellation), cancellation));
 
     // For what the file screen cannot do over SFTP, such as unpacking an archive or looking inside files. The server was
     // already reached for the files, so its key is known and its login accepted: a command that cannot get in says so.
     private Task<CommandResult> RunFilesCommandAsync(HostEntry host, Action<string, Uri?> report, string command, CancellationToken cancellation) =>
-        Dispatcher.UIThread.InvokeAsync(() => WithLoginChecksAsync(host, () => { }, report, (path, policy) => SshCommandRunner.RunAsync(path, command, policy, cancellation), cancellation));
+        Dispatcher.UIThread.InvokeAsync(() => WithLoginChecksAsync(host, () => { }, report, (path, policy) => AppServices.Connect.RunSshAsync(path, command, policy, cancellation), cancellation));
 
     /// <summary>Connects, stopping to ask the user about unknown keys and refused logins.</summary>
     private async Task<T> WithLoginChecksAsync<T>(HostEntry host, Action onGiveUp, Action<string, Uri?> report, Func<IReadOnlyList<SshEndpoint>, HostKeyPolicy, Task<T>> connect, CancellationToken cancellation)

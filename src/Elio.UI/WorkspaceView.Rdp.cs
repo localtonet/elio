@@ -356,8 +356,9 @@ public partial class WorkspaceView
     private static RdpTarget AsChosen(RdpTarget target, DesktopSettings? settings) => target with
     {
         Quality = settings?.Quality ?? default,
-        Sound = settings?.Sound ?? DesktopSound.Here,
-        Clipboard = settings?.OwnClipboard != true,
+        // What a browser shows is run by another computer, whose sound and clipboard are not this device's.
+        Sound = OperatingSystem.IsBrowser() ? DesktopSound.Nowhere : settings?.Sound ?? DesktopSound.Here,
+        Clipboard = !OperatingSystem.IsBrowser() && settings?.OwnClipboard != true,
         KeyboardLayout = settings?.KeyboardLayout,
     };
 

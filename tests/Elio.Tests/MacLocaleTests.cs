@@ -28,9 +28,9 @@ public sealed class MacLocaleTests
     [Fact]
     public async Task AProgramInATerminalOfElios_WritesUtf8()
     {
-        if (!OperatingSystem.IsMacOS()) return;
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux()) return;
 
-        // As in an app that was opened from the Dock.
+        // As in an app that was opened from the Dock, or one served from a container.
         var nothing = new Dictionary<string, string> { ["LC_ALL"] = string.Empty, ["LC_CTYPE"] = string.Empty, ["LANG"] = string.Empty };
         string said = await ProgramStandIn.OutputOfAsync(LocalShellTransport.StartProgram("/usr/bin/locale", ["charmap"], 80, 25, environment: nothing));
 

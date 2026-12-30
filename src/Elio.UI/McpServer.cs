@@ -677,14 +677,14 @@ public static partial class McpServer
     private static readonly ConcurrentDictionary<(string Host, int Port, string User, string Password), (string Why, long When)> TurnedDown = new();
     private static readonly TimeSpan PauseAfterRefusal = TimeSpan.FromMinutes(15);
 
-    private static void NoteRefusal(LoginRefusedException? refused)
+    internal static void NoteRefusal(LoginRefusedException? refused)
     {
         // Where the login took a one-time code as well, the password may be right, and the next code is another one.
         if (refused is { CodeSent: false, Endpoint: { Password: { } password } server })
             TurnedDown[(server.Host, server.Port, server.User, password)] = (refused.Message, Stopwatch.GetTimestamp());
     }
 
-    private static (string Why, TimeSpan Left)? TurnedDownLately(SshEndpoint server)
+    internal static (string Why, TimeSpan Left)? TurnedDownLately(SshEndpoint server)
     {
         if (server.Password is not { } password || !TurnedDown.TryGetValue((server.Host, server.Port, server.User, password), out (string Why, long When) said)) return null;
 
@@ -860,7 +860,7 @@ public static partial class McpServer
         output.Length <= MaxOutputCharacters + RoomForNote ? output : output[..MaxOutputCharacters] + $"\n[{output.Length - MaxOutputCharacters} more characters not shown]";
 
     /// <summary>Adds the server and the jump hosts before it. Returns what is missing, or null if the path is complete.</summary>
-    private static string? AddToPath(HostEntry host, HostLibrary library, Vault vault, List<ResolvedHost> path, HashSet<Guid> visiting)
+    internal static string? AddToPath(HostEntry host, HostLibrary library, Vault vault, List<ResolvedHost> path, HashSet<Guid> visiting)
     {
         if (host.Kind != HostKind.Ssh) return $"{host.Name} is not an SSH server.";
         if (host.Localtonet) return $"{host.Name} is a Localtonet device, which cannot be a jump host.";

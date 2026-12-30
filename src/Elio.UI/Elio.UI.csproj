@@ -22,6 +22,7 @@
     <ProjectReference Include="..\Elio.Terminal\Elio.Terminal.csproj" />
     <ProjectReference Include="..\Elio.Connections\Elio.Connections.csproj" />
     <ProjectReference Include="..\Elio.Core\Elio.Core.csproj" />
+    <ProjectReference Include="..\Elio.Remote\Elio.Remote.csproj" />
     <ProjectReference Include="..\Elio.Localtonet\Elio.Localtonet.csproj" />
     <ProjectReference Include="..\Elio.Sync\Elio.Sync.csproj" />
   </ItemGroup>

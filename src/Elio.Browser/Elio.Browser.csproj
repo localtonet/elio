@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!--
+    The window in a browser: the same Elio.UI as everywhere, built as WebAssembly, with connections and saved data
+    asked of the Elio that serves it. It needs the wasm-tools workload and the engine from
+    "sh build/native.sh browser-wasm", and is not part of Elio.sln, so that building Elio needs neither.
+    Publish it, zip the wwwroot folder of what it publishes, and that is elio-web.zip of a release.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <WasmBuildNative>true</WasmBuildNative>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <NativeOut>$(MSBuildThisFileDirectory)..\..\native\out\</NativeOut>
+    <Engine>$(NativeOut)browser-wasm\lib\libghostty-vt.a</Engine>
+    <EngineForLinking>$(BaseIntermediateOutputPath)engine\ghostty-vt.a</EngineForLinking>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Browser" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Elio.UI\Elio.UI.csproj" />
+    <ProjectReference Include="..\Elio.Remote\Elio.Remote.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <NativeFileReference Include="$(EngineForLinking)" />
+  </ItemGroup>
+  <!--
+    The engine's object files list the features of the processor they were built for, and the linker that .NET
+    brings takes a longer list than it knows for a mistake. The list says nothing the code does not, so it is
+    taken out of a copy.
+  -->
+  <Target Name="PrepareTerminalEngine" BeforeTargets="PrepareInputsForWasmBuild;_WasmBuildNativeCore;WasmBuildNative">
+    <Error Condition="!Exists('$(Engine)')" Text="$(Engine) is missing. Build it with: sh build/native.sh browser-wasm" />
+    <MakeDir Directories="$(BaseIntermediateOutputPath)engine" />
+    <Exec Command="&quot;$(EmscriptenUpstreamBinPath)llvm-objcopy&quot; --remove-section=target_features &quot;$(Engine)&quot; &quot;$(EngineForLinking)&quot;" />
+  </Target>
+</Project>

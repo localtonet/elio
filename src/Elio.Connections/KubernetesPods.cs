@@ -96,7 +96,7 @@ public static class KubernetesPods
 
             pods.Add(new HostEntry
             {
-                Id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"elio-kubernetes-pod:{space}/{name}"))),
+                Id = StableId.From($"elio-kubernetes-pod:{space}/{name}"),
                 Kind = HostKind.Local,
                 Name = $"{space}/{name}",
                 Address = $"kubectl exec -it -n {space} {name} -- {ShellCommand}",

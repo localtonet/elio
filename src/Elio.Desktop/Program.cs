@@ -25,6 +25,17 @@ internal static partial class Program
             return;
         }
 
+        // No window in this mode either: this copy serves the web version.
+        if (args.Contains(WebMode.Argument))
+        {
+            RdpSupport.Connector = new Elio.Rdp.IronRdpConnector();
+
+            // Windows gives a program with a window no console: what it says goes to the one it was started from.
+            if (OperatingSystem.IsWindows()) AttachConsole(AttachParentProcess);
+            Environment.ExitCode = WebMode.Run(args);
+            return;
+        }
+
         // No window in this mode either: this copy keeps local shells running while windows come and go.
         if (args.Contains(ShellHost.Argument))
         {

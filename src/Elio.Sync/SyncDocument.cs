@@ -89,6 +89,10 @@ public sealed class SyncDocument
     /// <summary>A copy that shares nothing with the original, so the live library can't change under a sync.</summary>
     public SyncDocument Clone() => JsonSerializer.Deserialize(ToBytes(), SyncJson.Default.SyncDocument)!;
 
+    /// <summary>Reads what <see cref="ToBytes"/> wrote.</summary>
+    /// <exception cref="JsonException">It is not a document.</exception>
+    public static SyncDocument FromBytes(ReadOnlySpan<byte> bytes) => JsonSerializer.Deserialize(bytes, SyncJson.Default.SyncDocument) ?? new SyncDocument();
+
     /// <summary>The document as JSON. Two that hold the same, in the same order, give the same bytes.</summary>
     public byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(this, SyncJson.Default.SyncDocument);
 }

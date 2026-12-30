@@ -147,6 +147,9 @@ public static class PasswordManagers
     public static async Task<string?> ResolveStoredAsync(string? stored, CancellationToken cancellation)
     {
         if (stored is null) return null;
+
+        // A browser runs no programs. The one that serves it asks the password manager, when the connection is made.
+        if (OperatingSystem.IsBrowser()) return stored;
         if (IsReference(stored)) return await ResolveAsync(stored, cancellation).ConfigureAwait(false);
 
         if (IdentitySecret.Read(stored) is not { } secret || !(IsReference(secret.Password) || IsReference(secret.Passphrase))) return null;

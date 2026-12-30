@@ -26,6 +26,12 @@ public static class AppServices
     /// </summary>
     public static Func<Task<string?>>? ScanQrCode { get; set; }
 
+    /// <summary>
+    /// Hands a file to the device's own way of saving it, under a name. Set where the app has no folders of the
+    /// device to write into, as in a browser; null elsewhere.
+    /// </summary>
+    public static Action<string, byte[]>? SaveToDevice { get; set; }
+
     /// <summary>Puts the app away without ending it, where the system has a back button that would otherwise end it.</summary>
     public static Action? LeaveApp { get; set; }
 
@@ -175,6 +181,9 @@ public static class AppServices
     /// </summary>
     public static bool MobileLayout { get; } =
         OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || Environment.GetEnvironmentVariable("ELIO_MOBILE_UI") == "1";
+
+    /// <summary>Makes the connections. The web version puts its own here, which asks the program that serves it.</summary>
+    public static Elio.Connections.IConnector Connect { get; set; } = new Elio.Connections.LocalConnector();
 
     public static Vault Vault { get; } = new();
 

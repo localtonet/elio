@@ -130,7 +130,7 @@ public sealed class FilesView : UserControl
             Local.WentTo += folder => FrequentFolders.Shared.OpenBeside(beside, folder);
 
             Local.TransferRequested += rows => Upload(rows.Select(r => r.Path).ToList(), Remote.CurrentPath);
-            Remote.TransferRequested += rows => Download(rows, Local.CurrentPath);
+            Remote.TransferRequested += rows => Download(rows, OperatingSystem.IsBrowser() ? Directory.CreateDirectory(DeviceFiles.Incoming).FullName : Local.CurrentPath);
             Local.RowsDropped += Download;
             Remote.RowsDropped += (rows, folder) => Upload(rows.Select(r => r.Path).ToList(), folder);
             Remote.RowsWantedElsewhere += (rows, target, folder) => DownloadTo(target, folder, rows, TransferServer.First);
@@ -200,21 +200,33 @@ public sealed class FilesView : UserControl
                 return;
             }
 
-            if (e.Key != Key.F || e.KeyModifiers != (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control)) return;
+            if (e.Key != Key.F || e.KeyModifiers != (DeviceKeyboard.Mac ? KeyModifiers.Meta : KeyModifiers.Control)) return;
             e.Handled = true;
             ShowFind();
         };
 
         var panels = new Grid();
         var splitter = new GridSplitter { Background = ElioColors.Border, ResizeBehavior = GridResizeBehavior.PreviousAndNext };
-        panels.Children.Add(Local);
-        panels.Children.Add(splitter);
-        panels.Children.Add(Remote);
-        ArrangePanels(panels, splitter, stacked: false);
+        // In a browser there is no folder of this computer to show beside a server: files are picked and downloaded instead.
+        bool device = OperatingSystem.IsBrowser() && other is null && _shell is null;
+        if (device)
+        {
+            Remote.Counterpart = null;
+            panels.Children.Add(Remote);
+        }
+        else
+        {
+            panels.Children.Add(Local);
+            panels.Children.Add(splitter);
+            panels.Children.Add(Remote);
+            ArrangePanels(panels, splitter, stacked: false);
+        }
 
         // Side by side, each side is too narrow to read once the screen is: a phone held upright, or a pane beside a terminal. One above the other, each has the whole width.
         panels.SizeChanged += (_, e) =>
         {
+            if (device) return;
+
             bool stacked = e.NewSize.Width < StackBelowWidth;
             if (stacked != _stacked) ArrangePanels(panels, splitter, stacked);
         };
@@ -225,11 +237,12 @@ public sealed class FilesView : UserControl
         Grid.SetRow(panels, 0);
         var rowSplitter = new GridSplitter { Background = ElioColors.Border, ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext };
         Grid.SetRow(rowSplitter, 1);
-        Grid.SetRow(edits, 2);
+        Control below = device ? new StackPanel { Children = { UploadButton(), edits } } : edits;
+        Grid.SetRow(below, 2);
         Grid.SetRow(Transfers, 3);
         layout.Children.Add(panels);
         layout.Children.Add(rowSplitter);
-        layout.Children.Add(edits);
+        layout.Children.Add(below);
         layout.Children.Add(Transfers);
 
         // The strip is over the preview and the editor as well: at no moment does the pane not say whose files these are.
@@ -320,6 +333,26 @@ public sealed class FilesView : UserControl
         return Task.WhenAll(Begin(Local, connectOther || !BetweenServers, null), Begin(Remote, connect, path, wanted));
     }
 
+    private Button UploadButton()
+    {
+        var upload = new Button { Content = L.T("Upload files"), FontSize = ElioStyle.SmallFontSize, Padding = new Thickness(12, 5), CornerRadius = new CornerRadius(6), Margin = new Thickness(8, 4), Tag = "files-upload" };
+        upload.Click += async (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+
+            var picked = await storage.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { AllowMultiple = true, Title = L.T("Files to send to the server") });
+            try
+            {
+                if (picked.Count > 0) Upload(await DeviceFiles.PathsOfAsync(picked), Remote.CurrentPath);
+            }
+            catch (IOException ex)
+            {
+                await _dialogs.ShowTextAsync(L.T("Upload files"), ex.Message);
+            }
+        };
+        return upload;
+    }
+
     // A panel that never listed a folder has no path, and an empty one would be taken for the top of the disk.
     private void Upload(IReadOnlyList<string> localPaths, string folder)
     {
@@ -407,6 +440,12 @@ public sealed class FilesView : UserControl
     private void RefreshFinishedTargets()
     {
         FinishMoves();
+        if (OperatingSystem.IsBrowser())
+        {
+            if (Queue.Jobs.All(j => j.IsFinished || j.Kind != TransferKind.Download)) DeviceFiles.HandOver();
+            if (Queue.Jobs.All(j => j.IsFinished || j.Kind != TransferKind.Upload)) DeviceFiles.Sent(Queue.Jobs.SelectMany(j => j.LocalSources));
+        }
+
         foreach (TransferJob job in Queue.Jobs.Where(j => j.IsFinished && _refreshed.Add(j)))
         {
             FilePanel target = _elsewhere.Remove(job, out FilePanel? other) ? other : job.Kind == TransferKind.Download ? Local : PanelOf(job.TargetServer);

@@ -377,7 +377,8 @@ public sealed partial class WorkspaceView
             async Task<SftpConnection> ConnectAsync()
             {
                 using var login = new Login(this, cancellation);
-                return await view.ConnectFilesAsync(host, login.Say, login.Token);
+                // The AI tools run beside the window that made its connections itself, which is never the one in a browser.
+                return (SftpConnection)await view.ConnectFilesAsync(host, login.Say, login.Token);
             }
 
             return await Task.Run(() => upload

@@ -1164,6 +1164,15 @@ public sealed partial class DialogHost : Panel
         CheckBox mcpNetwork = Check(L.T("Take connections from other devices on the network too, not only from this one"), settings.McpHttpAllInterfaces, "mcp-http-network");
         Control mcpHttpDetails = McpHttpDetails(mcpHttp, mcpPort, mcpNetwork);
 
+        // A page in a browser is the web version itself, and serves nothing.
+        CheckBox web = Check(L.T("Use Elio in a web browser (downloads the web version the first time)"), settings.WebEnabled, "web");
+        TextBox webPort = Input(settings.WebPort.ToString(System.Globalization.CultureInfo.InvariantCulture), tag: "web-port");
+        TextBox webNames = Input(settings.WebPublicHosts, tag: "web-names");
+        CheckBox webPrograms = Check(L.T("Let browsers open shells and run proxy commands on this computer"), settings.WebRunsPrograms, "web-programs");
+        Control webDetails = WebDetails(web, webPort, webNames, webPrograms);
+        web.IsVisible = !OperatingSystem.IsBrowser();
+        if (OperatingSystem.IsBrowser()) webDetails.IsVisible = false;
+
         // Asked of the operating system each time, since another program may have taken the links over since.
         ILinkRegistration? links = AppServices.Links;
         bool linksWereOurs = links?.IsRegistered == true;
@@ -1214,6 +1223,10 @@ public sealed partial class DialogHost : Panel
             settings.McpHttpEnabled = mcpHttp.IsChecked == true;
             settings.McpHttpPort = McpHttpHost.ParsePort(mcpPort.Text) ?? settings.McpHttpPort;
             settings.McpHttpAllInterfaces = mcpNetwork.IsChecked == true;
+            settings.WebEnabled = web.IsChecked == true;
+            settings.WebPort = McpHttpHost.ParsePort(webPort.Text) ?? settings.WebPort;
+            settings.WebPublicHosts = string.IsNullOrWhiteSpace(webNames.Text) ? null : webNames.Text.Trim();
+            settings.WebRunsPrograms = webPrograms.IsChecked == true;
             settings.GroupTabsByRepository = groupTabs.IsChecked == true;
             settings.ShareServer = string.IsNullOrWhiteSpace(shareServer.Text) ? null : shareServer.Text.Trim();
             if (defaultShell.SelectedIndex >= 0 && defaultShell.SelectedIndex != shownShell) settings.DefaultShell = defaultShell.SelectedIndex == 0 ? null : shells[defaultShell.SelectedIndex].Id;
@@ -1246,7 +1259,20 @@ public sealed partial class DialogHost : Panel
         StackPanel data = DataFolder(vault, () => Submit(vaultPassword));
         data.IsVisible = !AppServices.MobileLayout;
 
-        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, Field(L.T("Right click"), rightClick), programsCopy, groupTabs, showLocaltonet, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, copyWithF5, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, output.View, Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } } }, cancel, save);
+        var rows = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, Field(L.T("Right click"), rightClick), programsCopy, groupTabs, showLocaltonet, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, copyWithF5, Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, web, webDetails, output.View, Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } };
+
+        // In a browser these are the serving program's to set, or are about a device and its system.
+        if (OperatingSystem.IsBrowser())
+        {
+            Control?[] elsewhere =
+            [
+                systemNotifications, updates, keepShells, showLocaltonet, data, hello, lockApp, earlierStates, openLinks, summon.Parent as Control, fromTop, editor.Parent as Control, seedSuggestions,
+                shareServer.Parent as Control, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, web, webDetails, keepConnections,
+            ];
+            foreach (Control row in elsewhere.OfType<Control>()) rows.Children.Remove(row);
+        }
+
+        return Frame(L.T("Settings"), new ScrollViewer { MaxHeight = 520, Margin = ScrollOutset, Content = rows }, cancel, save);
     });
 
     /// <summary>

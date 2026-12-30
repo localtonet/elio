@@ -14,7 +14,7 @@ Website: [elio.sh](https://elio.sh) · Android: [Elio on Google Play](https://pl
 
 - [Why Elio](#why-elio)
 - [Getting started](#getting-started)
-- [Features](#features): [Terminal](#terminal) · [Connections](#connections) · [Remote desktops](#remote-desktops) · [Servers](#servers) · [Many servers at once](#many-servers-at-once) · [Files](#files) · [Sharing a terminal](#sharing-a-terminal) · [Sync](#sync) · [Localtonet](#localtonet-optional) · [AI tools](#for-ai-tools) · [Plugins](#plugins) · [Languages](#languages) · [On a phone](#on-a-phone)
+- [Features](#features): [Terminal](#terminal) · [Connections](#connections) · [Remote desktops](#remote-desktops) · [Servers](#servers) · [Many servers at once](#many-servers-at-once) · [Files](#files) · [Sharing a terminal](#sharing-a-terminal) · [Sync](#sync) · [Localtonet](#localtonet-optional) · [AI tools](#for-ai-tools) · [Plugins](#plugins) · [Languages](#languages) · [On a phone](#on-a-phone) · [In a web browser](#in-a-web-browser)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Security](#security)
 - [Privacy](#privacy)
@@ -532,6 +532,10 @@ The same app runs on Android ([Google Play](https://play.google.com/store/apps/d
 - **App lock.** **Lock Elio with this device's fingerprint, face or passcode** in Settings asks for it when the app is opened and when it comes back from the background. On Android a locked Elio is also kept out of screenshots and shown blank in the list of recent apps.
 - **Remote desktops.** On Android a finger moves and clicks the pointer, a touchpad can be opened under the desktop, and a row of keys adds Ctrl, Alt and the rest, with Cmd and Option for a Mac's screen.
 - **Scan to sync.** **Scan QR code** in the Sync window reads the code another device shows under **Add another device**, and the phone's own camera app opens the same link.
+
+### In a web browser
+
+A running Elio can serve itself to a browser, with the same window: tick **Use Elio in a web browser** in Settings, or run `elio --web` on a server. The web version is downloaded the first time it is turned on. Connections, keys and saved passwords stay with the Elio that serves it. It listens on this computer only until you publish it through a tunnel or a reverse proxy. [What works there, and how to set it up](docs/web.md).
 
 ## Keyboard shortcuts
 

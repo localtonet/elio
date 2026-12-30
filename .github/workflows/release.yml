@@ -165,6 +165,44 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The web version: the files a browser is given. No other package carries them; a copy of Elio fetches them when its
+  # web version is first turned on, and takes them only as the signed update.json lists them.
+  web:
+    needs: languages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Build the terminal engine for a browser
+        run: sh build/native.sh browser-wasm
+
+      - name: Publish
+        run: |
+          dotnet workload install wasm-tools
+          dotnet publish src/Elio.Browser -c Release -p:Version="${RAW_VERSION#v}" -o publish
+
+      # index.html at the top, which is what Elio unpacks and serves. What is there packed with Brotli goes only that
+      # way, but for index.html: Elio serves it packed, and unpacks it for a browser that cannot.
+      - name: Package
+        run: |
+          find publish/wwwroot -name '*.gz' -delete
+          find publish/wwwroot -name '*.br' | while read -r packed; do
+            [ "$packed" = publish/wwwroot/index.html.br ] || rm -f "${packed%.br}"
+          done
+          mkdir dist
+          (cd publish/wwwroot && zip -qr "$GITHUB_WORKSPACE/dist/elio-${RAW_VERSION#v}-web.zip" .)
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: dist/*
+          if-no-files-found: error
+
   desktop:
     needs: [native, mac-helper]
     strategy:
@@ -527,8 +565,8 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [desktop, macos, android]
-    # A failed Android or macOS build still lets the Windows and Linux builds out.
+    needs: [desktop, macos, android, web]
+    # A failed Android, macOS or web build still lets the Windows and Linux builds out.
     if: ${{ !cancelled() && github.ref_type == 'tag' && needs.desktop.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:

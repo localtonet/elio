@@ -46,6 +46,23 @@ public sealed class KnownHosts
         if (changed) _store.Save(_file);
     }
 
+    /// <summary>
+    /// Takes over the keys that were trusted later than the ones here. For two copies that are one user's own at one time,
+    /// such as the program and its window in a browser; what comes from sync never replaces a key (see <see cref="Merge"/>).
+    /// </summary>
+    public void TakeNewer(IReadOnlyDictionary<string, KnownHostKey> other)
+    {
+        bool changed = false;
+        foreach (var (key, value) in other)
+        {
+            if (_file.Hosts.TryGetValue(key, out KnownHostKey? known) && (known.Fingerprint == value.Fingerprint || value.AddedAt <= known.AddedAt)) continue;
+            _file.Hosts[key] = value;
+            changed = true;
+        }
+
+        if (changed) _store.Save(_file);
+    }
+
     public void Trust(string host, int port, string algorithm, string fingerprint)
     {
         _file.Hosts[Key(host, port)] = new KnownHostKey { Algorithm = algorithm, Fingerprint = fingerprint, AddedAt = DateTimeOffset.UtcNow };

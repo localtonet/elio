@@ -212,7 +212,8 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        SshTransport? transport = pane.Ssh;
+        // Following takes commands beside the shell.
+        var transport = pane.Ssh as ISshTerminal;
         var folder = new TerminalFolder(transport is null ? null : (known, cancellation) => transport.Files.FolderOfTerminalAsync(known, cancellation), () => session.EnteredAt,
             doesShellWait: transport is null ? null : cancellation => transport.Files.DoesShellWaitAsync(cancellation));
         pane.Folder = folder;

@@ -48,7 +48,8 @@ public sealed partial class WorkspaceView
     private static PasteInto PlaceOf(TerminalPane carrier) => carrier switch
     {
         { OpenTransport: not null } => PasteInto.Nowhere,
-        { Host.Kind: HostKind.Local } => PasteInto.ThisComputer,
+        // In a browser a file is on the viewer's device, and a local shell runs on the computer that serves the page.
+        { Host.Kind: HostKind.Local } => OperatingSystem.IsBrowser() ? PasteInto.Nowhere : PasteInto.ThisComputer,
         { Host.Kind: HostKind.Ssh } => PasteInto.Server,
         _ => PasteInto.Nowhere,
     };
@@ -189,15 +190,17 @@ public sealed partial class WorkspaceView
             }
 
             PastedOnServer? sent = null;
-            if (carrier.Ssh is { ConnectionLost: false } terminal && await PastedFiles.TakesCommandsAsync(terminal.Files, cancellation))
+            if (carrier.Ssh is ISshTerminal { ConnectionLost: false } terminal && await PastedFiles.TakesCommandsAsync(terminal.Files, cancellation))
             {
                 sent = await PastedFiles.SendAsync(terminal.Files, paths, Tell, cancellation);
             }
             else if (await EnsureSecretsAsync(carrier.Host))
             {
                 // A server with another kind of shell, or a Mosh terminal, which has no SSH connection left.
-                using SftpConnection server = await ConnectFilesAsync(carrier.Host, (text, approval) => Dispatcher.UIThread.Post(() => card.Say(text, approval)), cancellation);
-                sent = await PastedFiles.SendAsync(server, paths, Tell, cancellation);
+                using FileConnection server = await ConnectFilesAsync(carrier.Host, (text, approval) => Dispatcher.UIThread.Post(() => card.Say(text, approval)), cancellation);
+
+                // In a browser a terminal that takes no commands cannot be sent files this way; the file manager can.
+                if (server is SftpConnection sftp) sent = await PastedFiles.SendAsync(sftp, paths, Tell, cancellation);
             }
 
             // Another shell may be in its place by now, and that is not where the user pasted something.

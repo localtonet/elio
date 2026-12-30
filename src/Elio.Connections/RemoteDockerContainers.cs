@@ -75,7 +75,7 @@ public static class RemoteDockerContainers
         if (!DockerContainers.IsName(container.Name)) throw new ArgumentException(L.T("That is not the name of a container."), nameof(container));
 
         HostEntry copy = HostCopy.Of(server);
-        copy.Id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes($"elio-remote-docker:{server.Id:N}/{container.Name}")));
+        copy.Id = StableId.From($"elio-remote-docker:{server.Id:N}/{container.Name}");
         copy.Name = $"{server.Name} / {container.Name}";
         copy.RemoteCommand = $"docker exec -it {container.Name} {DockerContainers.ShellCommand}";
         copy.LoginScript = null;

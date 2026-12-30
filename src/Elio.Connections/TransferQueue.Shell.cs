@@ -12,9 +12,9 @@ public sealed partial class TransferQueue
     // and a server allows only so many.
     private const int ShellFilesAtOnce = 3;
 
-    private readonly Func<CancellationToken, Task<ShellConnection>>? _connectShell;
+    private readonly Func<CancellationToken, Task<IShellFiles>>? _connectShell;
 
-    private TransferQueue(Func<CancellationToken, Task<ShellConnection>> connect, TransferThrottle downloads, TransferThrottle uploads)
+    private TransferQueue(Func<CancellationToken, Task<IShellFiles>> connect, TransferThrottle downloads, TransferThrottle uploads)
     {
         _connectShell = connect;
         DownloadLimit = downloads;
@@ -31,7 +31,7 @@ public sealed partial class TransferQueue
     /// </summary>
     /// <param name="downloads">The limit downloads go by, or null for the one all queues share.</param>
     /// <param name="uploads">The limit uploads go by, or null for the one all queues share.</param>
-    public static TransferQueue ThroughShell(Func<CancellationToken, Task<ShellConnection>> connect, TransferThrottle? downloads = null, TransferThrottle? uploads = null) =>
+    public static TransferQueue ThroughShell(Func<CancellationToken, Task<IShellFiles>> connect, TransferThrottle? downloads = null, TransferThrottle? uploads = null) =>
         new(connect, downloads ?? TransferThrottle.Downloads, uploads ?? TransferThrottle.Uploads);
 
     /// <summary>Whether a job can be stopped and carried on with later from where it was.</summary>
@@ -39,7 +39,7 @@ public sealed partial class TransferQueue
 
     private async Task RunShellAsync()
     {
-        ShellConnection? connection = null;
+        IShellFiles? connection = null;
         try
         {
             while (!_stop.IsCancellationRequested)
@@ -84,7 +84,7 @@ public sealed partial class TransferQueue
 
     /// <summary>Does one job from beginning to end.</summary>
     /// <returns>The connection it was done on, for the next one, or null if there is none.</returns>
-    private async Task<ShellConnection?> RunShellJobAsync(TransferJob job, ShellConnection? connection)
+    private async Task<IShellFiles?> RunShellJobAsync(TransferJob job, IShellFiles? connection)
     {
         // A job that is cancelled and at once tried again gets a new one of these, and this run of it is still the old one's.
         CancellationTokenSource control = job.Control;
@@ -101,7 +101,7 @@ public sealed partial class TransferQueue
                 connection = await _connectShell!(linked.Token).ConfigureAwait(false);
             }
 
-            ShellConnection server = connection;
+            IShellFiles server = connection;
             List<TransferFile> files = job.Kind == TransferKind.Upload
                 ? await PlanShellUploadAsync(job, server, linked.Token).ConfigureAwait(false)
                 : await PlanShellDownloadAsync(job, server, linked.Token).ConfigureAwait(false);
@@ -143,10 +143,10 @@ public sealed partial class TransferQueue
 
     // One file or folder that cannot be moved does not keep the others from it. What would go wrong with every one of them,
     // such as sudo no longer taking the password, ends the job instead of being tried again for each.
-    private static bool IsAboutOneOnly(Exception ex, ShellConnection server, CancellationToken cancellation) =>
+    private static bool IsAboutOneOnly(Exception ex, IShellFiles server, CancellationToken cancellation) =>
         ex is not (OutOfMemoryException or ShellFilesException) && server.IsConnected && !cancellation.IsCancellationRequested;
 
-    private async Task CopyThroughShellAsync(TransferFile file, ShellConnection server, CancellationToken cancellation)
+    private async Task CopyThroughShellAsync(TransferFile file, IShellFiles server, CancellationToken cancellation)
     {
         try
         {
@@ -162,7 +162,7 @@ public sealed partial class TransferQueue
         }
     }
 
-    private async Task UploadThroughShellAsync(TransferFile file, ShellConnection server, CancellationToken cancellation)
+    private async Task UploadThroughShellAsync(TransferFile file, IShellFiles server, CancellationToken cancellation)
     {
         await using var source = new FileStream(file.Source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
@@ -172,7 +172,7 @@ public sealed partial class TransferQueue
         await server.UploadAsync(source, source.Length, file.Destination, file.Add, LimitsFor(TransferKind.Upload), cancellation, mode).ConfigureAwait(false);
     }
 
-    private async Task DownloadThroughShellAsync(TransferFile file, ShellConnection server, CancellationToken cancellation)
+    private async Task DownloadThroughShellAsync(TransferFile file, IShellFiles server, CancellationToken cancellation)
     {
         // Saved under a name nothing else uses and moved into place at the end. It is not the one a transfer over SFTP uses:
         // that one is kept when the transfer breaks, to be carried on with, and this has nothing it could carry on with.
@@ -213,7 +213,7 @@ public sealed partial class TransferQueue
         }
     }
 
-    private async Task<List<TransferFile>> PlanShellUploadAsync(TransferJob job, ShellConnection server, CancellationToken cancellation)
+    private async Task<List<TransferFile>> PlanShellUploadAsync(TransferJob job, IShellFiles server, CancellationToken cancellation)
     {
         var files = new List<TransferFile>();
         var names = new Naming(this, job, On(server, cancellation), cancellation);
@@ -264,7 +264,7 @@ public sealed partial class TransferQueue
         return files;
     }
 
-    private async Task<List<TransferFile>> PlanShellDownloadAsync(TransferJob job, ShellConnection server, CancellationToken cancellation)
+    private async Task<List<TransferFile>> PlanShellDownloadAsync(TransferJob job, IShellFiles server, CancellationToken cancellation)
     {
         var files = new List<TransferFile>();
         var names = new Naming(this, job, Here, cancellation);

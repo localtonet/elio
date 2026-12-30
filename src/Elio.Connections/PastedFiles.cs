@@ -103,7 +103,7 @@ public static class PastedFiles
     /// and the login shell has to read them the way <c>sh</c> does. Windows does not, and neither does fish.
     /// </summary>
     /// <exception cref="IOException">The connection is gone.</exception>
-    public static async Task<bool> TakesCommandsAsync(ShellConnection server, CancellationToken cancellation)
+    public static async Task<bool> TakesCommandsAsync(IShellFiles server, CancellationToken cancellation)
     {
         try
         {
@@ -118,7 +118,7 @@ public static class PastedFiles
 
     /// <summary>Sends files over a terminal's own connection.</summary>
     /// <param name="progress">Told as the bytes go, on a thread of its own.</param>
-    public static async Task<PastedOnServer> SendAsync(ShellConnection server, IReadOnlyList<string> localPaths, Action<PasteProgress> progress, CancellationToken cancellation)
+    public static async Task<PastedOnServer> SendAsync(IShellFiles server, IReadOnlyList<string> localPaths, Action<PasteProgress> progress, CancellationToken cancellation)
     {
         string folder = await server.CreatePrivateFolderAsync(NewFolderName(), cancellation).ConfigureAwait(false);
         try
@@ -143,7 +143,7 @@ public static class PastedFiles
     /// Sends files over SFTP, for a server where <see cref="TakesCommandsAsync"/> says no and for a terminal that has no SSH
     /// connection of its own.
     /// </summary>
-    /// <inheritdoc cref="SendAsync(ShellConnection, IReadOnlyList{string}, Action{PasteProgress}, CancellationToken)"/>
+    /// <inheritdoc cref="SendAsync(IShellFiles, IReadOnlyList{string}, Action{PasteProgress}, CancellationToken)"/>
     public static async Task<PastedOnServer> SendAsync(SftpConnection server, IReadOnlyList<string> localPaths, Action<PasteProgress> progress, CancellationToken cancellation)
     {
         SftpClient client = server.Client;

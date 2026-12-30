@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **Elio in a web browser.** **Use Elio in a web browser** in Settings, or `elio --web` on a server, serves the same window to a browser behind a password. The connections, keys and saved passwords stay with the Elio that serves it. The web version is downloaded the first time it is turned on. [How to set it up](docs/web.md).
+- **An API for your own programs.** With a key made by `elio --web --add-api-key`, a program can list, add, change and delete the saved servers, and with `--allow-run` run commands on them. Passwords can be saved through it and are never given back.
 - **Import servers** reads the saved sessions of Xshell, SecureCRT, WindTerm, FinalShell, Electerm and Tabby, with their folders and groups, and shows them before adding any. Jump hosts come along from SecureCRT, WindTerm, Electerm and Tabby. Passwords and keys kept inside the files are not read.
 
 ## [0.5.5] - 2026-12-29

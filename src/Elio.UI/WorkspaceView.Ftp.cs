@@ -25,16 +25,25 @@ public partial class WorkspaceView
             return new FileServer(host.Name, async cancellation => await ConnectFilesAsync(host, report, cancellation), (command, cancellation) => RunFilesCommandAsync(host, report, command, cancellation), key);
 
         // The same logins for looking around and for moving files. No command can be run on such a server.
-        var server = new FtpSharing(cancellation => ConnectFtpAsync(host, cancellation));
+        if (AppServices.Connect.SharesFtpLogins)
+            return new FileServer(host.Name, cancellation => ConnectFtpAsync(host, AppServices.Connect.FtpAsync, cancellation), Key: key);
+
+        var server = new FtpSharing(cancellation => ConnectFtpAsync(host, DirectFtpAsync, cancellation));
         return new FileServer(host.Name, async cancellation => await server.ConnectAsync(cancellation), Key: key);
     }
 
     // Asks on the UI thread, because the transfer queue calls this from its own.
-    private Task<FtpConnection> ConnectFtpAsync(HostEntry host, CancellationToken cancellation) =>
-        Dispatcher.UIThread.InvokeAsync(() => WithFtpChecksAsync(host, cancellation));
+    private Task<T> ConnectFtpAsync<T>(HostEntry host, Func<FtpTarget, CancellationToken, Task<(T, HostKeyInfo?)>> connect, CancellationToken cancellation) =>
+        Dispatcher.UIThread.InvokeAsync(() => WithFtpChecksAsync(host, connect, cancellation));
+
+    private static async Task<(FtpConnection, HostKeyInfo?)> DirectFtpAsync(FtpTarget target, CancellationToken cancellation)
+    {
+        FtpConnection connection = await FtpConnection.ConnectAsync(target, cancellation);
+        return (connection, connection.Certificate);
+    }
 
     /// <summary>Connects, stopping to ask the user about a certificate nobody vouches for, about a server without encryption, and about a login that was refused.</summary>
-    private async Task<FtpConnection> WithFtpChecksAsync(HostEntry host, CancellationToken cancellation)
+    private async Task<T> WithFtpChecksAsync<T>(HostEntry host, Func<FtpTarget, CancellationToken, Task<(T, HostKeyInfo?)>> connect, CancellationToken cancellation)
     {
         Guid id = ServerSecrets.PasswordId(host);
         var place = new SshEndpoint(host.Address, host.Port, host.User);
@@ -55,11 +64,11 @@ public partial class WorkspaceView
 
             try
             {
-                FtpConnection connection = await FtpConnection.ConnectAsync(target, cancellation);
+                var (connection, certificate) = await connect(target, cancellation);
                 Store(id);
 
                 // Remembered also where nobody had to be asked, so that it stands out if the server has another one day, or none.
-                if (connection.Certificate is { } shown && AppServices.KnownHosts.Check(place.Host, place.Port, shown.Fingerprint) != HostKeyStatus.Trusted)
+                if (certificate is { } shown && AppServices.KnownHosts.Check(place.Host, place.Port, shown.Fingerprint) != HostKeyStatus.Trusted)
                     AppServices.KnownHosts.Trust(place.Host, place.Port, shown.Algorithm, shown.Fingerprint);
                 return connection;
             }

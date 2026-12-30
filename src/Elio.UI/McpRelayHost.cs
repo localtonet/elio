@@ -63,6 +63,8 @@ public static class McpRelayHost
     /// <summary>Connects, disconnects or moves to another server to match Settings. Does nothing when it already matches.</summary>
     public static void Apply()
     {
+        if (OperatingSystem.IsBrowser()) return;
+
         (Uri, string, string)? wanted =
             AppServices.Settings.McpRelayEnabled
             && ServerFor(AppServices.Settings.McpRelayServer) is Uri chosen

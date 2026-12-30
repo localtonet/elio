@@ -202,7 +202,23 @@ public sealed partial class DialogHost
         Button save = MakeButton(L.T("Save"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        void Submit()
+        // Reading a key takes a moment in a browser, where the program that serves it does that.
+        bool submitting = false;
+        async Task SubmitAsync()
+        {
+            if (submitting) return;
+            submitting = true;
+            try
+            {
+                await CheckAndKeepAsync();
+            }
+            finally
+            {
+                submitting = false;
+            }
+        }
+
+        async Task CheckAndKeepAsync()
         {
             string label = name.Text?.Trim() ?? string.Empty;
             if (label.Length == 0)
@@ -242,14 +258,14 @@ public sealed partial class DialogHost
                 // before a server does. It also gives the public half, which is kept to show and to install.
                 try
                 {
-                    identity.PublicKey = SshKeys.PublicLine(stored.PrivateKey, stored.Passphrase, label);
+                    identity.PublicKey = await AppServices.Connect.PublicKeyAsync(stored.PrivateKey, stored.Passphrase, label, CancellationToken.None);
                 }
                 catch (SshPassPhraseNullOrEmptyException)
                 {
                     Fail(L.T("This key is protected by a passphrase. Enter it below."));
                     return;
                 }
-                catch (SecurityKeyFileException)
+                catch (KeyOnSecurityKeyException)
                 {
                     Fail(L.T("This key lives on a security key, which the keychain cannot hold. Give the server the key file instead."));
                     return;
@@ -272,10 +288,10 @@ public sealed partial class DialogHost
             result.TrySetResult(new IdentityEdit(identity, stored));
         }
 
-        save.Click += (_, _) => Submit();
+        save.Click += (_, _) => _ = SubmitAsync();
         cancel.Click += (_, _) => result.TrySetResult(null);
-        foreach (TextBox box in new[] { name, user, password, passphrase }) SubmitOnEnter(box, Submit);
-        oneTimeKey.OnEnter(Submit);
+        foreach (TextBox box in new[] { name, user, password, passphrase }) SubmitOnEnter(box, () => _ = SubmitAsync());
+        oneTimeKey.OnEnter(() => _ = SubmitAsync());
         FocusWhenShown(name);
 
         return Frame(

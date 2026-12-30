@@ -56,6 +56,8 @@
   </Target>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" />
+    <!-- For the web mode, which has no window and may have no screen. -->
+    <PackageReference Include="Avalonia.Headless" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Elio.UI\Elio.UI.csproj" />

@@ -11,6 +11,9 @@ public static class LocalShells
 {
     private const string AndroidShell = "/system/bin/sh";
 
+    /// <summary>In a browser, the shells of the computer that serves it, if it lets the browser open them: their names and commands.</summary>
+    public static IReadOnlyList<(string Name, string Command)> Elsewhere { get; set; } = [];
+
     /// <summary>
     /// Finds the shells that can be opened here, the usual one first. They are not saved with the servers,
     /// because another computer has other shells, so each gets an id that stays the same between runs.
@@ -25,7 +28,12 @@ public static class LocalShells
             found.Add(new HostEntry { Id = IdFor(commandLine), Kind = HostKind.Local, Name = name, Address = commandLine, AutoReconnect = false });
         }
 
-        if (OperatingSystem.IsWindows()) AddWindowsShells(Add);
+        // A page in a browser starts nothing itself.
+        if (OperatingSystem.IsBrowser())
+        {
+            foreach ((string name, string command) in Elsewhere) Add(name, command);
+        }
+        else if (OperatingSystem.IsWindows()) AddWindowsShells(Add);
         else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) AddUnixShells(Add);
 
         // A phone has one shell, and it is not listed anywhere. What it is started with came with Android 9.
@@ -34,7 +42,7 @@ public static class LocalShells
     }
 
     private static Guid IdFor(string commandLine) =>
-        new(MD5.HashData(Encoding.UTF8.GetBytes("elio-local-shell:" + commandLine.ToLowerInvariant())));
+        StableId.From("elio-local-shell:" + commandLine.ToLowerInvariant());
 
     private static string Quote(string path) => path.Contains(' ') ? $"\"{path}\"" : path;
 

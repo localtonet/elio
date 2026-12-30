@@ -60,7 +60,8 @@ public static class UpdateCheck
     /// </summary>
     public static void Start()
     {
-        if (AppServices.MobileLayout || !AppServices.Settings.CheckForUpdates) return;
+        // The web version is the program's that serves it, which is what gets updated.
+        if (OperatingSystem.IsBrowser() || AppServices.MobileLayout || !AppServices.Settings.CheckForUpdates) return;
         if (Interlocked.Exchange(ref _started, 1) != 0) return;
 
         _ = RunAsync();

@@ -17,6 +17,9 @@ public sealed partial class WorkspaceView
         string? directory = pane.StartDirectory ?? host.Directory;
         Dictionary<string, string> environment = EnvironmentFor(host);
 
+        // A browser's shell is on the computer that serves it, and ends with the page.
+        if (OperatingSystem.IsBrowser()) return await AppServices.Connect.ShellAsync(host.Address, columns, rows, directory, environment, cancellation);
+
         bool kept = AppServices.Settings.KeepShellsRunning && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS();
         if (kept && Environment.ProcessPath is string program)
         {

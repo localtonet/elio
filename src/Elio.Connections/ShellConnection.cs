@@ -59,6 +59,17 @@ public sealed class ShellSudo
 
     public string User { get; }
 
+    private int _tries;
+
+    /// <summary>How often a password was given. It tells one that was typed again from one that is only still there.</summary>
+    internal int Tries
+    {
+        get
+        {
+            lock (_gate) return _tries;
+        }
+    }
+
     public bool HasPassword
     {
         get
@@ -95,6 +106,7 @@ public sealed class ShellSudo
         {
             _password = password;
             _refused = null;
+            _tries++;
         }
     }
 
@@ -178,7 +190,7 @@ public readonly record struct ShellStat(long Size, DateTime ModifiedUtc, bool Is
 /// <see cref="LsFolder"/>, and what is shown of an error is cut short and has its control characters taken out.
 /// </para>
 /// </remarks>
-public sealed class ShellConnection : IDisposable
+public sealed class ShellConnection : IShellFiles
 {
     /// <summary>What <c>dd</c> reads at a time. A place in a file is counted in these.</summary>
     internal const int Block = 64 * 1024;

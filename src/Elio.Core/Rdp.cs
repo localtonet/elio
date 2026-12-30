@@ -16,6 +16,9 @@ public sealed record RdpTarget(string Host, int Port, string User, string Passwo
     /// <summary>Connects to the server in place of <see cref="Host"/> and <see cref="Port"/> alone, as a way through SSH wants it.</summary>
     public Func<TcpClient, CancellationToken, Task>? Connect { get; init; }
 
+    /// <summary>What <see cref="Connect"/> goes through, for whoever makes the connection somewhere else.</summary>
+    public IDisposable? Way { get; init; }
+
     /// <summary>Share this computer's clipboard with the desktop. When set, connect on the UI thread.</summary>
     public bool Clipboard { get; init; }
 

@@ -70,6 +70,25 @@ jobs:
           dotnet list server/Elio.SyncServer package --vulnerable --include-transitive | tee -a vulnerable.txt
           ! grep -q 'has the following vulnerable packages' vulnerable.txt
 
+  # The web version is not part of the solution, since it needs a workload of its own, so it is built here: what only a
+  # browser cannot do shows up in this job and not at a release.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the terminal engine for a browser
+        run: sh build/native.sh browser-wasm
+
+      - name: Publish the web version
+        run: |
+          dotnet workload install wasm-tools
+          dotnet publish src/Elio.Browser -c Release -o publish
+
   # The Android app has code of its own that no desktop build compiles: the activity, its services, the QR code reader,
   # and what they call in the app. Without this job a change that breaks them is only seen when a release is made.
   # A Debug build compiles all of it and puts a package together. It needs no terminal engine, which native/out does

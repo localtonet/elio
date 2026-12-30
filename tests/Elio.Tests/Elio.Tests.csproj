@@ -18,6 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Elio.Core\Elio.Core.csproj" />
+    <ProjectReference Include="..\..\src\Elio.Remote\Elio.Remote.csproj" />
     <ProjectReference Include="..\..\src\Elio.Rdp\Elio.Rdp.csproj" />
     <ProjectReference Include="..\..\src\Elio.Sync\Elio.Sync.csproj" />
     <ProjectReference Include="..\..\src\Elio.UI\Elio.UI.csproj" />

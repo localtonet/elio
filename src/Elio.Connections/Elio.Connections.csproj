@@ -13,6 +13,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Elio.Tests" />
+    <!-- The web version's files are a FileConnection of their own, and the program that serves them copies through them. -->
+    <InternalsVisibleTo Include="Elio.Remote" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\vendor\SSH.NET\Renci.SshNet.csproj" />

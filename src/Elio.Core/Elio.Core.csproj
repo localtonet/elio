@@ -14,5 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Elio.Tests" />
+    <InternalsVisibleTo Include="Elio.UI" />
+    <InternalsVisibleTo Include="Elio.Remote" />
   </ItemGroup>
 </Project>

@@ -199,7 +199,7 @@ public static class LibraryFile
 
     // A remote forward lets the server reach into this computer's network wherever it listens, so only a
     // local or dynamic one that listens on this computer alone is harmless.
-    private static bool OpensToOthers(PortForward forward) =>
+    public static bool OpensToOthers(PortForward forward) =>
         forward.Kind == ForwardKind.Remote
         || !(forward.BindAddress.Equals("localhost", StringComparison.OrdinalIgnoreCase)
             || (System.Net.IPAddress.TryParse(forward.BindAddress.Trim('[', ']'), out System.Net.IPAddress? address) && System.Net.IPAddress.IsLoopback(address)));

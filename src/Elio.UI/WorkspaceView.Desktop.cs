@@ -60,7 +60,7 @@ public partial class WorkspaceView
         void Waiting(string text) => pane.ShowStatus(text, L.T("Give up"), () => cancel.Cancel());
         Waiting(L.T("Connecting to {0}...", host.Name));
 
-        SshTunnel? tunnel = null;
+        IDesktopWay? tunnel = null;
 
         // Whether the desktop got as far as showing its certificate.
         bool answered = false;
@@ -72,13 +72,14 @@ public partial class WorkspaceView
                 host,
                 () => { },
                 (text, _) => Dispatcher.UIThread.Post(() => { if (pane.ConnectCancel == cancel && pane.Session is null) Waiting(text); }),
-                (path, policy) => SshTunnel.OpenAsync(path, policy, login.Port, cancel.Token),
+                (path, policy) => AppServices.Connect.DesktopWayAsync(path, policy, login.Port, cancel.Token),
                 cancel.Token);
 
             DesktopSettings? settings = pane.View.Settings = AsItIsNow(host).Desktop;
             var target = new RdpTarget("127.0.0.1", tunnel.LocalPort, login.User, password, 0, 0)
             {
                 Connect = tunnel.ConnectAsync,
+                Way = tunnel,
 
                 // The way there is the SSH connection, whose other end was already checked, and Linux needs this.
                 AllowWithoutNla = true,

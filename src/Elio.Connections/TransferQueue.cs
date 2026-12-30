@@ -265,7 +265,8 @@ public sealed class TransferJob
 
     public string Target { get; }
 
-    internal IReadOnlyList<string> LocalSources { get; }
+    /// <summary>What an upload reads on this computer.</summary>
+    public IReadOnlyList<string> LocalSources { get; }
 
     internal IReadOnlyList<RemoteEntry> RemoteSources { get; }
 

@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Elio.Core;
 
 namespace Elio.UI;
 
@@ -32,7 +32,6 @@ public sealed class McpHttpServer : IAsyncDisposable
     /// <summary>Where the messages are POSTed. The secret may follow it as one more part.</summary>
     public const string Path = "/mcp";
 
-    private const int MaxHeadBytes = 16 * 1024;
     private const int MaxBodyBytes = 1024 * 1024;
     private const int MaxConnections = 32;
 
@@ -125,21 +124,21 @@ public sealed class McpHttpServer : IAsyncDisposable
             {
                 client.NoDelay = true;
                 NetworkStream stream = client.GetStream();
-                var connection = new Connection(stream);
+                var connection = new SmallHttp.Reader(stream);
                 while (!_stop.IsCancellationRequested)
                 {
-                    Head? head;
+                    SmallHttp.Head? head;
                     using (var idle = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
                     {
                         idle.CancelAfter(IdleTimeout);
                         try
                         {
-                            head = await ReadHeadAsync(connection, idle.Token).ConfigureAwait(false);
+                            head = await connection.ReadHeadAsync(idle.Token).ConfigureAwait(false);
                         }
-                        catch (RefusedException refused)
+                        catch (SmallHttp.RefusedException refused)
                         {
                             await WriteAsync(stream, refused.Status, refused.Message, keepOpen: false, _stop.Token).ConfigureAwait(false);
-                            await CloseGentlyAsync(client.Client, stream).ConfigureAwait(false);
+                            await SmallHttp.CloseGentlyAsync(client.Client, stream).ConfigureAwait(false);
                             return;
                         }
                     }
@@ -148,7 +147,7 @@ public sealed class McpHttpServer : IAsyncDisposable
                     if (!await RespondAsync(connection, stream, head).ConfigureAwait(false)) break;
                 }
 
-                await CloseGentlyAsync(client.Client, stream).ConfigureAwait(false);
+                await SmallHttp.CloseGentlyAsync(client.Client, stream).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
@@ -161,39 +160,13 @@ public sealed class McpHttpServer : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Says it is done sending, then reads a little of what may still be coming, such as the body of a request that
-    /// was turned away. Closed with unread data, the connection would be reset, and the answer could be lost with it.
-    /// </summary>
-    private static async Task CloseGentlyAsync(Socket socket, Stream stream)
-    {
-        try
-        {
-            socket.Shutdown(SocketShutdown.Send);
-            using var linger = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            var sink = new byte[4096];
-            int total = 0;
-            while (total < 64 * 1024)
-            {
-                int read = await stream.ReadAsync(sink, linger.Token).ConfigureAwait(false);
-                if (read == 0) break;
-                total += read;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
-        {
-        }
-    }
-
     /// <returns>Whether the connection may carry another request.</returns>
-    private async Task<bool> RespondAsync(Connection connection, Stream stream, Head head)
+    private async Task<bool> RespondAsync(SmallHttp.Reader connection, Stream stream, SmallHttp.Head head)
     {
         CancellationToken stop = _stop.Token;
 
         // An answer that is not 2xx closes the connection, since a body it did not read may still be on its way.
-        string target = head.Target;
-        int end = target.IndexOfAny(['?', '#']);
-        string path = end >= 0 ? target[..end] : target;
+        string path = head.Path;
         string? secretInPath;
         if (path == Path || path == Path + "/")
         {
@@ -241,15 +214,15 @@ public sealed class McpHttpServer : IAsyncDisposable
         {
             using var slow = CancellationTokenSource.CreateLinkedTokenSource(stop);
             slow.CancelAfter(BodyTimeout);
-            body = await ReadBodyAsync(connection, head, slow.Token).ConfigureAwait(false);
+            body = await connection.ReadBodyAsync(head, MaxBodyBytes, slow.Token).ConfigureAwait(false);
         }
-        catch (RefusedException refused)
+        catch (SmallHttp.RefusedException refused)
         {
             await WriteAsync(stream, refused.Status, refused.Message, keepOpen: false, stop).ConfigureAwait(false);
             return false;
         }
 
-        bool keepOpen = KeepOpen(head);
+        bool keepOpen = head.KeepOpen;
         string text = Encoding.UTF8.GetString(body);
         (int status, byte[]? reply) = await McpMessages.AnswerAsync(text, _handle).ConfigureAwait(false);
         await WriteJsonAsync(stream, status, reply, keepOpen, stop).ConfigureAwait(false);
@@ -260,188 +233,9 @@ public sealed class McpHttpServer : IAsyncDisposable
     private bool Matches(string? given) =>
         given is { Length: > 0 } && CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(given)), _secretHash);
 
-    private static bool KeepOpen(Head head) =>
-        !head.Http10 && !(head.Headers.TryGetValue("Connection", out string? connection) && connection.Contains("close", StringComparison.OrdinalIgnoreCase));
-
-    private static async Task<Head?> ReadHeadAsync(Connection connection, CancellationToken cancellation)
-    {
-        connection.Budget = MaxHeadBytes;
-
-        // Empty lines before a request are allowed, and skipped.
-        string? first;
-        do
-        {
-            first = await connection.ReadLineAsync(cancellation).ConfigureAwait(false);
-            if (first is null) return null;
-        }
-        while (first.Length == 0);
-
-        string[] parts = first.Split(' ');
-        if (parts.Length != 3 || parts[0].Length == 0 || parts[1].Length == 0 || !parts[2].StartsWith("HTTP/1.", StringComparison.Ordinal))
-            throw new RefusedException(400, "That is not an HTTP/1.1 request.");
-
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        while (true)
-        {
-            string line = await connection.ReadLineAsync(cancellation).ConfigureAwait(false) ?? throw new IOException("The connection closed in the middle of a request.");
-            if (line.Length == 0) break;
-
-            // A header carried on to a second line is old and not allowed, and neither is space before the colon.
-            int colon = line.IndexOf(':');
-            if (colon <= 0 || (line[0] is ' ' or '\t') || line.AsSpan(0, colon).ContainsAny(' ', '\t'))
-                throw new RefusedException(400, "A header line is malformed.");
-
-            string name = line[..colon];
-            string value = line[(colon + 1)..].Trim(' ', '\t');
-            headers[name] = headers.TryGetValue(name, out string? earlier) ? earlier + ", " + value : value;
-        }
-
-        return new Head(parts[0], parts[1], parts[2] == "HTTP/1.0", headers);
-    }
-
-    private static async Task<byte[]> ReadBodyAsync(Connection connection, Head head, CancellationToken cancellation)
-    {
-        if (head.Headers.TryGetValue("Transfer-Encoding", out string? coding))
-        {
-            // Both at once is how one request is smuggled inside another, so it is refused rather than guessed at.
-            if (head.Headers.ContainsKey("Content-Length")) throw new RefusedException(400, "A request cannot have both Transfer-Encoding and Content-Length.");
-            if (!coding.Equals("chunked", StringComparison.OrdinalIgnoreCase)) throw new RefusedException(501, "Only the chunked transfer coding is understood.");
-
-            using var body = new MemoryStream();
-            while (true)
-            {
-                connection.Budget = MaxHeadBytes;
-                string line = await connection.ReadLineAsync(cancellation).ConfigureAwait(false) ?? throw new IOException("The connection closed in the middle of a body.");
-                int semicolon = line.IndexOf(';');
-                string size = (semicolon >= 0 ? line[..semicolon] : line).Trim(' ', '\t');
-                if (size.Length == 0 || !int.TryParse(size, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int length) || length < 0)
-                    throw new RefusedException(400, "A chunk's size is malformed.");
-                if (length == 0) break;
-                if (body.Length + length > MaxBodyBytes) throw new RefusedException(413, $"A body may be at most {MaxBodyBytes / 1024} KB.");
-
-                body.Write(await connection.ReadExactlyAsync(length, cancellation).ConfigureAwait(false));
-                if (await connection.ReadLineAsync(cancellation).ConfigureAwait(false) is not { Length: 0 }) throw new RefusedException(400, "A chunk does not end where its size says.");
-            }
-
-            // Trailing headers, if any, end with an empty line. Nothing in them is used.
-            while (await connection.ReadLineAsync(cancellation).ConfigureAwait(false) is { Length: > 0 })
-            {
-            }
-
-            return body.ToArray();
-        }
-
-        if (!head.Headers.TryGetValue("Content-Length", out string? declared)) return [];
-
-        // Only one plain number counts. Two different lengths joined by a comma would make the end of the body a guess.
-        if (!int.TryParse(declared, NumberStyles.None, CultureInfo.InvariantCulture, out int count)) throw new RefusedException(400, "Content-Length is malformed.");
-        if (count > MaxBodyBytes) throw new RefusedException(413, $"A body may be at most {MaxBodyBytes / 1024} KB.");
-        return count == 0 ? [] : await connection.ReadExactlyAsync(count, cancellation).ConfigureAwait(false);
-    }
-
     private static Task WriteJsonAsync(Stream stream, int status, byte[]? body, bool keepOpen, CancellationToken cancellation) =>
-        WriteRawAsync(stream, status, body is null ? null : "application/json", body, keepOpen, [], cancellation);
+        SmallHttp.WriteAsync(stream, status, body is null ? null : "application/json", body, keepOpen, [], cancellation);
 
     private static Task WriteAsync(Stream stream, int status, string message, bool keepOpen, CancellationToken cancellation, params (string Name, string Value)[] headers) =>
-        WriteRawAsync(stream, status, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(message + "\n"), keepOpen, headers, cancellation);
-
-    private static async Task WriteRawAsync(Stream stream, int status, string? type, byte[]? body, bool keepOpen, (string Name, string Value)[] headers, CancellationToken cancellation)
-    {
-        var head = new StringBuilder();
-        head.Append("HTTP/1.1 ").Append(status.ToString(CultureInfo.InvariantCulture)).Append(' ').Append(Reason(status)).Append("\r\n");
-        if (type is not null) head.Append("Content-Type: ").Append(type).Append("\r\n");
-        head.Append("Content-Length: ").Append((body?.Length ?? 0).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-
-        // What a command printed must not be kept by anything the answer passes through on its way.
-        head.Append("Cache-Control: no-store\r\n");
-        if (!keepOpen) head.Append("Connection: close\r\n");
-        foreach ((string name, string value) in headers) head.Append(name).Append(": ").Append(value).Append("\r\n");
-        head.Append("\r\n");
-
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head.ToString()), cancellation).ConfigureAwait(false);
-        if (body is { Length: > 0 }) await stream.WriteAsync(body, cancellation).ConfigureAwait(false);
-        await stream.FlushAsync(cancellation).ConfigureAwait(false);
-    }
-
-    private static string Reason(int status) => status switch
-    {
-        200 => "OK",
-        202 => "Accepted",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        413 => "Content Too Large",
-        415 => "Unsupported Media Type",
-        431 => "Request Header Fields Too Large",
-        501 => "Not Implemented",
-        _ => "Status",
-    };
-
-    private sealed record Head(string Method, string Target, bool Http10, Dictionary<string, string> Headers);
-
-    /// <summary>A request that is answered with an error status and the connection closed.</summary>
-    private sealed class RefusedException(int status, string message) : Exception(message)
-    {
-        public int Status { get; } = status;
-    }
-
-    /// <summary>Reads lines and exact amounts from a connection, with what was read ahead kept for the next read.</summary>
-    private sealed class Connection(Stream stream)
-    {
-        private readonly byte[] _buffer = new byte[8192];
-        private int _start;
-        private int _end;
-
-        /// <summary>How many more bytes the lines being read may take, before the request is refused as too large.</summary>
-        public int Budget { get; set; }
-
-        /// <summary>One line, without its line break. Null if the connection closed before it started.</summary>
-        public async Task<string?> ReadLineAsync(CancellationToken cancellation)
-        {
-            var line = new List<byte>();
-            while (true)
-            {
-                if (_start == _end && !await FillAsync(cancellation).ConfigureAwait(false))
-                {
-                    if (line.Count == 0) return null;
-                    throw new IOException("The connection closed in the middle of a line.");
-                }
-
-                byte next = _buffer[_start++];
-                if (--Budget < 0) throw new RefusedException(431, $"A request's head may be at most {MaxHeadBytes / 1024} KB.");
-                if (next == (byte)'\n')
-                {
-                    if (line.Count > 0 && line[^1] == (byte)'\r') line.RemoveAt(line.Count - 1);
-                    return Encoding.Latin1.GetString(line.ToArray());
-                }
-
-                line.Add(next);
-            }
-        }
-
-        public async Task<byte[]> ReadExactlyAsync(int count, CancellationToken cancellation)
-        {
-            var data = new byte[count];
-            int got = 0;
-            while (got < count)
-            {
-                if (_start == _end && !await FillAsync(cancellation).ConfigureAwait(false)) throw new IOException("The connection closed before the whole body arrived.");
-
-                int take = Math.Min(count - got, _end - _start);
-                Buffer.BlockCopy(_buffer, _start, data, got, take);
-                _start += take;
-                got += take;
-            }
-
-            return data;
-        }
-
-        private async Task<bool> FillAsync(CancellationToken cancellation)
-        {
-            _start = 0;
-            _end = await stream.ReadAsync(_buffer, cancellation).ConfigureAwait(false);
-            return _end > 0;
-        }
-    }
+        SmallHttp.WriteAsync(stream, status, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(message + "\n"), keepOpen, headers, cancellation);
 }

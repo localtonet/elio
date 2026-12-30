@@ -29,7 +29,7 @@ public sealed partial class TransferQueue
         path => server.CreateFileAsync(path, cancellation),
         path => server.DeleteFileAsync(path, server.Lost));
 
-    private static Place On(ShellConnection server, CancellationToken cancellation) => OnServer(
+    private static Place On(IShellFiles server, CancellationToken cancellation) => OnServer(
         async path => await server.StatAsync(path, cancellation).ConfigureAwait(false) is not null,
         path => server.CreateFileAsync(path, cancellation),
         path => server.DeleteAsync(path, folderWithContents: false, CancellationToken.None));

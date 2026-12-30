@@ -235,7 +235,7 @@ public sealed partial class HostListView : UserControl
         if (ShowsBrand) layout.Children.Add(Docked(Brand(), Dock.Top));
         layout.Children.Add(header);
         layout.Children.Add(_filter);
-        Localtonet = new LocaltonetPanel(dialogs);
+        Localtonet = new LocaltonetPanel(dialogs) { IsVisible = LocaltonetShown };
         layout.Children.Add(Docked(Maker(), Dock.Bottom));
         layout.Children.Add(Docked(Footer(), Dock.Bottom));
         layout.Children.Add(Docked(snippets, Dock.Bottom));
@@ -307,12 +307,15 @@ public sealed partial class HostListView : UserControl
     }
 
     /// <summary>The Localtonet devices that have a row here: none while the user has that section hidden.</summary>
-    private static IReadOnlyList<HostEntry> ListedDevices => AppServices.Settings.ShowLocaltonet ? AppServices.Localtonet.Devices : [];
+    // Not in a browser yet: signing in and reaching a device both need what a browser does not have.
+    private static bool LocaltonetShown => !OperatingSystem.IsBrowser() && AppServices.Settings.ShowLocaltonet;
+
+    private static IReadOnlyList<HostEntry> ListedDevices => LocaltonetShown ? AppServices.Localtonet.Devices : [];
 
     private void ShowOrHideLocaltonet()
     {
-        if (Localtonet.IsVisible == AppServices.Settings.ShowLocaltonet) return;
-        Localtonet.IsVisible = AppServices.Settings.ShowLocaltonet;
+        if (Localtonet.IsVisible == LocaltonetShown) return;
+        Localtonet.IsVisible = LocaltonetShown;
         ShowDevicesChanged();
     }
 
@@ -385,8 +388,8 @@ public sealed partial class HostListView : UserControl
             return button;
         }
 
-        // In two lines where the list was made too narrow for one.
-        return new WrapPanel
+        // In a browser both are for the program that serves it: it syncs, and AI tools run beside its terminals.
+        var entries = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             ItemSpacing = 2,
@@ -404,6 +407,12 @@ public sealed partial class HostListView : UserControl
                 Entry(ElioStyle.IconSearch, L.T("Command palette"), "palette"),
             },
         };
+        if (OperatingSystem.IsBrowser())
+        {
+            foreach (Control entry in entries.Children.Where(c => c.Tag is "footer-sync" or "footer-ai-panel").ToList()) entries.Children.Remove(entry);
+        }
+
+        return entries;
     }
 
     /// <summary>Opens the usual shell of this computer, and beside that, with an arrow or a right click, any other one.</summary>
@@ -1140,7 +1149,7 @@ public sealed partial class HostListView : UserControl
             }
 
             _selectedFrom = host.Id;
-            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || (OperatingSystem.IsMacOS() && e.KeyModifiers.HasFlag(KeyModifiers.Meta))) ToggleSelected(host);
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Control) || (DeviceKeyboard.Mac && e.KeyModifiers.HasFlag(KeyModifiers.Meta))) ToggleSelected(host);
             else if (_selected.Contains(host.Id)) click = true;
             else if (_selected.Count > 0) ClearSelection();
         };

@@ -124,11 +124,19 @@ public partial class MainView
         // An RSA key of this size takes a few seconds to find, so it is made off the window's thread, behind a
         // dialog that can be cancelled.
         GeneratedKey? made = null;
-        bool finished = await Dialogs.WaitAsync(L.T("Generate key"), L.T("Making the key..."), null, null, _ =>
+        bool finished;
+        try
         {
-            made = SshKeys.Generate(request.Type, request.Name, request.Passphrase);
-            return Task.CompletedTask;
-        });
+            finished = await Dialogs.WaitAsync(L.T("Generate key"), L.T("Making the key..."), null, null,
+                async cancellation => made = await AppServices.Connect.GenerateKeyAsync(request.Type, request.Name, request.Passphrase, cancellation));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // In a browser the program that serves it makes the key, and may not be there to.
+            await Dialogs.ShowMessageAsync(L.T("Generate key"), ex.Message);
+            return;
+        }
+
         if (!finished || made is null) return;
 
         var identity = new Identity { Name = request.Name, User = request.User, Kind = IdentityKind.Key, PublicKey = made.PublicKey };

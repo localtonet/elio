@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0f1216">
+<title>Elio</title>
+<!-- Both are served by Elio itself, which the login page asks for them too. -->
+<link rel="icon" href="./favicon.ico" sizes="32x32">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0f1216; color: #9aa3ae; font: 15px system-ui, sans-serif; }
+/* Nothing here scrolls, not even on the browser's own account: a phone's browser would scroll the page, or the box the
+   window is in, to show the hidden field that takes the keyboard's letters, and the window would go out of sight. */
+#out { position: fixed; inset: 0; overflow: clip !important; }
+/* What is seen until the window is there, which the first time takes a download. */
+#splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1rem; padding: 1rem; text-align: center; background: #0f1216; }
+#splash[hidden] { display: none; }
+#splash img { width: 96px; height: 96px; }
+#splash h1 { margin: 0; font-size: 1.6rem; color: #e8e6e3; }
+#bar { width: 12rem; height: 4px; border-radius: 2px; background: #232a33; overflow: hidden; }
+#bar i { display: block; width: 30%; height: 100%; border-radius: 2px; background: #ffb020; animation: waiting 1.2s ease-in-out infinite; }
+/* Once it is known how much is still to come, the bar says so. */
+#bar.known i { animation: none; transition: width .2s; }
+@keyframes waiting { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { #bar i { animation: none; } }
+#splash.said #bar { display: none; }
+#said:empty { display: none; }
+</style>
+<script type="module" src="./main.js"></script>
+</head>
+<body>
+<div id="out"></div>
+<div id="splash">
+<img src="./icon.svg" alt="">
+<h1>Elio</h1>
+<div id="bar"><i></i></div>
+<div id="said" role="status"></div>
+</div>
+</body>
+</html>

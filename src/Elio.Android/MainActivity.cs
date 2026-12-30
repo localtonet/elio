@@ -154,7 +154,7 @@ public class MainActivity : AvaloniaMainActivity
     // Keeps Elio running out of sight while AI tools may reach it from elsewhere, and only then.
     private void FollowAiTools() => RunOnUiThread(() =>
     {
-        if (AppServices.Settings.McpRelayEnabled || AppServices.Settings.McpHttpEnabled) AskToShowNotifications();
+        if (AiToolsService.Wanted) AskToShowNotifications();
         AiToolsService.Follow(this);
     });
 

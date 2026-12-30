@@ -8,12 +8,15 @@
 # It builds on Linux because installing the library creates symlinks, which Windows refuses by default.
 # Android targets need the Linux NDK in ANDROID_NDK_HOME.
 # Apple platforms use the official XCFramework instead, which has to be built on a Mac.
+# browser-wasm is the engine of the web version: a static library that the .NET WebAssembly build links in,
+# with the changes in build/ghostty-wasm.patch.
 set -eu
 
 ZIG_VERSION=0.17.1
 ZIG_SHA256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
 GHOSTTY_VERSION=1.0.0
 
+PATCH=$(pwd)/build/ghostty-wasm.patch
 ROOT=$(pwd)/native
 DOWNLOADS=$ROOT/downloads
 WORK=$(mktemp -d)
@@ -53,20 +56,34 @@ target_of() {
         android-arm64) echo aarch64-linux-android.24 ;;
         android-x64) echo x86_64-linux-android.24 ;;
         android-arm) echo arm-linux-androideabi.24 ;;
+        browser-wasm) echo wasm32-freestanding ;;
         *) echo "Unknown target: $1" >&2; exit 1 ;;
     esac
 }
 
-[ $# -gt 0 ] || set -- win-x64 win-arm64 linux-x64 linux-arm64 android-arm64 android-arm android-x64
+[ $# -gt 0 ] || set -- win-x64 win-arm64 linux-x64 linux-arm64 android-arm64 android-arm android-x64 browser-wasm
 
 failed=""
 for rid in "$@"; do
     echo "== $rid"
     prefix=$WORK/out/$rid
+    source=$WORK/$SOURCE
+    cpu="-Dcpu=baseline"
+    lib=""
+    if [ "$rid" = browser-wasm ]; then
+        # A patched copy, so that the other targets build from the source as it was released. A release the patch
+        # no longer fits stops the build here rather than making a library that crashes in the browser.
+        source=$WORK/wasm-source
+        cp -r "$WORK/$SOURCE" "$source"
+        (cd "$source" && patch -p1 -F0 < "$PATCH") || { failed="$failed $rid"; continue; }
+        # No bulk memory: the tools of the .NET workload that optimize the whole program cannot take it.
+        cpu="-Dcpu=mvp+simd128+sign_ext+mutable_globals+multivalue+reference_types"
+        lib="-Demit-lib-vt"
+    fi
 
     # A reused cache can crash Zig 0.17, so each target starts from an empty one.
-    if ! (cd "$WORK/$SOURCE" && ZIG_GLOBAL_CACHE_DIR=$WORK/cache/$rid "$ZIG" build \
-        -Doptimize=ReleaseFast -Dcpu=baseline -Dstrip=true "-Dtarget=$(target_of "$rid")" \
+    if ! (cd "$source" && ZIG_GLOBAL_CACHE_DIR=$WORK/cache/$rid "$ZIG" build $lib \
+        -Doptimize=ReleaseFast "$cpu" -Dstrip=true "-Dtarget=$(target_of "$rid")" \
         --prefix "$prefix" --system "$DEPS"); then
         failed="$failed $rid"
         continue
@@ -78,6 +95,10 @@ for rid in "$@"; do
         win-*)
             mkdir -p "$out/bin"
             cp "$prefix/bin/ghostty-vt.dll" "$out/bin/"
+            ;;
+        browser-wasm)
+            mkdir -p "$out/lib"
+            cp "$prefix/lib/libghostty-vt.a" "$out/lib/libghostty-vt.a"
             ;;
         *)
             mkdir -p "$out/lib"

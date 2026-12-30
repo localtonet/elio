@@ -18,9 +18,9 @@ namespace Elio.UI;
 public partial class WorkspaceView
 {
     /// <summary>Whether this build can show a Mac's screen: it has the helper to send and a decoder for its video.</summary>
-    internal static bool MacScreenAvailable => Decoders is not null && MacScreenLauncher.Helper is not null;
+    internal static bool MacScreenAvailable => OperatingSystem.IsBrowser() || (Decoders is not null && MacScreenLauncher.Helper is not null);
 
-    private static Func<int, int, IVideoDecoder>? Decoders => MacScreenSupport.Decoder ?? (OperatingSystem.IsWindows() ? WindowsDecoder : null);
+    internal static Func<int, int, IVideoDecoder>? Decoders => MacScreenSupport.Decoder ?? (OperatingSystem.IsWindows() ? WindowsDecoder : null);
 
     private static IVideoDecoder WindowsDecoder(int width, int height) => OperatingSystem.IsWindows() ? new WindowsH264Decoder(width, height) : throw new PlatformNotSupportedException();
 
@@ -53,7 +53,7 @@ public partial class WorkspaceView
         void Offer(string message) => pane.ShowStatus(message, L.T("Reconnect"), () => _ = pane.Owner.ConnectMacScreenAsync(pane, interactive: true));
 
         await pane.EndSessionAsync();
-        if (Decoders is not { } decoders) return;
+        if (!MacScreenAvailable) return;
         if (interactive && !await EnsureSecretsAsync(host))
         {
             Offer(L.T("A password is needed for {0}.", host.Name));
@@ -66,19 +66,23 @@ public partial class WorkspaceView
 
         try
         {
-            MacScreenLink link = await WithLoginChecksAsync(host, () => { }, static (_, _) => { }, (path, policy) => MacScreenLauncher.StartAsync(path, policy, MacScreenSupport.Wish(), cancel.Token), cancel.Token);
+            IMacScreenSession session = await WithLoginChecksAsync(host, () => { }, static (_, _) => { }, (path, policy) => AppServices.Connect.MacScreenAsync(path, policy, MacScreenSupport.Wish(), Decoders, cancel.Token), cancel.Token);
             if (cancel.IsCancellationRequested)
             {
-                link.Dispose();
+                await session.DisposeAsync();
                 return;
             }
 
             ServerSystems.Shared.Learn(host, ServerSystem.Mac, AppServices.Library.Hosts);
-            var session = new MacScreenSession(link, decoders) { Paused = _appInBackground };
+            session.Paused = _appInBackground;
             pane.Session = session;
             pane.View.Attach(session);
             Follow(pane, session);
-            if (!AppServices.MobileLayout) ShareClipboard(pane, session);
+            if (!AppServices.MobileLayout)
+            {
+                if (session is MacScreenSession local) ShareClipboard(pane, local);
+                else ShareClipboardOnPaste(pane, session);
+            }
             session.Start();
             if (pane.Tab?.Active == pane) pane.View.Focus();
             var shown = System.Diagnostics.Stopwatch.StartNew();
@@ -128,7 +132,7 @@ public partial class WorkspaceView
                     await WithLoginChecksAsync(host, () => { }, static (_, _) => { }, async (path, policy) =>
                     {
                         // What logs in to a Localtonet device is a ticket and nobody's password.
-                        await MacLoginWindow.InstallAsync(path, policy, given ?? (own && !host.Localtonet ? path[^1].Password : null), cancel.Token);
+                        await AppServices.Connect.MacLoginWindowAsync(path, policy, given ?? (own && !host.Localtonet ? path[^1].Password : null), cancel.Token);
                         return true;
                     }, cancel.Token);
                     break;
@@ -159,7 +163,7 @@ public partial class WorkspaceView
     private static void PauseMacScreens(bool paused) => Dispatcher.UIThread.Post(() =>
     {
         foreach (RdpPane pane in All.SelectMany(w => w._tabs).SelectMany(t => t.AllPanes).OfType<RdpPane>())
-            if (pane.Session is MacScreenSession session) session.Paused = paused;
+            if (pane.Session is IMacScreenSession session) session.Paused = paused;
     });
 
     // Files dropped on the Mac's screen go to its desktop, over SFTP like any other transfer.
@@ -170,24 +174,42 @@ public partial class WorkspaceView
             ResolveConflict = (_, path) => Dispatcher.UIThread.InvokeAsync(() => pane.Owner._dialogs.AskConflictAsync(path)),
         };
         var list = new TransferListView(queue, _dialogs) { MaxHeight = 160, IsVisible = false };
-        queue.Changed += () => Dispatcher.UIThread.Post(() => list.IsVisible = queue.Jobs.Count > 0);
+        queue.Changed += () => Dispatcher.UIThread.Post(() =>
+        {
+            list.IsVisible = queue.Jobs.Count > 0;
+
+            // In a browser what was dropped is a copy in its memory, which is let go once it is on the Mac.
+            if (OperatingSystem.IsBrowser()) DeviceFiles.Sent(queue.Jobs.Where(j => j.State == TransferState.Completed).SelectMany(j => j.LocalSources));
+        });
         pane.AddTransfers(queue, list);
 
         DragDrop.SetAllowDrop(pane.Frame, true);
         DragDrop.AddDragOverHandler(pane.Frame, (_, e) =>
         {
             if (!e.DataTransfer.Contains(DataFormat.File)) return;
-            e.DragEffects = pane.Session is MacScreenSession ? DragDropEffects.Copy : DragDropEffects.None;
+            e.DragEffects = pane.Session is IMacScreenSession ? DragDropEffects.Copy : DragDropEffects.None;
             e.Handled = true;
         });
         DragDrop.AddDropHandler(pane.Frame, (_, e) =>
         {
-            if (pane.Session is not MacScreenSession session || e.DataTransfer.TryGetFiles() is not { Length: > 0 } items) return;
+            if (pane.Session is not IMacScreenSession session || e.DataTransfer.TryGetFiles() is not { Length: > 0 } items) return;
             e.Handled = true;
-
-            var paths = items.Select(item => item.TryGetLocalPath()).OfType<string>().ToList();
-            if (paths.Count > 0 && session.Home.Length > 0) queue.Upload(paths, session.Home.TrimEnd('/') + "/Desktop");
+            if (session.Home.Length > 0) _ = pane.Owner.UploadDroppedAsync(pane, queue, items, session.Home.TrimEnd('/') + "/Desktop");
         });
+    }
+
+    private async Task UploadDroppedAsync(RdpPane pane, TransferQueue queue, IStorageItem[] items, string into)
+    {
+        try
+        {
+            // A file dropped on a browser has no path there, and is copied to where it has one.
+            List<string> paths = OperatingSystem.IsBrowser() ? await DeviceFiles.PathsOfAsync(items) : items.Select(item => item.TryGetLocalPath()).OfType<string>().ToList();
+            if (paths.Count > 0) queue.Upload(paths, into);
+        }
+        catch (IOException ex)
+        {
+            await _dialogs.ShowMessageAsync(pane.Host.Name, ex.Message);
+        }
     }
 
     // Text copied on either computer can be pasted on the other, and files copied here can be pasted on the Mac.
@@ -293,6 +315,68 @@ public partial class WorkspaceView
         });
     }
 
+    // A browser lets a page read the clipboard only when a key or a button asks for it, so what is on it is taken over
+    // at the moment it is pasted. Files copied on the computer cannot be read by a page at all; they are dropped instead.
+    internal static void ShareClipboardOnPaste(RdpPane pane, IMacScreenSession session)
+    {
+        // What was last seen on this computer's clipboard, and whether the Mac has copied something since it was given.
+        string? seen = null;
+        bool newerThere = false;
+        bool reading = false;
+
+        async Task PasteAsync()
+        {
+            try
+            {
+                if (TopLevel.GetTopLevel(pane.View)?.Clipboard is { } clipboard)
+                {
+                    string? text = (await clipboard.TryGetTextAsync())?.Replace("\r\n", "\n");
+                    if (pane.Session != session || string.IsNullOrEmpty(text) || (newerThere && text == seen)) return;
+                    (seen, newerThere) = (text, false);
+                    session.SetClipboard(text);
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The browser does not let it be read. The Mac pastes what it has.
+            }
+            finally
+            {
+                reading = false;
+                if (pane.Session == session) session.Paste();
+            }
+        }
+
+        session.Pasting = () =>
+        {
+            if (!reading)
+            {
+                reading = true;
+                _ = PasteAsync();
+            }
+
+            return true;
+        };
+
+        session.ClipboardReceived += text => Dispatcher.UIThread.Post(async () =>
+        {
+            if (pane.Session != session) return;
+
+            // Should this computer's clipboard not take it, what it holds is older and must not go over it.
+            newerThere = true;
+            if (TopLevel.GetTopLevel(pane.View)?.Clipboard is not { } clipboard) return;
+            try
+            {
+                await clipboard.SetTextAsync(text);
+                seen = text;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The browser does not let it be written.
+            }
+        });
+    }
+
     // A file cannot be pasted from another computer, so it is sent first and the Mac's clipboard is then given the
     // copy of it there. True when the clipboard holds it.
     private async Task<bool> SendFilesAsync(RdpPane pane, MacScreenSession session, List<string> files)
@@ -336,7 +420,7 @@ public partial class WorkspaceView
     internal static extern uint GetClipboardSequenceNumber();
 
     // What lies over the picture: the wait for it, or what the Mac has yet to allow.
-    private void Follow(RdpPane pane, MacScreenSession session)
+    private void Follow(RdpPane pane, IMacScreenSession session)
     {
         MacScreenAccess? access = null;
         bool seen = false;

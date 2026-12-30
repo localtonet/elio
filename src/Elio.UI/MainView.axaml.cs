@@ -68,7 +68,7 @@ public partial class MainView : UserControl
         Elio.Connections.PasswordManagers.AskBitwardenPassword = AskBitwardenPasswordAsync;
 
         // AI tools work in a process of their own; this is how the window gets to say what they did.
-        if (!AppServices.MobileLayout)
+        if (!AppServices.MobileLayout && !OperatingSystem.IsBrowser())
         {
             // The line says that something happened; the column it opens shows the commands and what they printed.
             AiRuns.Watch();
@@ -257,7 +257,9 @@ public partial class MainView : UserControl
         // The window can be up before the platform has said how the app is put away, so that is asked for on the press.
         top.BackRequested -= OnBackRequested;
         top.BackRequested += OnBackRequested;
-        if (top.InputPane is not { } keyboard) return;
+        // A browser's page makes the window itself smaller while the keyboard is up (see main.js). Making room here as
+        // well took the keyboard's height off twice, and left nothing to see.
+        if (OperatingSystem.IsBrowser() || top.InputPane is not { } keyboard) return;
 
         // Android takes the keyboard away from an app that is left and does not say so on the way back, which left its
         // room empty. So the keyboard is let go of on the way out, and a tap brings it back.
@@ -492,7 +494,7 @@ public partial class MainView : UserControl
         List<HostEntry> containers;
         try
         {
-            containers = await Elio.Connections.DockerContainers.ListAsync(CancellationToken.None);
+            containers = await AppServices.Connect.ContainersAsync(kubernetes: false, CancellationToken.None);
         }
         catch (IOException ex)
         {
@@ -516,7 +518,7 @@ public partial class MainView : UserControl
         List<HostEntry> pods;
         try
         {
-            pods = await Elio.Connections.KubernetesPods.ListAsync(CancellationToken.None);
+            pods = await AppServices.Connect.ContainersAsync(kubernetes: true, CancellationToken.None);
         }
         catch (IOException ex)
         {
@@ -665,15 +667,31 @@ public partial class MainView : UserControl
         }
 
         if (!AppServices.MobileLayout) items.Add(new(L.T("Check for updates"), L.T("App"), () => _ = UpdateCheck.CheckNowAsync(Workspace)));
-        items.AddRange(VaultItems());
-        items.AddRange(EarlierStateItems());
-        items.AddRange(PluginItems());
+        if (!OperatingSystem.IsBrowser())
+        {
+            items.AddRange(VaultItems());
+            items.AddRange(EarlierStateItems());
+            items.AddRange(PluginItems());
+        }
         // Only the snippets for the server in front, and those for every terminal.
         HostEntry? inFront = Workspace.ActiveHost;
         items.AddRange(HostList.Snippets
             .Where(s => SnippetScope.AppliesTo(s, inFront, AppServices.Library))
             .Select(s => new PaletteItem(s.Name, s.Folder is { Length: > 0 } folder ? folder : L.T("Command"), () => _ = RunSnippetAsync(s))));
         items.AddRange(HostItems());
+
+        // In a browser these are for the program that serves it, or need what a browser does not have.
+        if (OperatingSystem.IsBrowser())
+        {
+            string[] elsewhere =
+            [
+                L.T("Sync"), L.T("Back up everything to a file"), L.T("Restore from a backup file"),
+                L.T("Commands run by AI tools"), L.T("Connect an AI tool"),
+                L.T("Share this terminal / stop"), L.T("Share and let others type / stop"), L.T("Watch a shared terminal"),
+                L.T("New window"), L.T("Open Elio's data folder"), L.T("Check for updates"),
+            ];
+            items.RemoveAll(item => item.Detail == "Localtonet" || elsewhere.Contains(item.Title));
+        }
 
         if (await Dialogs.ChooseAsync(items, L.T("Search for a command or server")) is PaletteItem chosen) chosen.Run();
     }

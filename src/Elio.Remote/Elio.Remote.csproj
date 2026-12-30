@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The web version's two ends: what the browser asks and what the program answers, the server that serves the
+    browser, and the download of the files a browser needs. Kept in one place so that the two ends cannot drift
+    apart: both are built from the same source.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Elio.Core\Elio.Core.csproj" />
+    <ProjectReference Include="..\Elio.Terminal\Elio.Terminal.csproj" />
+    <ProjectReference Include="..\Elio.Connections\Elio.Connections.csproj" />
+  </ItemGroup>
+  <!-- The logo for a browser's tab and the pages before the window is there: the ones the program itself goes by. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\docs\icon.svg" LogicalName="icon.svg" />
+    <EmbeddedResource Include="..\Elio.Desktop\elio.ico" LogicalName="favicon.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Elio.Tests" />
+  </ItemGroup>
+</Project>

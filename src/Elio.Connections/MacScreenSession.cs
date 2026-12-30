@@ -9,7 +9,7 @@ namespace Elio.Connections;
 /// A Mac's screen as the desktop view knows one: pictures in, pointer and keys out. The messages are described in
 /// src/Elio.MacHost/main.swift.
 /// </summary>
-public sealed class MacScreenSession : IRdpSession
+public sealed class MacScreenSession : IMacScreenSession
 {
     private const byte Size = 1, Frame = 2, Allowed = 3, Pong = 4, Failure = 5, Ping = 7, WholePicture = 8, Arrived = 9, Copied = 10;
     private const int LargestMessage = 32 << 20;

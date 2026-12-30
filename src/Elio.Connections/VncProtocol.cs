@@ -11,6 +11,9 @@ public sealed record VncTarget(string Host, int Port)
     /// <summary>Connects to the server in place of <see cref="Host"/> and <see cref="Port"/> alone, as an <see cref="SshTunnel"/> wants it.</summary>
     public Func<TcpClient, CancellationToken, Task>? Connect { get; init; }
 
+    /// <summary>What <see cref="Connect"/> goes through, for whoever makes the connection somewhere else.</summary>
+    public IDesktopWay? Way { get; init; }
+
     /// <summary>
     /// The account to log in as, for a server that asks for one: a Mac's Screen Sharing does. Empty for the servers
     /// that know a password and nothing else.

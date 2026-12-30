@@ -16,7 +16,7 @@ namespace Elio.Connections;
 /// server may ask for no password, since only the server itself is meant to reach it, so whoever got in here would have
 /// the desktop at the other end.
 /// </remarks>
-public sealed class SshTunnel : IDisposable
+public sealed class SshTunnel : IDesktopWay
 {
     private readonly SshChain _chain;
     private readonly ForwardedPortLocal _forward;

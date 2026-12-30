@@ -92,16 +92,16 @@ public partial class WorkspaceView
     }
 
     // Asks on the UI thread, because the transfer queue calls this from its own.
-    private Task<ShellConnection> ConnectShellFilesAsync(HostEntry host, ShellSudo? sudo, Action<string, Uri?> report, CancellationToken cancellation) =>
+    private Task<IShellFiles> ConnectShellFilesAsync(HostEntry host, ShellSudo? sudo, Action<string, Uri?> report, CancellationToken cancellation) =>
         Dispatcher.UIThread.InvokeAsync(async () =>
         {
             string? password = null;
-            ShellConnection connection = await WithLoginChecksAsync(host, () => { }, report, (path, policy) =>
+            IShellFiles connection = await WithLoginChecksAsync(host, () => { }, report, (path, policy) =>
             {
                 // What logs in to a Localtonet device is a ticket for that one connection and nobody's password, so sudo is
                 // never given it. Nor is it given what opens a private key: an endpoint keeps that apart from a password.
                 password = host.Localtonet ? null : path[^1].Password;
-                return ShellConnection.ConnectAsync(path, policy, sudo, cancellation);
+                return AppServices.Connect.ShellFilesAsync(path, policy, sudo, cancellation);
             }, cancellation);
 
             try
@@ -121,7 +121,7 @@ public partial class WorkspaceView
     /// in to with, since that is the one most servers ask for, and only where there is none or it was not accepted is the user
     /// asked. No password is tried twice by itself: a server locks an account after a few wrong ones.
     /// </summary>
-    private async Task OpenShellFilesAsync(ShellConnection connection, HostEntry host, ShellSudo? sudo, string? password, CancellationToken cancellation)
+    private async Task OpenShellFilesAsync(IShellFiles connection, HostEntry host, ShellSudo? sudo, string? password, CancellationToken cancellation)
     {
         while (true)
         {

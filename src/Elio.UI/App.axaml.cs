@@ -202,6 +202,9 @@ public partial class App : Application
     /// <summary>What runs once per app, whatever the platform: the device list, keeping earlier states, sync, and AI tools from elsewhere if they are let in.</summary>
     public static void StartBackgroundWork()
     {
+        // In a browser all of this is done by the program that serves it.
+        if (OperatingSystem.IsBrowser()) return;
+
         _ = AppServices.Localtonet.RefreshAsync();
         AppServices.ForgetSecretsOfDeleted();
 
@@ -213,5 +216,6 @@ public partial class App : Application
         McpServer.AppVault = () => AppServices.Vault;
         McpHttpHost.Start();
         McpRelayHost.Start();
+        WebHosting.Start();
     }
 }

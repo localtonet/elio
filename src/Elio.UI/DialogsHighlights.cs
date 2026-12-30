@@ -41,7 +41,7 @@ public sealed partial class DialogHost
             View.Spacing = 5;
             var reload = new Button { Content = L.T("Reload") };
             reload.Click += (_, _) => Reload(FileName, _style.SelectedIndex == 1);
-            var open = new Button { Content = L.T("Open folder"), IsVisible = !AppServices.MobileLayout };
+            var open = new Button { Content = L.T("Open folder"), IsVisible = !AppServices.MobileLayout && !OperatingSystem.IsBrowser() };
             open.Click += async (_, _) =>
             {
                 try

@@ -94,7 +94,7 @@ public static class DockerContainers
 
             containers.Add(new HostEntry
             {
-                Id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes("elio-docker-container:" + name))),
+                Id = StableId.From("elio-docker-container:" + name),
                 Kind = HostKind.Local,
                 Name = name,
                 Address = $"docker exec -it {name} {ShellCommand}",

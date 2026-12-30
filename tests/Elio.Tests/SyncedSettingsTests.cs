@@ -51,6 +51,10 @@ public sealed class SyncedSettingsTests
         nameof(AppSettings.McpTransferFiles),
         nameof(AppSettings.AiToolsUsed),
         nameof(AppSettings.AiToolFolder),
+        nameof(AppSettings.WebEnabled),
+        nameof(AppSettings.WebPort),
+        nameof(AppSettings.WebPublicHosts),
+        nameof(AppSettings.WebRunsPrograms),
         nameof(AppSettings.McpHttpEnabled),
         nameof(AppSettings.McpHttpPort),
         nameof(AppSettings.McpHttpAllInterfaces),
@@ -136,6 +140,9 @@ public sealed class SyncedSettingsTests
     [InlineData(nameof(AppSettings.McpRunCommands))]
     [InlineData(nameof(AppSettings.McpTransferFiles))]
     [InlineData(nameof(AppSettings.McpHttpEnabled))]
+    [InlineData(nameof(AppSettings.WebEnabled))]
+    [InlineData(nameof(AppSettings.WebPublicHosts))]
+    [InlineData(nameof(AppSettings.WebRunsPrograms))]
     [InlineData(nameof(AppSettings.McpHttpAllInterfaces))]
     [InlineData(nameof(AppSettings.McpRelayEnabled))]
     [InlineData(nameof(AppSettings.McpRelayServer))]

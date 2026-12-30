@@ -49,7 +49,7 @@ public partial class WorkspaceView
             {
                 // The tunnel may have been stopped while a question was on screen. Its answer then starts nothing.
                 cancellation.ThrowIfCancellationRequested();
-                return await SshTunnelConnection.OpenAsync(path, policy, cancellation);
+                return await AppServices.Connect.TunnelAsync(path, policy, cancellation);
             },
             cancellation);
     }

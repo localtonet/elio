@@ -76,7 +76,7 @@ public partial class WorkspaceView
         void Waiting(string text) => pane.ShowStatus(text, L.T("Give up"), () => cancel.Cancel());
         Waiting(L.T("Connecting to {0}...", host.Name));
 
-        SshTunnel? tunnel = null;
+        IDesktopWay? tunnel = null;
         try
         {
             if (pane.Tunneled)
@@ -85,7 +85,7 @@ public partial class WorkspaceView
                     host,
                     () => { },
                     (text, _) => Dispatcher.UIThread.Post(() => { if (pane.ConnectCancel == cancel && pane.Session is null) Waiting(text); }),
-                    (path, policy) => SshTunnel.OpenAsync(path, policy, login.Port, cancel.Token),
+                    (path, policy) => AppServices.Connect.DesktopWayAsync(path, policy, login.Port, cancel.Token),
                     cancel.Token);
             }
 
@@ -93,20 +93,21 @@ public partial class WorkspaceView
             var target = new VncTarget(tunnel is null ? host.Address : "127.0.0.1", tunnel?.LocalPort ?? login.Port)
             {
                 Connect = tunnel is null ? null : tunnel.ConnectAsync,
+                Way = tunnel,
                 User = login.User,
                 Password = await PasswordToSendAsync(login.Password, cancel.Token),
                 AllowUnprotected = MayGoWithoutPassword(place, pane.Tunneled),
 
                 // A phone's clipboard is not shared with a desktop. What is on it is typed there instead.
-                Clipboard = !AppServices.MobileLayout,
+                Clipboard = !AppServices.MobileLayout && !OperatingSystem.IsBrowser(),
             };
 
-            VncSession? session = null;
+            IVncSession? session = null;
             while (session is null)
             {
                 try
                 {
-                    session = await VncConnector.ConnectAsync(target, cancel.Token);
+                    session = await AppServices.Connect.VncAsync(target, cancel.Token);
                 }
                 catch (VncUnprotectedException ex) when (interactive)
                 {
@@ -146,7 +147,7 @@ public partial class WorkspaceView
             pane.View.Attach(session);
             pane.ShowStatus(L.T("Connecting to {0}...", host.Name), L.T("Give up"), () => _ = EndAsync());
             session.FrameChanged += Arrived;
-            if (target.Clipboard) _ = new DesktopClipboard(pane, session, pane.Tunnel is SshTunnel beside ? HostBeside(pane, session, beside) : null, new ClipboardHere(pane.View));
+            if (target.Clipboard && session is VncSession local) _ = new DesktopClipboard(pane, local, pane.Tunnel is SshTunnel beside ? HostBeside(pane, local, beside) : null, new ClipboardHere(pane.View));
             session.Start();
             if (pane.Tab?.Active == pane) pane.View.Focus();
             _ = WatchRdpAsync(pane, session, message => Offer(message));

@@ -13,6 +13,9 @@ namespace Elio.Connections;
 /// <summary>Still an SSH failure to whoever catches those, but in Elio's words and not the library's.</summary>
 public sealed class NoPublicKeyException() : SshException(L.T("The key has no public half."));
 
+/// <summary>The key's private half lives on a security key, so there is nothing for the keychain to hold.</summary>
+public sealed class KeyOnSecurityKeyException() : SshException("This key lives on a security key.");
+
 /// <summary>The kinds of key Elio can make.</summary>
 public enum SshKeyType
 {

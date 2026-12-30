@@ -16,7 +16,7 @@ public sealed class ShortcutMap
 
     private static Dictionary<string, string> BuildDefaults()
     {
-        bool mac = OperatingSystem.IsMacOS();
+        bool mac = DeviceKeyboard.Mac;
         string primary = mac ? "Cmd" : "Ctrl";
 
         // Everywhere but on a Mac these carry Shift like the rest, so that Ctrl with a digit or a bracket still reaches

@@ -392,7 +392,7 @@ public sealed class FilePanel : UserControl
     /// <summary>The user turned that on or off.</summary>
     public event Action? FollowsChanged;
 
-    private static string PrimaryKey => OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+    private static string PrimaryKey => DeviceKeyboard.Mac ? "Cmd" : "Ctrl";
 
     /// <summary>What the status line says.</summary>
     public string StatusText => _status.Text ?? string.Empty;
@@ -611,8 +611,8 @@ public sealed class FilePanel : UserControl
         MenuItem preview = Item(L.T("Preview"), RequestPreview);
         MenuItem edit = Item(L.T("Edit"), RequestEdit);
 
-        // A phone has no other program to edit in.
-        MenuItem? external = Source.IsRemote && !AppServices.MobileLayout
+        // A phone has no other program to edit in, and a page in a browser can start none.
+        MenuItem? external = Source.IsRemote && !AppServices.MobileLayout && !OperatingSystem.IsBrowser()
             ? Item(L.T("Edit in another program"), () => { if (SelectedRows.FirstOrDefault(r => !r.IsDirectory) is FileRow row) EditRequested?.Invoke(row); })
             : null;
 
@@ -655,6 +655,9 @@ public sealed class FilePanel : UserControl
             bool oneFile = rows.Count == 1 && !rows[0].IsDirectory;
 
             transfer.IsEnabled = move.IsEnabled = real;
+
+            // Shown alone, as in a browser, there is no other side to move to.
+            move.IsVisible = !OperatingSystem.IsBrowser() || Counterpart is not null;
             preview.IsEnabled = any;
             edit.IsEnabled = oneFile;
             if (external is not null) (external.IsEnabled, external.IsVisible) = (oneFile, EditRequested is not null);
@@ -1109,14 +1112,14 @@ public sealed class FilePanel : UserControl
         e.Handled = true;
     }
 
-    private static KeyModifiers PrimaryModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    private static KeyModifiers PrimaryModifier => DeviceKeyboard.Mac ? KeyModifiers.Meta : KeyModifiers.Control;
 
     // Where macOS has Cmd+H for hiding the program itself, Finder's own key for hidden files is the one to use.
-    private static bool IsHiddenKey(KeyEventArgs e) => OperatingSystem.IsMacOS()
+    private static bool IsHiddenKey(KeyEventArgs e) => DeviceKeyboard.Mac
         ? e.Key == Key.OemPeriod && e.KeyModifiers == (KeyModifiers.Meta | KeyModifiers.Shift)
         : e.Key == Key.H && e.KeyModifiers == KeyModifiers.Control;
 
-    private static string HiddenKeys => OperatingSystem.IsMacOS() ? "Cmd+Shift+." : "Ctrl+H";
+    private static string HiddenKeys => DeviceKeyboard.Mac ? "Cmd+Shift+." : "Ctrl+H";
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
@@ -1856,6 +1859,20 @@ public sealed class FilePanel : UserControl
         MarkDropRow(fromHere || (under is { IsDirectory: true } && !server && (fromOtherPanel || fromOutside)) ? e.Source as Visual : null);
     }
 
+    private async Task TakeDroppedAsync(IStorageItem[] items, string into)
+    {
+        try
+        {
+            // A file dropped on a browser has no path there, and is copied to where it has one.
+            List<string> paths = OperatingSystem.IsBrowser() ? await DeviceFiles.PathsOfAsync(items) : items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
+            if (paths.Count > 0) PathsDropped?.Invoke(paths, into);
+        }
+        catch (IOException ex)
+        {
+            Failed?.Invoke(ex);
+        }
+    }
+
     private void OnDrop(object? sender, DragEventArgs e)
     {
         e.Handled = true;
@@ -1888,8 +1905,7 @@ public sealed class FilePanel : UserControl
 
         if (Source.IsRemote && e.DataTransfer.TryGetFiles() is { Length: > 0 } items)
         {
-            List<string> paths = items.Select(i => i.TryGetLocalPath()).OfType<string>().ToList();
-            if (paths.Count > 0) PathsDropped?.Invoke(paths, into);
+            _ = TakeDroppedAsync(items, into);
         }
     }
 }

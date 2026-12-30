@@ -409,7 +409,7 @@ internal sealed class SshChain : IDisposable
 }
 
 /// <summary>A shell on a server over SSH, with any port forwards that go with it.</summary>
-public sealed class SshTransport : ITerminalTransport
+public sealed class SshTransport : ISshTerminal
 {
     private const int ShellBufferSize = 64 * 1024;
 
@@ -472,6 +472,8 @@ public sealed class SshTransport : ITerminalTransport
     /// login. It ends with this terminal. Nothing is run before it is used.
     /// </summary>
     public ShellConnection Files => _files.Value;
+
+    IShellFiles ISshTerminal.Files => Files;
 
     /// <summary>Forwards that could not be set up, for example because the port is taken.</summary>
     public IReadOnlyList<string> ForwardProblems => _forwardProblems;

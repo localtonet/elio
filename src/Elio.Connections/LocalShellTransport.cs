@@ -715,6 +715,9 @@ internal sealed unsafe partial class UnixPty : IPty
         variables["COLORTERM"] = "truecolor";
         foreach (var (name, value) in extra) variables[name] = value;
         if (Mac && MacLocale.Missing(variables) is { } locale) variables[locale.Name] = locale.Value;
+
+        // The same on Linux, where nothing says one in a container or for some services.
+        else if (!Mac && !MacLocale.Said(variables)) variables["LC_CTYPE"] = "C.UTF-8";
         return variables.Select(v => $"{v.Key}={v.Value}").ToList();
     }
 
