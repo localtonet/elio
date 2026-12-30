@@ -55,7 +55,8 @@ public sealed class RdpPaneTests(WindowFixture app)
     public void AShortcutThatIsNotForTheDesktop_IsNoTapOnTheKeyItBeginsWith(PhysicalKey key, RawInputModifiers held, string code) => app.Run(window =>
     {
         var desktop = new RdpStandIn.Desktop();
-        var view = new RdpView();
+        // Not as with a Mac's keyboard, also where the tests run on a Mac: there a key pressed with Command is let go at once.
+        var view = new RdpView { MacKeyboard = false };
         var beside = new Button();
         var other = new Window { Content = new StackPanel { Children = { beside, view } }, Width = 400, Height = 300 };
         other.AddHandler(InputElement.KeyDownEvent, (_, e) => e.Handled = e.PhysicalKey == PhysicalKey.T, RoutingStrategies.Tunnel);
