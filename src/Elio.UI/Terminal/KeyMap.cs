@@ -61,6 +61,20 @@ internal static class KeyMap
     /// </summary>
     public static bool TypesCharacter(Key logical, TerminalKey physical) => physical != TerminalKey.Space && Unshifted(logical, physical) != 0;
 
+    /// <summary>
+    /// Whether Windows treats this key press as a digit of an Alt code (Alt with the number pad, whether or not Num
+    /// Lock is on). Windows composes the digits into a character and delivers it as text when Alt is released;
+    /// Ctrl+Alt is AltGr instead.
+    /// </summary>
+    public static bool IsWindowsAltCode(TerminalKey key, KeyModifiers modifiers) =>
+        IsWindowsAltCode(key, modifiers, OperatingSystem.IsWindows());
+
+    internal static bool IsWindowsAltCode(TerminalKey key, KeyModifiers modifiers, bool windows) =>
+        windows
+        && modifiers.HasFlag(KeyModifiers.Alt)
+        && !modifiers.HasFlag(KeyModifiers.Control)
+        && key is >= TerminalKey.NumPad0 and <= TerminalKey.NumPad9;
+
     /// <summary>The character the key gives without Shift. Uses the logical key, so non-US layouts stay correct.</summary>
     public static uint Unshifted(Key key, TerminalKey physical)
     {

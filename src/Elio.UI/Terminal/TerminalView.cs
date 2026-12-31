@@ -1624,6 +1624,14 @@ public sealed class TerminalView : Control
 
         if (!known) return;
 
+        // On Windows, Alt with number-pad digits composes a character that arrives via OnTextInput when Alt is
+        // released (even with Num Lock off). Sending the digits as keys would type them ahead of the character.
+        if (KeyMap.IsWindowsAltCode(key, e.KeyModifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // The system does not always say what a key types: it does not on Linux for some keys, such as ü on a German
         // keyboard, nor for an accent that waits for its letter. All that is known here is what a US keyboard has in that
         // place, and a program that asked for keys as escape codes would get that: "[" for ü. The text comes by itself.
