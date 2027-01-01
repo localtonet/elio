@@ -1,6 +1,5 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Security.Cryptography;
-using System.Text;
 using Elio.Core;
 using Microsoft.Win32;
 
@@ -11,8 +10,8 @@ public static class LocalShells
 {
     private const string AndroidShell = "/system/bin/sh";
 
-    /// <summary>In a browser, the shells of the computer that serves it, if it lets the browser open them: their names and commands.</summary>
-    public static IReadOnlyList<(string Name, string Command)> Elsewhere { get; set; } = [];
+    /// <summary>In a browser, the shells the computer serving the page lets it open.</summary>
+    public static IReadOnlyList<HostEntry> Elsewhere { get; set; } = [];
 
     /// <summary>
     /// Finds the shells that can be opened here, the usual one first. They are not saved with the servers,
@@ -22,64 +21,75 @@ public static class LocalShells
     {
         var found = new List<HostEntry>();
 
-        void Add(string name, string commandLine)
-        {
-            if (found.Any(s => s.Address.Equals(commandLine, StringComparison.OrdinalIgnoreCase))) return;
-            found.Add(new HostEntry { Id = IdFor(commandLine), Kind = HostKind.Local, Name = name, Address = commandLine, AutoReconnect = false });
-        }
-
         // A page in a browser starts nothing itself.
-        if (OperatingSystem.IsBrowser())
-        {
-            foreach ((string name, string command) in Elsewhere) Add(name, command);
-        }
-        else if (OperatingSystem.IsWindows()) AddWindowsShells(Add);
-        else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) AddUnixShells(Add);
+        if (OperatingSystem.IsBrowser()) found.AddRange(Elsewhere);
+        else if (OperatingSystem.IsWindows()) AddWindowsShells(found);
+        else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) AddUnixShells((name, command) => found.Add(Shell(name, command)));
 
         // A phone has one shell, and it is not listed anywhere. What it is started with came with Android 9.
-        else if (OperatingSystem.IsAndroidVersionAtLeast(28) && File.Exists(AndroidShell)) Add("sh", AndroidShell);
-        return found;
+        else if (OperatingSystem.IsAndroidVersionAtLeast(28) && File.Exists(AndroidShell)) found.Add(Shell("sh", AndroidShell));
+        return [.. found.DistinctBy(shell => shell.Id)];
     }
 
-    private static Guid IdFor(string commandLine) =>
-        StableId.From("elio-local-shell:" + commandLine.ToLowerInvariant());
+    private static HostEntry Shell(string name, string commandLine, string? msystem = null)
+    {
+        // The environments share one Bash. Keep the old id for MSYS so saved tabs still open.
+        string key = "elio-local-shell:" + commandLine.ToLowerInvariant();
+        if (msystem is not (null or "MSYS")) key += "\nMSYSTEM=" + msystem;
+        var shell = new HostEntry { Id = StableId.From(key), Kind = HostKind.Local, Name = name, Address = commandLine, AutoReconnect = false };
+        if (msystem is not null) shell.Environment["MSYSTEM"] = msystem;
+        return shell;
+    }
+
+    /// <summary>Only the MSYS2 selector travels with the name and command, never the rest of the environment.</summary>
+    public static string[] ForBrowser(HostEntry shell) => shell.Environment.TryGetValue("MSYSTEM", out string? system)
+        ? [shell.Name, shell.Address, system] : [shell.Name, shell.Address];
+
+    public static HostEntry? FromServer(string[] fields) => fields switch
+    {
+        [string name, string command] => Shell(name, command),
+        [string name, string command, string system] when Msys2Systems.Contains(system) => Shell(name, command, system),
+        _ => null,
+    };
 
     private static string Quote(string path) => path.Contains(' ') ? $"\"{path}\"" : path;
 
     [SupportedOSPlatform("windows")]
-    private static void AddWindowsShells(Action<string, string> add)
+    private static void AddWindowsShells(List<HostEntry> found)
     {
+        void Add(string name, string command) => found.Add(Shell(name, command));
+
         string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         string programs = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
 
         if (FirstExisting(OnPath("pwsh.exe"), Path.Combine(programs, "PowerShell", "7", "pwsh.exe")) is string pwsh)
-            add("PowerShell", $"{Quote(pwsh)} -NoLogo");
+            Add("PowerShell", $"{Quote(pwsh)} -NoLogo");
 
         string windowsPowerShell = Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe");
-        if (File.Exists(windowsPowerShell)) add("Windows PowerShell", $"{Quote(windowsPowerShell)} -NoLogo");
+        if (File.Exists(windowsPowerShell)) Add("Windows PowerShell", $"{Quote(windowsPowerShell)} -NoLogo");
 
         string cmd = Environment.GetEnvironmentVariable("ComSpec") is { Length: > 0 } comSpec && File.Exists(comSpec) ? comSpec : Path.Combine(system, "cmd.exe");
-        if (File.Exists(cmd)) add(L.T("Command Prompt"), Quote(cmd));
+        if (File.Exists(cmd)) Add(L.T("Command Prompt"), Quote(cmd));
 
         string wsl = Path.Combine(system, "wsl.exe");
         if (File.Exists(wsl))
         {
-            foreach (string distribution in WslDistributions()) add($"WSL · {distribution}", $"{Quote(wsl)} -d {Quote(distribution)} --cd ~");
+            foreach (string distribution in WslDistributions()) Add($"WSL · {distribution}", $"{Quote(wsl)} -d {Quote(distribution)} --cd ~");
         }
 
         string? gitRoot = RegistryText(Registry.LocalMachine, @"SOFTWARE\GitForWindows", "InstallPath") ?? RegistryText(Registry.CurrentUser, @"SOFTWARE\GitForWindows", "InstallPath");
         if (FirstExisting(Join(gitRoot, "bin", "bash.exe"), Path.Combine(programs, "Git", "bin", "bash.exe")) is string gitBash)
-            add("Git Bash", $"{Quote(gitBash)} --login -i");
+            Add("Git Bash", $"{Quote(gitBash)} --login -i");
 
         string? cygwinRoot = RegistryText(Registry.LocalMachine, @"SOFTWARE\Cygwin\setup", "rootdir") ?? RegistryText(Registry.CurrentUser, @"SOFTWARE\Cygwin\setup", "rootdir");
         if (FirstExisting(Join(cygwinRoot, "bin", "bash.exe"), @"C:\cygwin64\bin\bash.exe", @"C:\cygwin\bin\bash.exe") is string cygwin)
-            add("Cygwin", $"{Quote(cygwin)} --login -i");
+            Add("Cygwin", $"{Quote(cygwin)} --login -i");
 
-        if (Msys2Bash() is string msys)
-            add("MSYS2", $"{Quote(msys)} --login -i");
+        if (Msys2Root() is string msys)
+            found.AddRange(Msys2Shells(msys, RuntimeInformation.OSArchitecture));
 
         if (Environment.GetEnvironmentVariable("CMDER_ROOT") is { Length: > 0 } cmder && File.Exists(Path.Combine(cmder, "vendor", "init.bat")))
-            add("Cmder", $"{Quote(cmd)} /k \"{Path.Combine(cmder, "vendor", "init.bat")}\"");
+            Add("Cmder", $"{Quote(cmd)} /k \"{Path.Combine(cmder, "vendor", "init.bat")}\"");
     }
 
     private static string? Join(string? root, params string[] parts) => root is null ? null : Path.Combine([root, .. parts]);
@@ -118,12 +128,36 @@ public static class LocalShells
         }
     }
 
+    private static readonly string[] Msys2Systems = ["UCRT64", "MSYS", "CLANG64", "CLANGARM64", "MINGW64", "MINGW32", "CLANG32"];
+
+    private static string BashIn(string root) => Path.Combine(root, "usr", "bin", "bash.exe");
+
+    internal static IEnumerable<HostEntry> Msys2Shells(string root, Architecture architecture)
+    {
+        string command = $"{Quote(BashIn(root))} --login -i";
+        string definitions = Path.Combine(root, "etc", "msystem.d");
+        bool hasDefinitions = Directory.Exists(definitions);
+        foreach (string system in Msys2Systems)
+        {
+            if (system == "CLANGARM64" && architecture != Architecture.Arm64) continue;
+            if (system.EndsWith("64", StringComparison.Ordinal) && architecture == Architecture.X86) continue;
+
+            // A fresh installation has the shell definitions even before it has any compiler packages.
+            // Older installations only have the launchers beside msys2.exe.
+            if (system != "MSYS" && !File.Exists(hasDefinitions
+                ? Path.Combine(definitions, system)
+                : Path.Combine(root, system.ToLowerInvariant() + ".exe"))) continue;
+
+            yield return Shell($"MSYS2 · {system}", command, system);
+        }
+    }
+
     [SupportedOSPlatform("windows")]
-    private static string? Msys2Bash() =>
+    private static string? Msys2Root() =>
         RegisteredMsys2(RegistryHive.CurrentUser, RegistryView.Default)
         ?? RegisteredMsys2(RegistryHive.LocalMachine, RegistryView.Registry64)
         ?? RegisteredMsys2(RegistryHive.LocalMachine, RegistryView.Registry32)
-        ?? FirstExisting(@"C:\msys64\usr\bin\bash.exe", @"C:\msys32\usr\bin\bash.exe");
+        ?? new[] { @"C:\msys64", @"C:\msys32" }.FirstOrDefault(root => File.Exists(BashIn(root)));
 
     [SupportedOSPlatform("windows")]
     private static string? RegisteredMsys2(RegistryHive hive, RegistryView view)
@@ -132,7 +166,7 @@ public static class LocalShells
         {
             using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
             using RegistryKey? uninstall = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
-            return uninstall is null ? null : FindMsys2Bash(uninstall);
+            return uninstall is null ? null : FindMsys2Root(uninstall);
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
@@ -141,7 +175,7 @@ public static class LocalShells
     }
 
     [SupportedOSPlatform("windows")]
-    internal static string? FindMsys2Bash(RegistryKey uninstall)
+    internal static string? FindMsys2Root(RegistryKey uninstall)
     {
         // The installer gives each installation a GUID. A stale entry can outlive the folder it names.
         foreach (string id in uninstall.GetSubKeyNames())
@@ -150,8 +184,7 @@ public static class LocalShells
             string? folder = RegistryText(uninstall, id, "InstallLocation");
             if (folder is null || !Path.IsPathFullyQualified(folder) || folder[1] != ':') continue;
 
-            string bash = Path.Combine(folder, "usr", "bin", "bash.exe");
-            if (File.Exists(bash)) return bash;
+            if (File.Exists(BashIn(folder))) return folder;
         }
         return null;
     }

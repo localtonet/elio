@@ -46,7 +46,7 @@ public sealed class DataDto
     /// <summary>A sync document that holds the saved secrets, each under a name in place of its value.</summary>
     public byte[] Secrets { get; set; } = [];
 
-    /// <summary>The shells the program lets the browser open: a name and a command each.</summary>
+    /// <summary>Each shell has a name and a command. MSYS2 shells also carry the MSYSTEM value.</summary>
     public List<string[]> Shells { get; set; } = [];
 }
 

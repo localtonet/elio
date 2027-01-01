@@ -200,6 +200,8 @@ On macOS the shortcuts in this document use `Cmd` in place of `Ctrl`, with the f
 
 For MSYS2, Elio checks the installation folder recorded in the Windows registry for your account, then for all users. If neither points to Bash, Elio looks in `C:\msys64` and `C:\msys32`.
 
+Choose an environment such as **MSYS2 · UCRT64**, **MSYS2 · MSYS** or **MSYS2 · CLANG64** from the shell menu. Elio reads the environment definitions in `etc/msystem.d` or checks the launchers on older installations. Each entry opens Bash with its own `MSYSTEM` value and can be your default. Saved MSYS2 tabs and `elio connect MSYS2` still open MSYS.
+
 **Shells of your own.** For any other shell, such as TCC or MinGW's Bash, or one of the above with options of its own, choose **Add a shell of your own** under that arrow or in the palette. Give it a name, the command with its arguments, and if you like a starting folder and environment variables. It is in the arrow's menu from then on, and **Edit** and **Delete** in that menu change it or take it away. Tick **Show it in the server list too** to have it among your servers as well, where it can be put into a group and copied like the rest.
 
 <img src="docs/screenshots/own-shells-dark.webp" alt="The menu under the arrow beside the terminal button: the shells found on the computer, below them MinGW Bash and TCC, which the user has added, and at the end Add a shell of your own, Edit and Delete" width="400">
