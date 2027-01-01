@@ -1267,11 +1267,14 @@ public sealed partial class DialogHost : Panel
         web.IsVisible = !OperatingSystem.IsBrowser();
         if (OperatingSystem.IsBrowser()) webDetails.IsVisible = false;
 
-        // Asked of the operating system each time, since another program may have taken the links over since.
-        ILinkRegistration? links = AppServices.Links;
+        // Ask the operating system each time, since another program may have taken an entry over.
+        ISystemRegistration? links = AppServices.Links;
         bool linksWereOurs = links?.IsRegistered == true;
         CheckBox openLinks = Check(L.T("Open ssh:// and elio:// links with Elio"), linksWereOurs, "open-links");
         openLinks.IsVisible = links is not null;
+        ISystemRegistration? explorer = AppServices.ExplorerMenu;
+        bool menuWasOurs = explorer?.IsRegistered == true;
+        CheckBox? openHere = explorer is null ? null : Check(L.T("Show \"Open in Elio\" when right-clicking a folder in File Explorer"), menuWasOurs, "open-here");
         TextBox summon = Input(settings.SummonKey, tag: "summon");
         CheckBox fromTop = Check(L.T("Drop the window down from the top of the screen"), settings.SummonFromTop, "summon-top");
         string originalHighlights = string.Join('\n', settings.Highlights.Select(FormatHighlight));
@@ -1336,7 +1339,8 @@ public sealed partial class DialogHost : Panel
             if (helloOffered && (hello.IsChecked == true) != vault.HelloEnabled) _ = ChangeHelloAsync(vault, hello.IsChecked == true);
             if (lockApp.IsVisible && (lockApp.IsChecked == true) != settings.LockApp) _ = ChangeLockAsync(lockApp.IsChecked == true);
             if ((earlierStates.IsChecked == true) != settings.KeepEarlierStates) _ = ChangeEarlierStatesAsync(earlierStates.IsChecked == true);
-            if (links is not null && (openLinks.IsChecked == true) != linksWereOurs) _ = ChangeLinksAsync(links, openLinks.IsChecked == true);
+            if (links is not null && (openLinks.IsChecked == true) != linksWereOurs) _ = ChangeRegistrationAsync(links, openLinks.IsChecked == true);
+            if (explorer is not null && (openHere?.IsChecked == true) != menuWasOurs) _ = ChangeRegistrationAsync(explorer, openHere?.IsChecked == true);
             if (highlights.Text != originalHighlights) settings.Highlights = ReadHighlights(highlights);
             settings.Triggers = (triggers.Text ?? string.Empty).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
             result.TrySetResult(true);
@@ -1356,6 +1360,8 @@ public sealed partial class DialogHost : Panel
         data.IsVisible = !AppServices.MobileLayout;
 
         var rows = new StackPanel { Margin = ScrollInset, Spacing = 12, Children = { new TextBlock { Text = L.T("Elio {0}", UpdateCheck.RunningText), FontSize = 12, Foreground = ElioColors.TextMuted, Tag = "version" }, Field(L.T("Language (applies after a restart)"), language), Field(L.T("Theme"), theme), followSystem, Field(L.T("Theme while the system is light"), lightTheme), Field(L.T("Font"), font), Field(L.T("Font size"), size), light, ligatures, look.View, Field(L.T("Lines of output a terminal keeps to scroll back through (for terminals opened from now on)"), scrollback), restore, closeEnded, confirmClose, keepConnections, systemNotifications, updates, copy, Field(L.T("Right click"), rightClick), programsCopy, groupTabs, showLocaltonet, defaultShellField, keepShells, suggestions, seedSuggestions, highlightCommands, highlightUnknown, data, hello, lockApp, earlierStates, openLinks, filesBeside, copyWithF5, Field(L.T("Double-click on a server's file"), doubleClick), Field(L.T("Editor for remote files (empty for the system's)"), editor), Field(L.T("Server that passes shared terminals along (empty uses the sync server)"), shareServer), Field(L.T("Key that shows or hides the window from anywhere (for example Ctrl+Oem3, applies after a restart)"), summon), fromTop, mcp, mcpFiles, connectAi, mcpRelay, mcpRelayDetails, mcpHttp, mcpHttpDetails, web, webDetails, output.View, Field(L.T("Tell me when the output shows (one word or regular expression per line, for new terminals; \"pattern => text\" types the text and Enter instead)"), triggers) } };
+
+        if (openHere is not null) rows.Children.Insert(rows.Children.IndexOf(openLinks) + 1, openHere);
 
         // In a browser these are the serving program's to set, or are about a device and its system.
         if (OperatingSystem.IsBrowser())
@@ -1542,12 +1548,12 @@ public sealed partial class DialogHost : Panel
         }
     }
 
-    private async Task ChangeLinksAsync(ILinkRegistration links, bool on)
+    private async Task ChangeRegistrationAsync(ISystemRegistration entry, bool on)
     {
         try
         {
-            if (on) links.Register();
-            else links.Unregister();
+            if (on) entry.Register();
+            else entry.Unregister();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {

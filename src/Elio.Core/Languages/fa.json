@@ -1758,5 +1758,8 @@
   "Edit in Elio": "ویرایش در Elio",
   "Open the file panel beside a new SSH terminal": "باز کردن بخش فایل‌ها در کنار پایانه SSH تازه",
   "Double-click on a server's file": "دوبار کلیک روی فایل سرور",
-  "Open (programs and unknown files are downloaded instead)": "باز کردن (برنامه‌ها و فایل‌های ناشناخته به‌جای آن دانلود می‌شوند)"
+  "Open (programs and unknown files are downloaded instead)": "باز کردن (برنامه‌ها و فایل‌های ناشناخته به‌جای آن دانلود می‌شوند)",
+  "Open in Elio": "باز کردن در Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "نمایش «باز کردن در Elio» هنگام کلیک راست روی پوشه در فایل اکسپلورر",
+  "Another program already uses this menu item in File Explorer.": "برنامهٔ دیگری از این گزینهٔ منو در فایل اکسپلورر استفاده می‌کند."
 }

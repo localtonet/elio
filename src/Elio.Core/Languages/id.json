@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Edit di Elio",
   "Open the file panel beside a new SSH terminal": "Buka panel file di samping terminal SSH baru",
   "Double-click on a server's file": "Klik ganda pada file server",
-  "Open (programs and unknown files are downloaded instead)": "Buka (program dan file tak dikenal malah diunduh)"
+  "Open (programs and unknown files are downloaded instead)": "Buka (program dan file tak dikenal malah diunduh)",
+  "Open in Elio": "Buka di Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Tampilkan “Buka di Elio” saat mengeklik kanan folder di File Explorer",
+  "Another program already uses this menu item in File Explorer.": "Program lain sudah menggunakan item menu ini di File Explorer."
 }

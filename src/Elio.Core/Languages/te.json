@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Elio లో సవరించు",
   "Open the file panel beside a new SSH terminal": "కొత్త SSH టెర్మినల్ పక్కన ఫైల్ ప్యానెల్‌ను తెరువు",
   "Double-click on a server's file": "సర్వర్ ఫైల్‌పై డబుల్-క్లిక్",
-  "Open (programs and unknown files are downloaded instead)": "తెరువు (ప్రోగ్రామ్‌లు, తెలియని ఫైళ్లు బదులుగా డౌన్‌లోడ్ అవుతాయి)"
+  "Open (programs and unknown files are downloaded instead)": "తెరువు (ప్రోగ్రామ్‌లు, తెలియని ఫైళ్లు బదులుగా డౌన్‌లోడ్ అవుతాయి)",
+  "Open in Elio": "Elio లో తెరువు",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "ఫైల్ ఎక్స్‌ప్లోరర్‌లో ఫోల్డర్‌పై కుడి క్లిక్ చేసినప్పుడు “Elio లో తెరువు” చూపు",
+  "Another program already uses this menu item in File Explorer.": "ఫైల్ ఎక్స్‌ప్లోరర్‌లో ఈ మెను అంశాన్ని మరొక ప్రోగ్రామ్ ఇప్పటికే ఉపయోగిస్తోంది."
 }

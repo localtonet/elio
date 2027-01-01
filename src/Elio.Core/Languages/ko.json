@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Elio에서 편집",
   "Open the file panel beside a new SSH terminal": "새 SSH 터미널 옆에 파일 패널 열기",
   "Double-click on a server's file": "서버의 파일을 두 번 클릭",
-  "Open (programs and unknown files are downloaded instead)": "열기(프로그램과 알 수 없는 파일은 대신 다운로드)"
+  "Open (programs and unknown files are downloaded instead)": "열기(프로그램과 알 수 없는 파일은 대신 다운로드)",
+  "Open in Elio": "Elio에서 열기",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "파일 탐색기에서 폴더를 마우스 오른쪽 단추로 클릭할 때 “Elio에서 열기” 표시",
+  "Another program already uses this menu item in File Explorer.": "다른 프로그램에서 이미 파일 탐색기의 이 메뉴 항목을 사용하고 있습니다."
 }

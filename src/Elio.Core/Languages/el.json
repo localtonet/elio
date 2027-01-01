@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Επεξεργασία στο Elio",
   "Open the file panel beside a new SSH terminal": "Άνοιγμα του πίνακα αρχείων δίπλα σε νέο τερματικό SSH",
   "Double-click on a server's file": "Διπλό κλικ σε αρχείο διακομιστή",
-  "Open (programs and unknown files are downloaded instead)": "Άνοιγμα (τα προγράμματα και τα άγνωστα αρχεία κατεβαίνουν αντί να ανοίξουν)"
+  "Open (programs and unknown files are downloaded instead)": "Άνοιγμα (τα προγράμματα και τα άγνωστα αρχεία κατεβαίνουν αντί να ανοίξουν)",
+  "Open in Elio": "Άνοιγμα στο Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Εμφάνιση της επιλογής «Άνοιγμα στο Elio» με δεξί κλικ σε φάκελο στην Εξερεύνηση αρχείων",
+  "Another program already uses this menu item in File Explorer.": "Ένα άλλο πρόγραμμα χρησιμοποιεί ήδη αυτό το στοιχείο μενού στην Εξερεύνηση αρχείων."
 }

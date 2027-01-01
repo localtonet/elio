@@ -1758,5 +1758,8 @@
   "Edit in Elio": "עריכה ב-Elio",
   "Open the file panel beside a new SSH terminal": "פתיחת לוח הקבצים לצד מסוף SSH חדש",
   "Double-click on a server's file": "לחיצה כפולה על קובץ בשרת",
-  "Open (programs and unknown files are downloaded instead)": "פתיחה (תוכניות וקבצים לא מוכרים יורדים במקום זאת)"
+  "Open (programs and unknown files are downloaded instead)": "פתיחה (תוכניות וקבצים לא מוכרים יורדים במקום זאת)",
+  "Open in Elio": "פתיחה ב-Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "הצגת האפשרות „פתיחה ב-Elio” בלחיצה ימנית על תיקייה בסייר הקבצים",
+  "Another program already uses this menu item in File Explorer.": "תוכנית אחרת כבר משתמשת בפריט תפריט זה בסייר הקבצים."
 }

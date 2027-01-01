@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Editar no Elio",
   "Open the file panel beside a new SSH terminal": "Abrir o painel de arquivos ao lado de um novo terminal SSH",
   "Double-click on a server's file": "Clique duplo em um arquivo do servidor",
-  "Open (programs and unknown files are downloaded instead)": "Abrir (programas e arquivos desconhecidos são baixados)"
+  "Open (programs and unknown files are downloaded instead)": "Abrir (programas e arquivos desconhecidos são baixados)",
+  "Open in Elio": "Abrir no Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Mostrar “Abrir no Elio” ao clicar com o botão direito em uma pasta no Explorador de Arquivos",
+  "Another program already uses this menu item in File Explorer.": "Outro programa já usa este item de menu no Explorador de Arquivos."
 }

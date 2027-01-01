@@ -8,6 +8,9 @@ public enum LaunchKind
     /// <summary>Nothing in particular: a new tab with the usual local shell when Elio is already running.</summary>
     NewTab,
 
+    /// <summary>The default local shell in the folder whose full path is in <see cref="LaunchRequest.Name"/>.</summary>
+    LocalDirectory,
+
     /// <summary>An SSH connection to an address, matched to a saved server where there is one.</summary>
     Ssh,
 
@@ -57,6 +60,7 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
     public static string Usage =>
         "Usage:\n" +
         "  elio                              Open Elio, or a new tab in the Elio that is running\n" +
+        "  elio --cwd <folder>               Open the default local shell in this folder\n" +
         "  elio ssh [-p port] [-l user] [-i key] [user@]host[:port]\n" +
         "                                    Connect over SSH; a saved server with that address is used if there is one\n" +
         "  elio ssh://user@host:port         The same, as a link\n" +
@@ -79,6 +83,8 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
                 return new(LaunchKind.Help);
             case "-v" or "--version" or "version":
                 return new(LaunchKind.Version);
+            case "--cwd":
+                return ParseDirectory(words);
             case "ssh":
                 return ParseSsh(words.Skip(1).ToList());
             case "connect":
@@ -120,6 +126,7 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
     /// <summary>The arguments to hand this request to a copy that is already running, so that it reads them the same way.</summary>
     public IReadOnlyList<string> ToArguments() => Kind switch
     {
+        LaunchKind.LocalDirectory => ["--cwd", Name ?? string.Empty],
         LaunchKind.Ssh when Target is { } t && FromLink => [ToSshLink(t)],
         LaunchKind.Ssh when Target is { } t => SshArguments(t),
         LaunchKind.Connect when FromLink => [$"{ElioScheme}://{ConnectPath}/{Uri.EscapeDataString(Name ?? string.Empty)}"],
@@ -156,6 +163,22 @@ public sealed record LaunchRequest(LaunchKind Kind, string? Name = null, SshTarg
         if (name.Length == 0) return Invalid(L.T("{0} needs a name.", command));
         if (name.Length > LongestName || name.Any(char.IsControl)) return Invalid(L.T("That name cannot be a name in Elio."));
         return new(kind, Name: name, FromLink: fromLink);
+    }
+
+    private static LaunchRequest ParseDirectory(List<string> words)
+    {
+        if (words.Count != 2 || string.IsNullOrWhiteSpace(words[1]) || words[1].Any(char.IsControl))
+            return Invalid("elio --cwd needs one folder path.");
+
+        // Resolve relative paths here. A running copy can have a different working directory.
+        try
+        {
+            return new(LaunchKind.LocalDirectory, Name: Path.GetFullPath(words[1]));
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return Invalid(ex.Message);
+        }
     }
 
     private static LaunchRequest ParseSsh(List<string> words)

@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Upravit v Elio",
   "Open the file panel beside a new SSH terminal": "Otevřít panel souborů vedle nového terminálu SSH",
   "Double-click on a server's file": "Dvojklik na soubor na serveru",
-  "Open (programs and unknown files are downloaded instead)": "Otevřít (programy a neznámé soubory se místo toho stáhnou)"
+  "Open (programs and unknown files are downloaded instead)": "Otevřít (programy a neznámé soubory se místo toho stáhnou)",
+  "Open in Elio": "Otevřít v Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Při kliknutí pravým tlačítkem na složku v Průzkumníku souborů zobrazit „Otevřít v Elio“",
+  "Another program already uses this menu item in File Explorer.": "Tuto položku nabídky v Průzkumníku souborů už používá jiný program."
 }

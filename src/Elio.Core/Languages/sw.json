@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Hariri katika Elio",
   "Open the file panel beside a new SSH terminal": "Fungua paneli ya faili kando ya terminali mpya ya SSH",
   "Double-click on a server's file": "Bofya mara mbili kwenye faili ya seva",
-  "Open (programs and unknown files are downloaded instead)": "Fungua (programu na faili zisizojulikana hupakuliwa badala yake)"
+  "Open (programs and unknown files are downloaded instead)": "Fungua (programu na faili zisizojulikana hupakuliwa badala yake)",
+  "Open in Elio": "Fungua katika Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Onyesha “Fungua katika Elio” unapobofya folda kwa kitufe cha kulia cha kipanya katika Kichunguzi cha Faili",
+  "Another program already uses this menu item in File Explorer.": "Programu nyingine tayari inatumia kipengee hiki cha menyu katika Kichunguzi cha Faili."
 }

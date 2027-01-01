@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Редагувати в Elio",
   "Open the file panel beside a new SSH terminal": "Відкривати панель файлів поруч із новим SSH-терміналом",
   "Double-click on a server's file": "Подвійне клацання по файлу на сервері",
-  "Open (programs and unknown files are downloaded instead)": "Відкрити (програми й невідомі файли натомість завантажуються)"
+  "Open (programs and unknown files are downloaded instead)": "Відкрити (програми й невідомі файли натомість завантажуються)",
+  "Open in Elio": "Відкрити в Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Показувати «Відкрити в Elio» після клацання правою кнопкою миші на папці в Провіднику",
+  "Another program already uses this menu item in File Explorer.": "Інша програма вже використовує цей пункт меню в Провіднику."
 }

@@ -26,6 +26,8 @@
     <ProjectReference Include="..\..\server\Elio.SyncServer\Elio.SyncServer.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Test the menu against a private registry key without pulling the desktop app into the headless tests. -->
+    <Compile Include="..\..\src\Elio.Desktop\ExplorerIntegration.cs" Link="ExplorerIntegration.cs" />
     <!-- The translation files as they are in the repository, for the test that reads each of them. -->
     <Content Include="..\..\src\Elio.Core\Languages\*.json" Link="Languages\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

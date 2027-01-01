@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Chỉnh sửa trong Elio",
   "Open the file panel beside a new SSH terminal": "Mở bảng tệp bên cạnh cửa sổ dòng lệnh SSH mới",
   "Double-click on a server's file": "Nhấp đúp vào tệp trên máy chủ",
-  "Open (programs and unknown files are downloaded instead)": "Mở (chương trình và tệp không rõ loại sẽ được tải xuống)"
+  "Open (programs and unknown files are downloaded instead)": "Mở (chương trình và tệp không rõ loại sẽ được tải xuống)",
+  "Open in Elio": "Mở trong Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Hiện “Mở trong Elio” khi bấm chuột phải vào thư mục trong File Explorer",
+  "Another program already uses this menu item in File Explorer.": "Một chương trình khác đã dùng mục này trong trình đơn của File Explorer."
 }

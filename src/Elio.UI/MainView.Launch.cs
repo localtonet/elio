@@ -24,6 +24,14 @@ public partial class MainView
             case LaunchKind.NewTab:
                 OpenLocalShell();
                 break;
+            case LaunchKind.LocalDirectory when request.Name is { } directory:
+                if (!Directory.Exists(directory))
+                    await Dialogs.ShowMessageAsync(L.T("Local shell"), L.T("That folder does not exist.") + "\n" + directory);
+                else if (HostList.DefaultShell is HostEntry shell)
+                    await Workspace.OpenAsync(shell, directory);
+                else
+                    await Dialogs.ShowMessageAsync(L.T("Local shell"), L.T("A local shell cannot be opened on this system."));
+                break;
             case LaunchKind.Ssh when request.Target is { } target:
                 await ConnectToTargetAsync(target, request.FromLink);
                 break;

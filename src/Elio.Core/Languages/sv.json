@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Redigera i Elio",
   "Open the file panel beside a new SSH terminal": "Öppna filpanelen bredvid en ny SSH-terminal",
   "Double-click on a server's file": "Dubbelklick på en fil på servern",
-  "Open (programs and unknown files are downloaded instead)": "Öppna (program och okända filer laddas ned i stället)"
+  "Open (programs and unknown files are downloaded instead)": "Öppna (program och okända filer laddas ned i stället)",
+  "Open in Elio": "Öppna i Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Visa ”Öppna i Elio” när du högerklickar på en mapp i Utforskaren",
+  "Another program already uses this menu item in File Explorer.": "Ett annat program använder redan det här menyvalet i Utforskaren."
 }

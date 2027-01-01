@@ -51,7 +51,10 @@ public static class AppServices
     /// Whether ssh:// and elio:// links open in Elio, as the operating system has it. Set by a desktop head that can
     /// change it; null where it cannot, as on a phone or a Mac, whose app bundle says so itself.
     /// </summary>
-    public static ILinkRegistration? Links { get; set; }
+    public static ISystemRegistration? Links { get; set; }
+
+    /// <summary>The menu item that opens a folder in the default local shell. Set by the Windows desktop app.</summary>
+    public static ISystemRegistration? ExplorerMenu { get; set; }
 
     /// <summary>
     /// Shows a notification of the operating system about something in a window the user is not looking at. Set by a
@@ -436,10 +439,10 @@ public static class AppServices
     }
 }
 
-/// <summary>The operating system's record of which program opens ssh:// and elio:// links.</summary>
-public interface ILinkRegistration
+/// <summary>An entry the desktop app can add to the operating system or take back.</summary>
+public interface ISystemRegistration
 {
-    /// <summary>Whether both kinds of link open in this copy of Elio.</summary>
+    /// <summary>Whether the entry opens this copy of Elio.</summary>
     bool IsRegistered { get; }
 
     void Register();

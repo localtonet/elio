@@ -15,10 +15,17 @@ public sealed partial class WorkspaceView
     {
         HostEntry host = pane.Host;
         string? directory = pane.StartDirectory ?? host.Directory;
-        Dictionary<string, string> environment = EnvironmentFor(host);
+        Dictionary<string, string> environment = EnvironmentFor(host, directory);
 
         // A browser's shell is on the computer that serves it, and ends with the page.
         if (OperatingSystem.IsBrowser()) return await AppServices.Connect.ShellAsync(host.Address, columns, rows, directory, environment, cancellation);
+
+        // The detected WSL command explicitly asks for home. Let it inherit the process folder instead.
+        string command = host.Address;
+        const string home = " --cd ~";
+        if (OperatingSystem.IsWindows() && !string.IsNullOrEmpty(directory) && command.EndsWith(home, StringComparison.Ordinal)
+            && command.Contains("wsl.exe", StringComparison.OrdinalIgnoreCase) && AppServices.LocalShells.Contains(host))
+            command = command[..^home.Length];
 
         bool kept = AppServices.Settings.KeepShellsRunning && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS();
         if (kept && Environment.ProcessPath is string program)
@@ -41,7 +48,7 @@ public sealed partial class WorkspaceView
                         }
                     }
 
-                    HostedShellTransport opened = await HostedShellTransport.OpenAsync(Guid.NewGuid().ToString("N"), host.Address, columns, rows, directory, environment, cancellation);
+                    HostedShellTransport opened = await HostedShellTransport.OpenAsync(Guid.NewGuid().ToString("N"), command, columns, rows, directory, environment, cancellation);
                     pane.ShellId = opened.Id;
                     pane.Hosted = opened;
                     return opened;
@@ -55,7 +62,7 @@ public sealed partial class WorkspaceView
 
         pane.ShellId = null;
         pane.Hosted = null;
-        return await Task.Run(() => LocalShellTransport.Start(host.Address, columns, rows, directory, environment), cancellation);
+        return await Task.Run(() => LocalShellTransport.Start(command, columns, rows, directory, environment), cancellation);
     }
 
     /// <summary>Ends a kept shell for good, for when the user closes its pane rather than the window.</summary>

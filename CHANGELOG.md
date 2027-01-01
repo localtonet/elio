@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Open in Elio.** Start the default local shell in a folder with `elio --cwd <folder>`. On Windows, Settings can add **Open in Elio** to the File Explorer menu for folders, drives and empty space in a folder.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added

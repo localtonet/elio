@@ -1758,5 +1758,8 @@
   "Edit in Elio": "تحرير في Elio",
   "Open the file panel beside a new SSH terminal": "فتح لوحة الملفات بجانب طرفية SSH جديدة",
   "Double-click on a server's file": "النقر المزدوج على ملف في الخادم",
-  "Open (programs and unknown files are downloaded instead)": "فتح (تُنزَّل البرامج والملفات غير المعروفة بدلاً من ذلك)"
+  "Open (programs and unknown files are downloaded instead)": "فتح (تُنزَّل البرامج والملفات غير المعروفة بدلاً من ذلك)",
+  "Open in Elio": "فتح في Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "إظهار «فتح في Elio» عند النقر بزر الماوس الأيمن على مجلد في مستكشف الملفات",
+  "Another program already uses this menu item in File Explorer.": "يستخدم برنامج آخر عنصر القائمة هذا بالفعل في مستكشف الملفات."
 }
