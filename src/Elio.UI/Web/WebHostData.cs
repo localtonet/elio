@@ -19,7 +19,7 @@ internal sealed class WebHostData(Func<Action, Task> onWindow, Func<bool> runsPr
         var data = new DataDto();
         await onWindow(() =>
         {
-            if (runsPrograms()) data.Shells = [.. AppServices.LocalShells.Select(shell => new[] { shell.Name, shell.Address })];
+            if (runsPrograms()) data.Shells = [.. AppServices.LocalShells.Select(LocalShells.ForBrowser)];
 
             foreach (string name in WebFiles.Shared) Add(data, name, In(ElioPaths.DataDirectory, name));
 

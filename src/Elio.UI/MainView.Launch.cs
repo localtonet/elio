@@ -106,7 +106,11 @@ public partial class MainView
     private HostEntry? FindByName(string name) =>
         HostList.Hosts.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
         ?? AppServices.Localtonet.Devices.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
-        ?? AppServices.LocalShells.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
+        ?? AppServices.LocalShells.FirstOrDefault(h => h.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase))
+        // Links and scripts written before the environments were listed used "MSYS2" for the MSYS shell.
+        ?? (name.Equals("MSYS2", StringComparison.OrdinalIgnoreCase)
+            ? AppServices.LocalShells.FirstOrDefault(h => h.Environment.GetValueOrDefault("MSYSTEM") == "MSYS")
+            : null);
 
     private async Task ConnectByNameAsync(string name, bool fromLink)
     {

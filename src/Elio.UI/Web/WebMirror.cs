@@ -38,7 +38,7 @@ public static class WebMirror
         }
 
         Vault.Elsewhere = new Borrowed(SyncDocument.FromBytes(data.Secrets).Secrets);
-        Connections.LocalShells.Elsewhere = [.. data.Shells.Where(shell => shell.Length == 2).Select(shell => (shell[0], shell[1]))];
+        Connections.LocalShells.Elsewhere = [.. data.Shells.Select(Connections.LocalShells.FromServer).OfType<HostEntry>()];
 
         // This reads the files, so it comes after them.
         AppServices.Connect = client.Connector;
