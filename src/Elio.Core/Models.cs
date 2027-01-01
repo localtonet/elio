@@ -29,6 +29,9 @@ public enum HostKind
 
     /// <summary>The files of a server, over FTP. It has no terminal.</summary>
     Ftp,
+
+    /// <summary>A serial server's transparent TCP port. No Telnet negotiation or remote line control.</summary>
+    RawTcp,
 }
 
 public enum SerialParity
@@ -541,7 +544,7 @@ public sealed class IdentitySecret
 /// <summary>Everything saved about the user's servers. Passwords never go in here.</summary>
 public sealed class HostLibrary : IVersionedFile
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     private int _read = 1;
 
@@ -552,7 +555,7 @@ public sealed class HostLibrary : IVersionedFile
     // VNC hand on in the same way.
     public int SchemaVersion
     {
-        get => _read > CurrentVersion ? _read : Holds(HostKind.Ftp) ? 4 : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
+        get => _read > CurrentVersion ? _read : Holds(HostKind.RawTcp) ? 5 : Holds(HostKind.Ftp) ? 4 : Holds(HostKind.Vnc) ? 3 : Holds(HostKind.Rdp) ? 2 : 1;
         set => _read = value;
     }
 
@@ -572,6 +575,11 @@ public sealed class HostLibrary : IVersionedFile
     /// <summary>FTP servers in such a file, apart from both.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HostEntry>? FtpServers { get; set; }
+
+    /// <summary>Transparent serial connections in a shared file, kept apart from the kinds older versions read.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? RawTcpServers { get; set; }
+
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 

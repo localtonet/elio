@@ -1366,7 +1366,7 @@ public sealed partial class WorkspaceView : UserControl
     private static void Clear(TerminalPane pane)
     {
         // A device on a serial port may take any byte for a part of the command, so it is sent none that was not typed.
-        if (pane.Host.Kind == HostKind.Serial) pane.View.Session?.Clear(null);
+        if (pane.Host.Kind is HostKind.Serial or HostKind.RawTcp) pane.View.Session?.Clear(null);
         else pane.View.Clear();
     }
 
@@ -2405,7 +2405,7 @@ public sealed partial class WorkspaceView : UserControl
         menu.Add(MenuItemFor(L.T("Clear screen and history"), () => Clear(pane)));
         if (AiTools.CanRun) menu.Add(MenuItemFor(L.T("Ask the AI tool about this"), () => pane.Owner.AskAiToolAbout(pane)));
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Open files beside"), () => _ = pane.Owner.OpenFilesBesideAsync()));
-        if (host.Kind == HostKind.Serial) menu.Add(MenuItemFor(L.T("Send hex"), () => _ = pane.Owner.SendHexAsync(pane)));
+        if (host.Kind is HostKind.Serial or HostKind.RawTcp) menu.Add(MenuItemFor(L.T("Send hex"), () => _ = pane.Owner.SendHexAsync(pane)));
         menu.Add(ModemMenu(pane));
         menu.Add(MenuItemFor(L.T("Turn broadcast input on / off"), () => pane.Owner.ToggleBroadcast()));
         menu.Add(MenuItemFor(L.T("Include this pane in broadcast / leave it out"), () => pane.Owner.ToggleLeftOut(pane)));
@@ -2418,7 +2418,7 @@ public sealed partial class WorkspaceView : UserControl
             menu.Add(MenuItemFor(L.T("Share and let others type / stop"), () => { pane.Owner.MakeActive(pane); _ = pane.Owner.ShareActiveAsync(allowInput: true); }));
         }
         if (host.Kind == HostKind.Ssh) menu.Add(MenuItemFor(L.T("Show how the server is doing / stop"), () => pane.Owner.ToggleServerStatus()));
-        if (host.Kind is HostKind.Ssh or HostKind.Telnet) menu.Add(MenuItemFor(L.T("Diagnose connection"), () => _ = pane.Owner.DiagnoseAsync(pane.Host)));
+        if (host.Kind is HostKind.Ssh or HostKind.Telnet or HostKind.RawTcp) menu.Add(MenuItemFor(L.T("Diagnose connection"), () => _ = pane.Owner.DiagnoseAsync(pane.Host)));
         MenuItem toNewTab = MenuItemFor(L.T("Move pane to new tab"), () => pane.Owner.MoveToNewTab(pane));
         menu.Add(toNewTab);
         menu.Add(MenuItemFor(L.T("Close pane"), () => _ = pane.Owner.ClosePaneAsync(pane.Tab, pane)));
@@ -2728,6 +2728,7 @@ public sealed partial class WorkspaceView : UserControl
     private static string AddressOf(HostEntry host) => host.Kind switch
     {
         HostKind.Telnet => $"{host.Address}:{host.Port}",
+        HostKind.RawTcp => RawTcpEndpoint.Display(host.Address, host.Port),
         HostKind.Serial or HostKind.Local => host.Address,
         _ => host.Localtonet ? $"Localtonet · {host.Name}" : $"{Resolve(host).User}@{host.Address}",
     };
@@ -2814,6 +2815,7 @@ public sealed partial class WorkspaceView : UserControl
             {
                 HostKind.Local => L.T("Opening {0}...", host.Name),
                 HostKind.Serial => L.T("Opening port {0}...", host.Address),
+                HostKind.RawTcp => L.T("Connecting to {0}...", AddressOf(host)),
                 _ => host.Localtonet ? L.T("Asking Localtonet about {0}...", host.Name) : L.T("Connecting to {0}...", host.Address),
             });
         }
@@ -2845,6 +2847,7 @@ public sealed partial class WorkspaceView : UserControl
             ITerminalTransport opened = host.Kind switch
             {
                 HostKind.Telnet => await AppServices.Connect.TelnetAsync(host.Address, host.Port, columns, rows, host.TerminalType, cancellation),
+                HostKind.RawTcp => await AppServices.Connect.RawTcpAsync(host.Address, host.Port, cancellation),
                 HostKind.Serial => await AppServices.Connect.SerialAsync(host.Address, host.Serial ?? new SerialSettings(), cancellation),
                 HostKind.Local => await OpenLocalShellAsync(pane, columns, rows, cancellation),
                 _ => throw new NotSupportedException(L.T("This version of Elio cannot open this kind of connection.")),

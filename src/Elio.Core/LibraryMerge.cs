@@ -115,7 +115,9 @@ public static class LibraryMerge
 
         foreach (HostEntry host in imported)
         {
-            HostEntry? same = library.Hosts.FirstOrDefault(h => h.Name == host.Name && h.Address == host.Address && h.Port == host.Port && h.User == host.User);
+            // A transparent port may have the same address and name as a Telnet entry.
+            HostEntry? same = library.Hosts.FirstOrDefault(h => h.Name == host.Name && h.Address == host.Address && h.Port == host.Port && h.User == host.User
+                && (h.Kind == HostKind.RawTcp) == (host.Kind == HostKind.RawTcp));
             Guid id = same?.Id ?? Guid.NewGuid();
             ids.TryAdd(host.Id, id);
             if (same is not null) continue;

@@ -285,6 +285,9 @@ public sealed class RemoteConnector : IConnector, IRdpConnector
     public async Task<ITerminalTransport> TelnetAsync(string host, int port, int columns, int rows, string? terminalType, CancellationToken cancellation) =>
         await OpenAsync(Ask.Telnet, new OpenDto { Host = host, Port = port, Columns = columns, Rows = rows, TerminalType = terminalType }, cancellation).ConfigureAwait(false);
 
+    public async Task<ITerminalTransport> RawTcpAsync(string host, int port, CancellationToken cancellation) =>
+        await OpenAsync(Ask.RawTcp, new OpenDto { Host = host, Port = port }, cancellation).ConfigureAwait(false);
+
     public async Task<ITerminalTransport> SerialAsync(string portName, SerialSettings settings, CancellationToken cancellation) =>
         await OpenAsync(Ask.Serial, new OpenDto { Host = portName, Serial = settings }, cancellation).ConfigureAwait(false);
 

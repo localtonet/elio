@@ -17,7 +17,7 @@ using Renci.SshNet.Common;
 namespace Elio.Tests;
 
 /// <summary>The web version's server: who it lets in, what it serves, and the connections it makes for a browser.</summary>
-public sealed class WebVersionTests : IAsyncLifetime
+public sealed partial class WebVersionTests : IAsyncLifetime
 {
     private const string Password = "correct horse battery";
 
@@ -716,7 +716,7 @@ public sealed class WebVersionTests : IAsyncLifetime
         }
     }
 
-    /// <summary>Makes no connection, but behaves as one that asks about the key and for a code.</summary>
+    /// <summary>Simulates SSH login and passes raw TCP through to a loopback listener.</summary>
     private sealed class FakeConnector : IConnector
     {
         public string? Password { get; private set; }
@@ -741,6 +741,8 @@ public sealed class WebVersionTests : IAsyncLifetime
         public Task<(FileConnection Files, HostKeyInfo? Certificate)> FtpAsync(FtpTarget target, CancellationToken cancellation) => throw new NotSupportedException();
         public Task<CommandResult> RunSshAsync(IReadOnlyList<SshEndpoint> path, string command, HostKeyPolicy policy, CancellationToken cancellation) => throw new NotSupportedException();
         public Task<ITerminalTransport> TelnetAsync(string host, int port, int columns, int rows, string? terminalType, CancellationToken cancellation) => throw new NotSupportedException();
+        public Task<ITerminalTransport> RawTcpAsync(string host, int port, CancellationToken cancellation) =>
+            new LocalConnector().RawTcpAsync(host, port, cancellation);
         public Task<ITerminalTransport> SerialAsync(string portName, SerialSettings settings, CancellationToken cancellation) => throw new NotSupportedException();
         public Task<ITerminalTransport> MoshAsync(string host, int port, string key, int columns, int rows, CancellationToken cancellation) => throw new NotSupportedException();
 

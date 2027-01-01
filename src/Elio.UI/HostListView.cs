@@ -1038,6 +1038,7 @@ public sealed partial class HostListView : UserControl
     public static string Describe(HostEntry host) => host.Kind switch
     {
         HostKind.Telnet => $"Telnet · {host.Address}" + (host.Port == 23 ? string.Empty : $":{host.Port}"),
+        HostKind.RawTcp => $"Raw TCP · {RawTcpEndpoint.Display(host.Address, host.Port)}",
         HostKind.Serial => $"{L.T("Serial")} · {host.Address} · {host.Serial?.BaudRate ?? new SerialSettings().BaudRate}",
         HostKind.Local => $"{L.T("Local")} · {host.Address}",
         HostKind.Rdp => $"RDP · {host.User}@{host.Address}" + (host.Port == 3389 ? string.Empty : $":{host.Port}"),

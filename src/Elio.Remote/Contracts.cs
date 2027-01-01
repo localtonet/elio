@@ -92,6 +92,7 @@ internal static class Ask
     public const string Ssh = "ssh.open";
     public const string SshRun = "ssh.run";
     public const string Telnet = "telnet.open";
+    public const string RawTcp = "rawtcp.open";
     public const string Serial = "serial.open";
     public const string Mosh = "mosh.open";
     public const string Shell = "shell.open";

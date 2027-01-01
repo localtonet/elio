@@ -580,7 +580,7 @@ public sealed partial class DialogHost : Panel
         Button save = MakeButton(L.T("Save"), primary: true);
         Button cancel = MakeButton(L.T("Cancel"), primary: false);
 
-        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP", "VNC", "FTP" }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
+        var kind = new ComboBox { ItemsSource = new[] { "SSH", "Telnet", L.T("Serial port"), L.T("Local shell"), "RDP", "VNC", "FTP", L.T("Raw TCP") }, SelectedIndex = (int)(existing?.Kind ?? HostKind.Ssh), HorizontalAlignment = HorizontalAlignment.Stretch, Tag = "kind" };
 
         SerialSettings line = existing?.Serial ?? new SerialSettings();
         int[] dataBitChoices = [5, 6, 7, 8];
@@ -669,6 +669,8 @@ public sealed partial class DialogHost : Panel
         Control jumpsField = Field(L.T("Jump hosts (in order, by saved name, separated by commas)"), jumps);
         Control forwardsField = Field(L.T("Port forwards (one per line: L 8080:localhost:80, R 9000:localhost:3000, D 1080)"), forwards);
         Control remoteField = Field(L.T("Remote command (runs instead of the shell)"), remote);
+        Control keepAliveField = Field(L.T("Seconds between keep-alives on a quiet connection (empty for 20)"), keepAlive);
+        Control sshVariablesField = Field(L.T("Environment variables to send (one per line: NAME=value; the server's AcceptEnv decides which it takes)"), sshVariables);
         var advanced = new StackPanel
         {
             Spacing = 12,
@@ -684,7 +686,7 @@ public sealed partial class DialogHost : Panel
                 logOutput,
                 recordSessions,
                 shareConnection,
-                Field(L.T("Seconds between keep-alives on a quiet connection (empty for 20)"), keepAlive),
+                keepAliveField,
                 terminal.View,
                 mcpCommands,
                 mcpNote,
@@ -696,7 +698,7 @@ public sealed partial class DialogHost : Panel
                 forwardsField,
                 Field(L.T("Login script (typed line by line after connecting)"), script),
                 remoteField,
-                Field(L.T("Environment variables to send (one per line: NAME=value; the server's AcceptEnv decides which it takes)"), sshVariables),
+                sshVariablesField,
             },
         };
         var toggleAdvanced = new Button { Content = L.T("Advanced"), Padding = new Thickness(12, 4), HorizontalAlignment = HorizontalAlignment.Left, Tag = "advanced" };
@@ -736,7 +738,7 @@ public sealed partial class DialogHost : Panel
                 {
                     HostKind.Ssh => L.T("An address, a user name and a valid port are required."),
                     HostKind.Rdp => L.T("An address, a user name and a valid port are required."),
-                    HostKind.Telnet or HostKind.Vnc or HostKind.Ftp => L.T("An address and a valid port are required."),
+                    HostKind.Telnet or HostKind.Vnc or HostKind.Ftp or HostKind.RawTcp => L.T("An address and a valid port are required."),
                     HostKind.Serial => L.T("A port name is required."),
                     _ => L.T("A command to run is required."),
                 }, inAdvanced: false);
@@ -892,6 +894,12 @@ public sealed partial class DialogHost : Panel
                 Unknown = existing?.Unknown,
             };
 
+            if (chosen == HostKind.RawTcp && !RawTcpEndpoint.TryApply(entry, port.Text, name.Text))
+            {
+                Fail(L.T("An address and a valid port are required."), inAdvanced: false);
+                return;
+            }
+
             // First of those that go into the vault, because these can fail: the form then stays open with nothing
             // half saved.
             if (!oneTimeKey.Store(entry.Id, ssh, out string vaultProblem))
@@ -1011,6 +1019,7 @@ public sealed partial class DialogHost : Panel
             keyField.IsVisible = ssh && !own;
             user.PlaceholderText = rdp ? "DOMAIN\\user" : vnc ? L.T("Only for a Mac") : ftp ? AnyoneOverFtp : applies.User.Length == 0 ? null : FromGroup(applies.User, applies.UserFrom);
             port.PlaceholderText = rdp ? "3389" : vnc ? "5900" : ftp ? ftpFields.UsualPort.ToString(System.Globalization.CultureInfo.InvariantCulture) : ssh ? FromGroup(applies.Port.ToString(), applies.PortFrom) : "23";
+            if ((HostKind)kind.SelectedIndex == HostKind.RawTcp) port.PlaceholderText = null;
             jumps.PlaceholderText = applies.JumpHosts.Count == 0 ? null : FromGroup(JumpHostNames(applies.JumpHosts, allHosts), applies.JumpHostsFrom);
             agent.ShowInherited(fromGroup.AgentFrom);
             kerberos.ShowInherited(fromGroup.KerberosFrom);
@@ -1046,7 +1055,7 @@ public sealed partial class DialogHost : Panel
             bool rdp = chosen == HostKind.Rdp;
             bool vnc = chosen == HostKind.Vnc;
             bool ftp = chosen == HostKind.Ftp;
-            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc or HostKind.Ftp;
+            bool network = chosen is HostKind.Ssh or HostKind.Telnet or HostKind.Rdp or HostKind.Vnc or HostKind.Ftp or HostKind.RawTcp;
 
             // Nothing under Advanced means anything to a desktop, or where there are only files.
             toggleAdvanced.IsVisible = !rdp && !vnc && !ftp;
@@ -1080,10 +1089,13 @@ public sealed partial class DialogHost : Panel
         }
 
         if (existing is null) kind.SelectedIndex = (int)newKind;
+        var rawTcp = new RawTcpFields((HostKind)kind.SelectedIndex, port, script,
+            shareConnection, keepAliveField, sshVariablesField, mcpNote, mcpFilesNote, mcpRemotePart);
         kind.SelectionChanged += (_, _) =>
         {
+            bool restored = rawTcp.SwitchTo((HostKind)kind.SelectedIndex);
             // The port follows the kind only while it is still another kind's usual one.
-            if (port.Text is "22" or "23" or "3389" or "5900" or "21" or "990")
+            if (!restored && port.Text is ("22" or "23" or "3389" or "5900" or "21" or "990"))
                 port.Text = (HostKind)kind.SelectedIndex switch { HostKind.Ssh => "22", HostKind.Telnet => "23", HostKind.Rdp => "3389", HostKind.Vnc => "5900", HostKind.Ftp => ftpFields.UsualPort.ToString(System.Globalization.CultureInfo.InvariantCulture), _ => port.Text };
             ShowKind();
         };
@@ -1109,6 +1121,7 @@ public sealed partial class DialogHost : Panel
                         Field(L.T("Type"), kind),
                         Field(L.T("Name"), name),
                         addressRow,
+                        rawTcp.View,
                         identityField,
                         userField,
                         keyField,
