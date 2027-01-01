@@ -75,7 +75,7 @@ public static class LocalShells
         if (FirstExisting(Join(cygwinRoot, "bin", "bash.exe"), @"C:\cygwin64\bin\bash.exe", @"C:\cygwin\bin\bash.exe") is string cygwin)
             add("Cygwin", $"{Quote(cygwin)} --login -i");
 
-        if (FirstExisting(@"C:\msys64\usr\bin\bash.exe", @"C:\msys32\usr\bin\bash.exe") is string msys)
+        if (Msys2Bash() is string msys)
             add("MSYS2", $"{Quote(msys)} --login -i");
 
         if (Environment.GetEnvironmentVariable("CMDER_ROOT") is { Length: > 0 } cmder && File.Exists(Path.Combine(cmder, "vendor", "init.bat")))
@@ -116,6 +116,44 @@ public static class LocalShells
         {
             return null;
         }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? Msys2Bash() =>
+        RegisteredMsys2(RegistryHive.CurrentUser, RegistryView.Default)
+        ?? RegisteredMsys2(RegistryHive.LocalMachine, RegistryView.Registry64)
+        ?? RegisteredMsys2(RegistryHive.LocalMachine, RegistryView.Registry32)
+        ?? FirstExisting(@"C:\msys64\usr\bin\bash.exe", @"C:\msys32\usr\bin\bash.exe");
+
+    [SupportedOSPlatform("windows")]
+    private static string? RegisteredMsys2(RegistryHive hive, RegistryView view)
+    {
+        try
+        {
+            using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
+            using RegistryKey? uninstall = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+            return uninstall is null ? null : FindMsys2Bash(uninstall);
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    internal static string? FindMsys2Bash(RegistryKey uninstall)
+    {
+        // The installer gives each installation a GUID. A stale entry can outlive the folder it names.
+        foreach (string id in uninstall.GetSubKeyNames())
+        {
+            if (!string.Equals(RegistryText(uninstall, id, "DisplayName"), "MSYS2", StringComparison.OrdinalIgnoreCase)) continue;
+            string? folder = RegistryText(uninstall, id, "InstallLocation");
+            if (folder is null || !Path.IsPathFullyQualified(folder) || folder[1] != ':') continue;
+
+            string bash = Path.Combine(folder, "usr", "bin", "bash.exe");
+            if (File.Exists(bash)) return bash;
+        }
+        return null;
     }
 
     [SupportedOSPlatform("windows")]

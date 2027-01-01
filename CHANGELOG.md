@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **MSYS2 on Windows.** Elio now finds Bash when you choose a different folder in the MSYS2 installer.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added
