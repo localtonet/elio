@@ -1204,8 +1204,8 @@ public sealed partial class WorkspaceView : UserControl
         AppServices.RaiseConnectionsChanged();
     }
 
-    /// <summary>Opens a server in a new tab.</summary>
-    public async Task<TerminalPane?> OpenAsync(HostEntry host)
+    /// <summary>Opens a server in a new tab. A local shell may start in a folder just for this tab.</summary>
+    public async Task<TerminalPane?> OpenAsync(HostEntry host, string? directory = null)
     {
         if (!await EnsureSecretsAsync(host)) return null;
 
@@ -1217,7 +1217,7 @@ public sealed partial class WorkspaceView : UserControl
             return null;
         }
 
-        TerminalPane pane = CreatePane(host, interactive: true);
+        TerminalPane pane = CreatePane(host, interactive: true, directory);
         pane.FilesBesideOnce = host.Kind == HostKind.Ssh && AppServices.Settings.OpenFilesWithTerminal && !AppServices.MobileLayout;
         AddTab(pane);
         LayoutChanged();
@@ -2606,10 +2606,13 @@ public sealed partial class WorkspaceView : UserControl
     /// What a local shell is started with besides what the user set. Bash is asked to say which folder it is in
     /// each time it shows its prompt, which is what lets a split open in the same place.
     /// </summary>
-    private static Dictionary<string, string> EnvironmentFor(HostEntry host)
+    private static Dictionary<string, string> EnvironmentFor(HostEntry host, string? directory)
     {
         var variables = new Dictionary<string, string>(host.Environment);
         bool bash = host.Address.Contains("bash", StringComparison.OrdinalIgnoreCase) && !host.Address.Contains("wsl", StringComparison.OrdinalIgnoreCase);
+        // The login scripts of MSYS2 and Cygwin would otherwise leave the requested folder for home.
+        if (OperatingSystem.IsWindows() && bash && !string.IsNullOrEmpty(directory))
+            variables.TryAdd("CHERE_INVOKING", "1");
         if (bash && !variables.ContainsKey(PromptCommand) && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(PromptCommand)))
             variables[PromptCommand] = ReportedDirectory.BashPromptCommand;
         return variables;

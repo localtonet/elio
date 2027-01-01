@@ -90,6 +90,76 @@ public sealed class OwnShellTests(WindowFixture app)
     }
 
     [Fact]
+    public void AFolderOpensInTheDefaultShell_ForOneTabOnly()
+    {
+        var own = new HostEntry { Name = Unique(), Kind = HostKind.Local, Address = "elio-no-such-program", OnlyInMenu = true, Directory = AppContext.BaseDirectory };
+        With([own], window =>
+        {
+            Guid? before = AppServices.Settings.DefaultShell;
+            try
+            {
+                AppServices.Settings.DefaultShell = own.Id;
+                string folder = Path.GetFullPath(Path.GetTempPath());
+                AppServices.Launch(LaunchRequest.Parse(["--cwd", folder]));
+                window.Until(() => window.View.Workspace.Tabs.Count == 1, "the folder");
+                TerminalPane pane = Assert.IsType<TerminalPane>(Assert.Single(window.View.Workspace.Tabs[0].AllPanes));
+                Assert.Same(own, pane.Host);
+                Assert.Equal(folder, pane.StartDirectory);
+                Assert.Equal(AppContext.BaseDirectory, own.Directory);
+
+                window.View.OpenLocalShell();
+                window.Until(() => window.View.Workspace.Tabs.Count == 2, "the usual shell");
+                Assert.Null(Assert.IsType<TerminalPane>(Assert.Single(window.View.Workspace.Tabs[1].AllPanes)).StartDirectory);
+            }
+            finally
+            {
+                AppServices.Settings.DefaultShell = before;
+            }
+        });
+    }
+
+    [Fact]
+    public void AFolderThatHasGone_OpensNoShell() => app.Run(window =>
+    {
+        AppServices.Launch(LaunchRequest.Parse(["--cwd", Path.Combine(Path.GetTempPath(), Unique())]));
+        window.Until(() => window.Dialogs.IsVisible, "the missing folder");
+        Assert.Empty(window.View.Workspace.Tabs);
+    });
+
+    private sealed class MenuEntry : ISystemRegistration
+    {
+        public bool IsRegistered { get; private set; }
+        public void Register() => IsRegistered = true;
+        public void Unregister() => IsRegistered = false;
+    }
+
+    [Fact]
+    public void Settings_CanAddAndRemoveTheExplorerMenu() => app.Run(window =>
+    {
+        var menu = new MenuEntry();
+        ISystemRegistration? before = AppServices.ExplorerMenu;
+        try
+        {
+            AppServices.ExplorerMenu = menu;
+            foreach (bool enable in new[] { true, false })
+            {
+                _ = window.View.ShowSettingsAsync();
+                window.Settle();
+                CheckBox item = window.Find<CheckBox>("open-here", window.Dialogs);
+                Assert.Equal(!enable, item.IsChecked);
+                item.IsChecked = enable;
+                Assert.Equal(!enable, menu.IsRegistered);
+                Save(window);
+                Assert.Equal(enable, menu.IsRegistered);
+            }
+        }
+        finally
+        {
+            AppServices.ExplorerMenu = before;
+        }
+    });
+
+    [Fact]
     public void TheShellChosenInSettings_IsTheOneThatOpens()
     {
         if (AppServices.LocalShells.Count == 0) return;

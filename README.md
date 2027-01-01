@@ -62,6 +62,10 @@ On Linux, install the `.deb` from the releases page with `sudo apt install ./eli
 
 **From the command line and from links.** `elio ssh deploy@web-1` (with `-p`, `-l` and `-i` as in ssh) connects to that address, through the saved server that has it if there is one. `elio connect "Web server 1"` opens a saved server by name and `elio workspace "Morning checks"` a saved workspace. When Elio is already running, these open in the window that is there. `elio --help` lists them. **Open ssh:// and elio:// links with Elio** in Settings (Windows and Linux; a Mac and a phone do it on their own) makes `ssh://user@host:port`, `elio://connect/<server>` and `elio://workspace/<name>` links clicked anywhere open in Elio. A link always asks before it connects, since anyone can put one in front of you, and a password in a link is never used.
 
+**Open in Elio.** Run `elio --cwd .` to open the default local shell in the current folder, or pass a path such as `elio --cwd "D:\My projects"`. If Elio is already running, the shell opens in a new tab. This leaves the shell's usual starting folder alone.
+
+On Windows, turn on **Show "Open in Elio" when right-clicking a folder in File Explorer** in Settings. Right-click a folder, a drive or empty space inside a folder and choose **Open in Elio**. On Windows 11 you may need **Show more options**. The menu belongs to your Windows account. Turn it off before moving a portable copy.
+
 **The command palette.** `Ctrl+Shift+P` lists every command, your snippets, plugin commands, servers and local shells in one searchable list. Everything described below can be reached from it.
 
 <img src="docs/screenshots/palette-dark.webp" alt="The command palette listing pane, server and workspace commands, with Import servers naming OpenSSH, PuTTY, Ansible, CSV and the cloud providers" width="560">

@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Elio-இல் திருத்து",
   "Open the file panel beside a new SSH terminal": "புதிய SSH முனையத்தின் அருகில் கோப்புப் பலகத்தைத் திற",
   "Double-click on a server's file": "சேவையகக் கோப்பை இருமுறை சொடுக்கும்போது",
-  "Open (programs and unknown files are downloaded instead)": "திற (நிரல்களும் அறியாத கோப்புகளும் அதற்குப் பதிலாகப் பதிவிறங்கும்)"
+  "Open (programs and unknown files are downloaded instead)": "திற (நிரல்களும் அறியாத கோப்புகளும் அதற்குப் பதிலாகப் பதிவிறங்கும்)",
+  "Open in Elio": "Elio-இல் திற",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "கோப்பு எக்ஸ்ப்ளோரரில் ஒரு கோப்புறையை வலது கிளிக் செய்யும்போது “Elio-இல் திற” என்பதைக் காட்டு",
+  "Another program already uses this menu item in File Explorer.": "கோப்பு எக்ஸ்ப்ளோரரில் இந்த மெனு உருப்படியை வேறொரு நிரல் ஏற்கெனவே பயன்படுத்துகிறது."
 }

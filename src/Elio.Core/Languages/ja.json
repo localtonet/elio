@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Elio で編集",
   "Open the file panel beside a new SSH terminal": "新しい SSH ターミナルの横にファイルパネルを開く",
   "Double-click on a server's file": "サーバーのファイルをダブルクリック",
-  "Open (programs and unknown files are downloaded instead)": "開く（プログラムと不明なファイルは代わりにダウンロードします）"
+  "Open (programs and unknown files are downloaded instead)": "開く（プログラムと不明なファイルは代わりにダウンロードします）",
+  "Open in Elio": "Elio で開く",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "エクスプローラーでフォルダーを右クリックしたときに「Elio で開く」を表示",
+  "Another program already uses this menu item in File Explorer.": "エクスプローラーのこのメニュー項目は、別のプログラムが既に使用しています。"
 }

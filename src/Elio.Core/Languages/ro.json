@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Editați în Elio",
   "Open the file panel beside a new SSH terminal": "Deschideți panoul de fișiere lângă un terminal SSH nou",
   "Double-click on a server's file": "Dublu clic pe un fișier de pe server",
-  "Open (programs and unknown files are downloaded instead)": "Deschideți (programele și fișierele necunoscute sunt în schimb descărcate)"
+  "Open (programs and unknown files are downloaded instead)": "Deschideți (programele și fișierele necunoscute sunt în schimb descărcate)",
+  "Open in Elio": "Deschideți în Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Afișați „Deschideți în Elio” la clic dreapta pe un dosar în Explorer",
+  "Another program already uses this menu item in File Explorer.": "Un alt program folosește deja acest element de meniu în Explorer."
 }

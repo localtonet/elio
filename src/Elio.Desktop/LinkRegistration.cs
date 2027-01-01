@@ -16,7 +16,7 @@ internal static class LinkRegistration
     private static readonly string[] Schemes = [LaunchRequest.SshScheme, LaunchRequest.ElioScheme];
 
     /// <summary>The registration for this platform, or null where links are set up some other way (a Mac reads them from the app bundle).</summary>
-    public static ILinkRegistration? ForThisPlatform()
+    public static ISystemRegistration? ForThisPlatform()
     {
         if (Program() is null) return null;
         if (OperatingSystem.IsWindows()) return new WindowsLinks();
@@ -29,7 +29,7 @@ internal static class LinkRegistration
         Environment.GetEnvironmentVariable("APPIMAGE") is { Length: > 0 } appImage ? appImage : Environment.ProcessPath;
 
     [SupportedOSPlatform("windows")]
-    private sealed class WindowsLinks : ILinkRegistration
+    private sealed class WindowsLinks : ISystemRegistration
     {
         private static string Command => $"\"{Program()}\" \"%1\"";
 
@@ -65,7 +65,7 @@ internal static class LinkRegistration
     }
 
     /// <summary>A desktop entry that is not shown in menus, named as the default for the two schemes, as freedesktop.org describes.</summary>
-    private sealed class LinuxLinks : ILinkRegistration
+    private sealed class LinuxLinks : ISystemRegistration
     {
         private const string EntryName = "sh.elio.links.desktop";
 

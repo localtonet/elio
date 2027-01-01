@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Elio'da düzenle",
   "Open the file panel beside a new SSH terminal": "Yeni SSH terminalinin yanında dosya panelini aç",
   "Double-click on a server's file": "Sunucudaki dosyaya çift tıklama",
-  "Open (programs and unknown files are downloaded instead)": "Aç (programlar ve bilinmeyen dosyalar bunun yerine indirilir)"
+  "Open (programs and unknown files are downloaded instead)": "Aç (programlar ve bilinmeyen dosyalar bunun yerine indirilir)",
+  "Open in Elio": "Elio'da aç",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "Dosya Gezgini’nde bir klasöre sağ tıklandığında “Elio'da aç” seçeneğini göster",
+  "Another program already uses this menu item in File Explorer.": "Dosya Gezgini’ndeki bu menü öğesini başka bir program zaten kullanıyor."
 }

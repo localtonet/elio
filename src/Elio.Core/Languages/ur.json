@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Elio میں ترمیم کریں",
   "Open the file panel beside a new SSH terminal": "نئے SSH ٹرمینل کے برابر میں فائل پینل کھولیں",
   "Double-click on a server's file": "سرور کی فائل پر ڈبل کلک",
-  "Open (programs and unknown files are downloaded instead)": "کھولیں (پروگرام اور نامعلوم فائلیں اس کے بجائے ڈاؤن لوڈ ہوتی ہیں)"
+  "Open (programs and unknown files are downloaded instead)": "کھولیں (پروگرام اور نامعلوم فائلیں اس کے بجائے ڈاؤن لوڈ ہوتی ہیں)",
+  "Open in Elio": "Elio میں کھولیں",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "فائل ایکسپلورر میں کسی فولڈر پر دایاں کلک کرنے پر ”Elio میں کھولیں“ دکھائیں",
+  "Another program already uses this menu item in File Explorer.": "فائل ایکسپلورر میں مینیو کا یہ آئٹم پہلے ہی کوئی اور پروگرام استعمال کر رہا ہے۔"
 }

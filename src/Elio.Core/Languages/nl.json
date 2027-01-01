@@ -1758,5 +1758,8 @@
   "Edit in Elio": "Bewerken in Elio",
   "Open the file panel beside a new SSH terminal": "Het bestandenpaneel naast een nieuwe SSH-terminal openen",
   "Double-click on a server's file": "Dubbelklikken op een bestand van de server",
-  "Open (programs and unknown files are downloaded instead)": "Openen (programma's en onbekende bestanden worden in plaats daarvan gedownload)"
+  "Open (programs and unknown files are downloaded instead)": "Openen (programma's en onbekende bestanden worden in plaats daarvan gedownload)",
+  "Open in Elio": "Openen in Elio",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "‘Openen in Elio’ tonen bij rechtsklikken op een map in Verkenner",
+  "Another program already uses this menu item in File Explorer.": "Een ander programma gebruikt dit menu-item in Verkenner al."
 }

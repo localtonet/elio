@@ -35,6 +35,38 @@ public sealed class LaunchRequestTests
         Assert.Contains("frobnicate", request.Error);
     }
 
+    [Fact]
+    public void Cwd_HandsTheRunningCopyAnAbsolutePathInOneArgument()
+    {
+        string folder = Path.Combine("Projects", "A & B", "日志");
+        LaunchRequest request = Parse("--cwd", folder);
+
+        Assert.Equal(LaunchKind.LocalDirectory, request.Kind);
+        Assert.False(request.FromLink);
+        Assert.Equal(Path.GetFullPath(folder), request.Name);
+        Assert.Equal(["--cwd", Path.GetFullPath(folder)], request.ToArguments());
+        Assert.Equal(request, LaunchRequest.Parse(request.ToArguments()));
+    }
+
+    [WindowsFact]
+    public void Cwd_AcceptsTheDotAfterAnExplorerPath_EvenAtADriveRoot()
+    {
+        Assert.Equal(@"D:\", Parse("--cwd", @"D:\\.").Name);
+        Assert.Equal(@"D:\My folder", Parse("--cwd", @"D:\My folder\.").Name);
+    }
+
+    [Theory]
+    [InlineData("--cwd")]
+    [InlineData("--cwd", " ")]
+    [InlineData("--cwd", "one\ntwo")]
+    [InlineData("--cwd", "one", "two")]
+    public void Cwd_NeedsOneFolderPath(params string[] args) =>
+        Assert.Equal(LaunchKind.Invalid, Parse(args).Kind);
+
+    [Fact]
+    public void ALinkCannotAskForALocalShellInAFolder() =>
+        Assert.Equal(LaunchKind.Link, Parse("elio://cwd/Projects").Kind);
+
     [Theory]
     [InlineData("web-1", "web-1", 22, "")]
     [InlineData("deploy@web-1", "web-1", 22, "deploy")]

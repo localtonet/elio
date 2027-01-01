@@ -1758,5 +1758,8 @@
   "Edit in Elio": "在 Elio 中编辑",
   "Open the file panel beside a new SSH terminal": "在新的 SSH 终端旁打开文件面板",
   "Double-click on a server's file": "双击服务器上的文件",
-  "Open (programs and unknown files are downloaded instead)": "打开（程序和未知类型的文件改为下载）"
+  "Open (programs and unknown files are downloaded instead)": "打开（程序和未知类型的文件改为下载）",
+  "Open in Elio": "在 Elio 中打开",
+  "Show \"Open in Elio\" when right-clicking a folder in File Explorer": "在文件资源管理器中右键单击文件夹时显示“在 Elio 中打开”",
+  "Another program already uses this menu item in File Explorer.": "文件资源管理器中的这个菜单项已由其他程序使用。"
 }

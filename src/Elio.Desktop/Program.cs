@@ -76,6 +76,8 @@ internal static partial class Program
 
             // Set once the app is up: AppServices is not touched before Avalonia is, since some of what it holds needs it.
             AppServices.Links = LinkRegistration.ForThisPlatform();
+            if (OperatingSystem.IsWindows() && Environment.ProcessPath is { } path)
+                AppServices.ExplorerMenu = new ExplorerIntegration(path);
 
             // Windows is asked directly. A Mac and Linux each have a program that shows a notification.
             if (OperatingSystem.IsWindows()) AppServices.ShowNotification = WindowsNotifications.Show;
