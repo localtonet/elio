@@ -33,6 +33,10 @@ public sealed class SyncDocument
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<HostEntry>? FtpServers { get; set; }
 
+    /// <summary>A version that knows FTP must not send a raw TCP endpoint back among ordinary hosts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HostEntry>? RawTcpServers { get; set; }
+
     public List<HostGroup> Groups { get; set; } = [];
     public List<Snippet> Snippets { get; set; } = [];
 
@@ -64,13 +68,14 @@ public sealed class SyncDocument
     /// <summary>The document as it is written for the server.</summary>
     public SyncDocument ForTheServer()
     {
-        if (!Hosts.Exists(host => host.Kind is HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)) return this;
+        if (!Hosts.Exists(host => host.Kind is HostKind.Rdp or HostKind.Vnc or HostKind.Ftp or HostKind.RawTcp)) return this;
 
         var sent = (SyncDocument)MemberwiseClone();
         sent.Desktops = Of(HostKind.Rdp);
         sent.VncDesktops = Of(HostKind.Vnc);
         sent.FtpServers = Of(HostKind.Ftp);
-        sent.Hosts = Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)).ToList();
+        sent.RawTcpServers = Of(HostKind.RawTcp);
+        sent.Hosts = Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc or HostKind.Ftp or HostKind.RawTcp)).ToList();
         return sent;
 
         List<HostEntry>? Of(HostKind kind) => Hosts.Where(host => host.Kind == kind).ToList() is { Count: > 0 } some ? some : null;
@@ -79,10 +84,10 @@ public sealed class SyncDocument
     /// <summary>Puts a document that came from the server back together.</summary>
     public SyncDocument FromTheServer()
     {
-        if (Desktops is null && VncDesktops is null && FtpServers is null) return this;
+        if (Desktops is null && VncDesktops is null && FtpServers is null && RawTcpServers is null) return this;
 
-        Hosts = [.. Hosts, .. Desktops ?? [], .. VncDesktops ?? [], .. FtpServers ?? []];
-        Desktops = VncDesktops = FtpServers = null;
+        Hosts = [.. Hosts, .. Desktops ?? [], .. VncDesktops ?? [], .. FtpServers ?? [], .. RawTcpServers ?? []];
+        Desktops = VncDesktops = FtpServers = RawTcpServers = null;
         return this;
     }
 
@@ -125,9 +130,8 @@ public static class SyncMerge
 
         return new SyncDocument
         {
-            // Remote Desktop, VNC and then FTP last, the order they come back from the server in, so that a round trip
-            // changes nothing.
-            Hosts = [.. MergeItems(local.Hosts, remote.Hosts, h => h.Id, h => h.ModifiedUtc, deleted, SyncJson.Default.HostEntry, completed: (newer, other) => newer.CompletedFrom(other)).OrderBy(h => h.Kind switch { HostKind.Rdp => 1, HostKind.Vnc => 2, HostKind.Ftp => 3, _ => 0 })],
+            // Keep the order in which the lists come back from the server, so a round trip changes nothing.
+            Hosts = [.. MergeItems(local.Hosts, remote.Hosts, h => h.Id, h => h.ModifiedUtc, deleted, SyncJson.Default.HostEntry, completed: (newer, other) => newer.CompletedFrom(other)).OrderBy(h => h.Kind switch { HostKind.Rdp => 1, HostKind.Vnc => 2, HostKind.Ftp => 3, HostKind.RawTcp => 4, _ => 0 })],
             Groups = MergeItems(local.Groups, remote.Groups, g => g.Id, g => g.ModifiedUtc, deleted, SyncJson.Default.HostGroup, completed: (newer, other) => newer.CompletedFrom(other)),
             Snippets = MergeItems(local.Snippets, remote.Snippets, s => s.Id, s => s.ModifiedUtc, deleted, SyncJson.Default.Snippet),
 

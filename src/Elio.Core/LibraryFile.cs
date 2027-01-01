@@ -20,10 +20,11 @@ public static class LibraryFile
         return JsonSerializer.Serialize(
             new HostLibrary
             {
-                Hosts = library.Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc or HostKind.Ftp)).ToList(),
+                Hosts = library.Hosts.Where(host => host.Kind is not (HostKind.Rdp or HostKind.Vnc or HostKind.Ftp or HostKind.RawTcp)).ToList(),
                 Desktops = Of(HostKind.Rdp),
                 VncDesktops = Of(HostKind.Vnc),
                 FtpServers = Of(HostKind.Ftp),
+                RawTcpServers = Of(HostKind.RawTcp),
                 Groups = library.Groups,
                 Snippets = library.Snippets,
                 Identities = library.Identities,
@@ -45,6 +46,8 @@ public static class LibraryFile
             library.VncDesktops = null;
             library.Hosts.AddRange(library.FtpServers ?? []);
             library.FtpServers = null;
+            library.Hosts.AddRange(library.RawTcpServers ?? []);
+            library.RawTcpServers = null;
 
             // The file may have been written by anyone, and JSON can say null where the code expects a list.
             library.Hosts.RemoveAll(host => host is null);

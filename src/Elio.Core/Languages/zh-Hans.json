@@ -536,6 +536,8 @@
   "Send hex": "发送十六进制",
   "Serial": "串口",
   "Serial port": "串口",
+  "Raw TCP": "串口服务器（Raw TCP）",
+  "Use the TCP port mapped to the serial port. Set transparent TCP Server mode and the baud rate on the device. Raw TCP is unencrypted.": "填写目标串口映射的 TCP 端口。在串口服务器上选择 TCP Server 透传模式并设置波特率等串口参数。Raw TCP 以明文传输。",
   "Serial ports cannot be used on this system.": "此系统无法使用串口。",
   "Server that passes shared terminals along (empty uses the sync server)": "转发共享终端的服务器（留空则使用同步服务器）",
   "Server to connect to": "要连接的服务器",

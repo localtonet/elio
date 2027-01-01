@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Raw TCP.** Connect to a serial server by its address and the TCP port assigned to the line. You can save the connection, reconnect automatically and send hex bytes without creating a virtual serial port.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added

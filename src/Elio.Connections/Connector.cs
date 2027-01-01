@@ -70,6 +70,8 @@ public interface IConnector
 
     Task<ITerminalTransport> TelnetAsync(string host, int port, int columns, int rows, string? terminalType, CancellationToken cancellation);
 
+    Task<ITerminalTransport> RawTcpAsync(string host, int port, CancellationToken cancellation);
+
     Task<ITerminalTransport> SerialAsync(string portName, SerialSettings settings, CancellationToken cancellation);
 
     Task<ITerminalTransport> MoshAsync(string host, int port, string key, int columns, int rows, CancellationToken cancellation);
@@ -135,6 +137,9 @@ public sealed class LocalConnector : IConnector
 
     public async Task<ITerminalTransport> TelnetAsync(string host, int port, int columns, int rows, string? terminalType, CancellationToken cancellation) =>
         await TelnetTransport.ConnectAsync(host, port, columns, rows, terminalType, cancellation).ConfigureAwait(false);
+
+    public async Task<ITerminalTransport> RawTcpAsync(string host, int port, CancellationToken cancellation) =>
+        await RawTcpTransport.ConnectAsync(host, port, cancellation).ConfigureAwait(false);
 
     public async Task<ITerminalTransport> SerialAsync(string portName, SerialSettings settings, CancellationToken cancellation) =>
         await SerialTransport.OpenAsync(portName, settings, cancellation).ConfigureAwait(false);

@@ -96,7 +96,7 @@ The user picked one of the plugin's commands.
 ```
 
 Every part of `context` is optional and is left out when Elio does not know it. `kind` is one of
-`ssh`, `telnet`, `serial` or `local`. Passwords, keys and anything else from the vault are never
+`ssh`, `telnet`, `rawtcp`, `serial` or `local`. Passwords, keys and anything else from the vault are never
 part of it, and there is no way to ask for them.
 
 Answer with any `result` when the command is done, or with an `error` to have its `message` shown

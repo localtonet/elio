@@ -78,7 +78,7 @@ public static class Charsets
     /// </summary>
     /// <param name="overMosh">Whether the shell of an SSH entry runs over Mosh.</param>
     public static bool AppliesTo(HostKind kind, bool overMosh) =>
-        kind is HostKind.Telnet or HostKind.Serial || (kind == HostKind.Ssh && !overMosh);
+        kind is HostKind.Telnet or HostKind.Serial or HostKind.RawTcp || (kind == HostKind.Ssh && !overMosh);
 
     /// <summary>
     /// The character set of this name, ready to read and write with: bytes that are no letter of it are read as

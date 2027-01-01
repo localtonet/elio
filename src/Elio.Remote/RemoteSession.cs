@@ -153,6 +153,12 @@ internal sealed class RemoteSession(RemoteServices services, RpcChannel channel)
                 return await KeepAsync(await services.Connector.TelnetAsync(request.Host, request.Port, request.Columns, request.Rows, request.TerminalType, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
             }
 
+            case Ask.RawTcp:
+            {
+                OpenDto request = call.Read(RemoteJsonContext.Default.OpenDto);
+                return await KeepAsync(await services.Connector.RawTcpAsync(request.Host, request.Port, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
+            }
+
             case Ask.Serial:
             {
                 OpenDto request = call.Read(RemoteJsonContext.Default.OpenDto);
