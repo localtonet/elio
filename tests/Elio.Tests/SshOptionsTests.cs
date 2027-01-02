@@ -131,6 +131,32 @@ public sealed class SshOptionsTests
         Assert.Single(inner.JumpHosts);
     }
 
+    [Fact]
+    public void FromSshConfig_LeavesOutCommentsAtTheEndOfALine()
+    {
+        string config = """
+            Host web # production
+                HostName 10.0.0.5 # eu box
+                Port 2222 # not 22
+                User deploy	# ci
+                IdentityFile "/keys/my # key" # quoted
+                SetEnv A=x#y B="p # q" # two
+                ProxyCommand nc %h %p # passed to the shell
+            """;
+
+        HostEntry web = Assert.Single(HostImport.FromSshConfig(config, _ => []));
+
+        Assert.Equal("web", web.Name);
+        Assert.Equal("10.0.0.5", web.Address);
+        Assert.Equal(2222, web.Port);
+        Assert.Equal("deploy", web.User);
+        Assert.Equal("/keys/my # key", web.KeyPath);
+        Assert.Equal("x#y", web.Environment["A"]);
+        Assert.Equal("p # q", web.Environment["B"]);
+        Assert.Equal(2, web.Environment.Count);
+        Assert.Equal("nc %h %p # passed to the shell", web.Proxy?.Command);
+    }
+
     [Theory]
     [InlineData("A=1 B=2", "A", "1")]
     [InlineData("  A=1   B=\"two words\"  ", "B", "two words")]

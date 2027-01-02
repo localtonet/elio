@@ -120,7 +120,10 @@ public static partial class HostImport
                 if (!match.Success) continue;
 
                 string key = match.Groups[1].Value.ToLowerInvariant();
-                string value = match.Groups[2].Value.Trim().Trim('"');
+                // A command goes to a shell as it is written; anywhere else ssh ends the line at a comment.
+                string value = match.Groups[2].Value;
+                if (key is not ("proxycommand" or "remotecommand")) value = WithoutComment(value);
+                value = value.Trim().Trim('"');
 
                 if (key == "include")
                 {
@@ -151,6 +154,21 @@ public static partial class HostImport
 
         Consume(text, 0);
         return blocks;
+    }
+
+    // As ssh reads it, a # starts a comment where it starts a word outside quotes: A=x#y and "p # q" keep theirs.
+    private static string WithoutComment(string value)
+    {
+        char quote = '\0';
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (quote != '\0') quote = c == quote ? '\0' : quote;
+            else if (c is '"' or '\'') quote = c;
+            else if (c == '#' && (i == 0 || char.IsWhiteSpace(value[i - 1]))) return value[..i];
+        }
+
+        return value;
     }
 
     private static bool Matches(string[] patterns, string alias)
